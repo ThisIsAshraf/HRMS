@@ -34,7 +34,7 @@ const navItems = computed(() => {
     if (activePortal.value === 'ess') {
         return [
             { label: 'My Workspace', href: '/dashboard', icon: LayoutDashboard },
-            { label: 'My Profile & Docs', href: '/dashboard', icon: FileText },
+            { label: 'My Profile & Docs', href: '/employees', icon: FileText },
             { label: 'Leave & Attendance', href: '/dashboard', icon: CalendarCheck },
             { label: 'Payslips & Tax', href: '/dashboard', icon: Wallet },
             { label: 'Bank Details', href: '/dashboard', icon: Landmark },
@@ -44,7 +44,7 @@ const navItems = computed(() => {
 
     if (activePortal.value === 'manager') {
         return [
-            { label: 'Team Overview', href: '/dashboard', icon: Users },
+            { label: 'Team Overview', href: '/employees', icon: Users },
             { label: 'Approvals Inbox', href: '/dashboard', icon: UserCheck },
             { label: 'Team Leave Calendar', href: '/dashboard', icon: CalendarCheck },
             { label: 'Attendance & Overtime', href: '/dashboard', icon: Clock },
@@ -54,10 +54,10 @@ const navItems = computed(() => {
 
     return [
         { label: 'Command Dashboard', href: '/dashboard', icon: LayoutDashboard },
-        { label: 'Organization & Entities', href: '/dashboard', icon: Building2 },
-        { label: 'Employee Directory', href: '/dashboard', icon: Users },
-        { label: 'Documents & Visas', href: '/dashboard', icon: FileText },
-        { label: 'Banking & Payments', href: '/dashboard', icon: Landmark },
+        { label: 'Organization & Entities', href: '/organization', icon: Building2 },
+        { label: 'Employee Directory', href: '/employees', icon: Users },
+        { label: 'Documents & Visas', href: '/employees', icon: FileText },
+        { label: 'Banking & Payments', href: '/employees', icon: Landmark },
         { label: 'Payroll & Statutory', href: '/dashboard', icon: Wallet },
         { label: 'Leave & Attendance', href: '/dashboard', icon: CalendarCheck },
         { label: 'Recruitment & Onboarding', href: '/dashboard', icon: Briefcase },
@@ -75,7 +75,6 @@ const logout = (): void => {
 
 <template>
     <div class="min-h-screen flex bg-slate-50 text-slate-900">
-        <!-- Sidebar -->
         <aside class="w-72 bg-slate-900 text-slate-100 flex flex-col shrink-0">
             <div class="p-5 border-b border-slate-800">
                 <div class="flex items-center gap-2.5">
@@ -86,7 +85,6 @@ const logout = (): void => {
                     </div>
                 </div>
 
-                <!-- 3-Portal Switcher (Section 6) -->
                 <div class="mt-4 grid grid-cols-3 gap-1 bg-slate-800 p-1 rounded-lg text-xs">
                     <button
                         type="button"
@@ -147,7 +145,6 @@ const logout = (): void => {
             </div>
         </aside>
 
-        <!-- Main Content -->
         <div class="flex-1 flex flex-col min-w-0">
             <header class="h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between">
                 <div class="text-sm text-slate-500">

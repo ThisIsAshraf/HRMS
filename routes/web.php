@@ -6,6 +6,8 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\MfaController;
 use App\Http\Controllers\Auth\SsoController;
 use App\Http\Controllers\Dashboard\DashboardController;
+use App\Http\Controllers\EmployeeCore\EmployeeController;
+use App\Http\Controllers\Organization\OrganizationController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect()->route('dashboard'));
@@ -30,4 +32,21 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/organization/legal-entities/{uuid}', [DashboardController::class, 'showLegalEntity'])
         ->name('organization.legal-entities.show');
+
+    // Organization Management
+    Route::get('/organization', [OrganizationController::class, 'index'])->name('organization.index');
+    Route::post('/organization/branches', [OrganizationController::class, 'storeBranch'])->name('organization.branches.store');
+    Route::post('/organization/departments', [OrganizationController::class, 'storeDepartment'])->name('organization.departments.store');
+    Route::post('/organization/teams', [OrganizationController::class, 'storeTeam'])->name('organization.teams.store');
+    Route::post('/organization/cost-centres', [OrganizationController::class, 'storeCostCentre'])->name('organization.cost-centres.store');
+    Route::post('/organization/job-positions', [OrganizationController::class, 'storeJobPosition'])->name('organization.job-positions.store');
+
+    // Employee Core & Lifecycle
+    Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
+    Route::get('/employees/create', [EmployeeController::class, 'create'])->name('employees.create');
+    Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
+    Route::get('/employees/{uuid}', [EmployeeController::class, 'show'])->name('employees.show');
+    Route::post('/employees/{uuid}/assignments', [EmployeeController::class, 'changeAssignment'])->name('employees.assignments.store');
+    Route::post('/employees/{uuid}/probation/confirm', [EmployeeController::class, 'confirmProbation'])->name('employees.probation.confirm');
+    Route::post('/employees/{uuid}/terminate', [EmployeeController::class, 'terminate'])->name('employees.terminate');
 });
