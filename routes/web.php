@@ -10,6 +10,7 @@ use App\Http\Controllers\Banking\BankingController;
 use App\Http\Controllers\Dashboard\DashboardController;
 use App\Http\Controllers\Documents\DocumentController;
 use App\Http\Controllers\EmployeeCore\EmployeeController;
+use App\Http\Controllers\LeaveAttendance\LeaveAndAttendanceController;
 use App\Http\Controllers\Organization\OrganizationController;
 use Illuminate\Support\Facades\Route;
 
@@ -70,4 +71,11 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/administration/config', [WorkflowAndConfigController::class, 'index'])->name('administration.config.index');
     Route::post('/administration/workflows', [WorkflowAndConfigController::class, 'storeWorkflow'])->name('administration.workflows.store');
     Route::post('/administration/custom-fields', [WorkflowAndConfigController::class, 'storeCustomField'])->name('administration.custom-fields.store');
+
+    // Leave & Attendance
+    Route::get('/leave-attendance', [LeaveAndAttendanceController::class, 'index'])->name('leave-attendance.index');
+    Route::post('/leave-attendance/policies', [LeaveAndAttendanceController::class, 'storePolicyAndAllocate'])->name('leave.policies.store');
+    Route::post('/leave-attendance/requests', [LeaveAndAttendanceController::class, 'submitLeave'])->name('leave.requests.store');
+    Route::post('/leave-attendance/requests/{uuid}/decide', [LeaveAndAttendanceController::class, 'decideLeave'])->name('leave.requests.decide');
+    Route::post('/leave-attendance/clock', [LeaveAndAttendanceController::class, 'clockPunch'])->name('attendance.clock');
 });
