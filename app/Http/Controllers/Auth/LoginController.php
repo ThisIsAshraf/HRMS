@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Auth;
+
+use App\Domains\Administration\Services\SecurityAuditService;
+use App\Domains\Identity\Models\User;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class LoginController extends Controller
+{
+    public function __construct(
+        private readonly SecurityAuditService $securityAudit,
+    ) {}
+
+    public function create(): Response
+    {
+        return Inertia::render('Auth/Login', [
+            'ssoEnabled' => [
+                'google' => filled(config('services.google.client_id')),
+                'microsoft' => filled(config('services.microsoft.client_id')),
+            ],
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $credentials = $request->validate([
+            'email' => ['required', 'string', 'email'],
+            'password' => ['required', 'string'],
+            'remember' => ['boolean'],
+        ]);
+
+        $throttleKey = Str::transliterate(Str::lower($credentials['email']).'|'.$request->ip());
+
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            $this->securityAudit->recordLoginAttempt(null, $credentials['email'], 'password', 'blocked', 'rate_limited');
+
+            throw ValidationException::withMessages([
+                'email' => "Too many login attempts. Please try again in {$seconds} seconds.",
+            ]);
+        }
+
+        /** @var User|null $user */
+        $user = User::where('email', $credentials['email'])->first();
+
+        if (! $user || ! $user->is_active) {
+            RateLimiter::hit($throttleKey);
+            $this->securityAudit->recordLoginAttempt($user?->id, $credentials['email'], 'password', 'failed', 'invalid_or_inactive');
+
+            throw ValidationException::withMessages([
+                'email' => 'These credentials do not match an active account.',
+            ]);
+        }
+
+        if (! Auth::attempt(['email' => $credentials['email'], 'password' => $credentials['password']], (bool) ($credentials['remember'] ?? false))) {
+            RateLimiter::hit($throttleKey);
+            $this->securityAudit->recordLoginAttempt($user->id, $credentials['email'], 'password', 'failed', 'invalid_password');
+
+            throw ValidationException::withMessages([
+                'email' => 'These credentials do not match an active account.',
+            ]);
+        }
+
+        RateLimiter::clear($throttleKey);
+        $request->session()->regenerate();
+
+        if ($user->mfa_enabled) {
+            Auth::logout();
+            $request->session()->put('mfa_pending_user_id', $user->id);
+            $request->session()->put('mfa_remember', (bool) ($credentials['remember'] ?? false));
+            $this->securityAudit->recordLoginAttempt($user->id, $user->email, 'password', 'mfa_required');
+
+            return redirect()->route('mfa.challenge');
+        }
+
+        $user->update(['last_login_at' => now('UTC')]);
+        $this->securityAudit->recordLoginAttempt($user->id, $user->email, 'password', 'success');
+
+        return redirect()->intended(route('dashboard'));
+    }
+
+    public function destroy(Request $request): RedirectResponse
+    {
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('login');
+    }
+}
