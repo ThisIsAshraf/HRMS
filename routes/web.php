@@ -12,6 +12,7 @@ use App\Http\Controllers\Documents\DocumentController;
 use App\Http\Controllers\EmployeeCore\EmployeeController;
 use App\Http\Controllers\LeaveAttendance\LeaveAndAttendanceController;
 use App\Http\Controllers\Organization\OrganizationController;
+use App\Http\Controllers\Payroll\PayrollController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect()->route('dashboard'));
@@ -78,4 +79,10 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/leave-attendance/requests', [LeaveAndAttendanceController::class, 'submitLeave'])->name('leave.requests.store');
     Route::post('/leave-attendance/requests/{uuid}/decide', [LeaveAndAttendanceController::class, 'decideLeave'])->name('leave.requests.decide');
     Route::post('/leave-attendance/clock', [LeaveAndAttendanceController::class, 'clockPunch'])->name('attendance.clock');
+
+    // Compensation & Multi-Country Payroll
+    Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index');
+    Route::post('/payroll/compensations', [PayrollController::class, 'storeCompensation'])->name('payroll.compensations.store');
+    Route::post('/payroll/runs', [PayrollController::class, 'storePeriodAndRun'])->name('payroll.runs.store');
+    Route::post('/payroll/runs/{uuid}/approve', [PayrollController::class, 'approveRun'])->name('payroll.runs.approve');
 });
