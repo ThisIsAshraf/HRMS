@@ -6,6 +6,8 @@ namespace App\Http\Controllers\EmployeeCore;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SecurityAuditService;
+use App\Domains\Banking\Models\EmployeeBankAccount;
+use App\Domains\Documents\Models\EmployeeDocument;
 use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
 use App\Domains\Identity\Models\PersonIdentifier;
@@ -197,6 +199,53 @@ class EmployeeController extends Controller
             ];
         }
 
+        $canViewUnmaskedBank = $user->hasPermission('banking.view.unmasked');
+        if ($canViewUnmaskedBank) {
+            $this->securityAudit->recordSensitiveDataAccess(
+                $user->id,
+                $employment->legal_entity_id,
+                'employee_bank_accounts',
+                $employment->id,
+                'view_unmasked_bank'
+            );
+        }
+
+        $bankAccounts = [];
+        /** @var EmployeeBankAccount $acct */
+        foreach (EmployeeBankAccount::with(['bank', 'branch'])->where('employment_id', $employment->id)->get() as $acct) {
+            $bankAccounts[] = [
+                'id' => $acct->id,
+                'uuid' => $acct->uuid,
+                'bank_name' => $acct->bank?->name ?? 'Bank',
+                'branch_name' => $acct->branch?->name,
+                'account_holder_name' => $acct->account_holder_name,
+                'display_account_number' => $canViewUnmaskedBank ? $acct->encrypted_account_number : $acct->masked_account_number,
+                'swift_bic' => $acct->swift_bic,
+                'country_routing_details' => $acct->country_routing_details,
+                'is_primary' => $acct->is_primary,
+                'verification_status' => $acct->verification_status,
+            ];
+        }
+
+        $documents = EmployeeDocument::with('versions')
+            ->where('employment_id', $employment->id)
+            ->get()
+            ->map(static fn (EmployeeDocument $doc): array => [
+                'id' => $doc->id,
+                'uuid' => $doc->uuid,
+                'title' => $doc->title,
+                'masked_document_number' => $doc->masked_document_number,
+                'expiry_date' => $doc->expiry_date?->toDateString(),
+                'current_version_number' => $doc->current_version_number,
+                'status_code' => DB::table('document_verification_statuses')->where('id', $doc->verification_status_id)->value('code'),
+                'versions' => $doc->versions->map(static fn ($v): array => [
+                    'uuid' => $v->uuid,
+                    'version_number' => $v->version_number,
+                    'original_filename' => $v->original_filename,
+                    'uploaded_at' => $v->uploaded_at?->toDateTimeString(),
+                ])->all(),
+            ])->all();
+
         $personEmployments = DB::table('employments')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
             ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
@@ -217,6 +266,12 @@ class EmployeeController extends Controller
             'statusName' => DB::table('employment_statuses')->where('id', $employment->employment_status_id)->value('name'),
             'statusCode' => DB::table('employment_statuses')->where('id', $employment->employment_status_id)->value('code'),
             'identifiers' => $identifiers,
+            'bankAccounts' => $bankAccounts,
+            'documents' => $documents,
+            'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name', 'has_expiry'])->get(),
+            'banks' => DB::table('banks')->where('country_id', $employment->legalEntity?->country_id)->select(['id', 'code', 'name'])->get(),
+            'bankAccountTypes' => DB::table('bank_account_types')->select(['id', 'code', 'name'])->get(),
+            'currencies' => DB::table('currencies')->select(['id', 'code', 'symbol'])->get(),
             'personEmployments' => $personEmployments,
             'branches' => DB::table('branches')->where('legal_entity_id', $employment->legal_entity_id)->select(['id', 'name'])->get(),
             'departments' => DB::table('departments')->where('legal_entity_id', $employment->legal_entity_id)->select(['id', 'name'])->get(),

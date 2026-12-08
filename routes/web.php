@@ -5,7 +5,9 @@ declare(strict_types=1);
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\MfaController;
 use App\Http\Controllers\Auth\SsoController;
+use App\Http\Controllers\Banking\BankingController;
 use App\Http\Controllers\Dashboard\DashboardController;
+use App\Http\Controllers\Documents\DocumentController;
 use App\Http\Controllers\EmployeeCore\EmployeeController;
 use App\Http\Controllers\Organization\OrganizationController;
 use Illuminate\Support\Facades\Route;
@@ -49,4 +51,17 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{uuid}/assignments', [EmployeeController::class, 'changeAssignment'])->name('employees.assignments.store');
     Route::post('/employees/{uuid}/probation/confirm', [EmployeeController::class, 'confirmProbation'])->name('employees.probation.confirm');
     Route::post('/employees/{uuid}/terminate', [EmployeeController::class, 'terminate'])->name('employees.terminate');
+
+    // Personal Documents & Signed Downloads
+    Route::post('/employees/{employmentUuid}/documents', [DocumentController::class, 'store'])->name('documents.store');
+    Route::post('/documents/{documentUuid}/versions', [DocumentController::class, 'uploadNewVersion'])->name('documents.versions.store');
+    Route::get('/documents/versions/{versionUuid}/signed-url', [DocumentController::class, 'signedUrl'])->name('documents.versions.signed-url');
+    Route::get('/documents/versions/{versionUuid}/download', [DocumentController::class, 'downloadVersion'])
+        ->middleware('signed')
+        ->name('documents.versions.download');
+    Route::post('/documents/{documentUuid}/verify', [DocumentController::class, 'verify'])->name('documents.verify');
+
+    // International Bank Accounts
+    Route::post('/employees/{employmentUuid}/bank-accounts', [BankingController::class, 'store'])->name('banking.store');
+    Route::post('/bank-accounts/{accountUuid}/verify', [BankingController::class, 'verify'])->name('banking.verify');
 });
