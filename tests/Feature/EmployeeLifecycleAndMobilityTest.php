@@ -84,7 +84,6 @@ class EmployeeLifecycleAndMobilityTest extends TestCase
         /** @var EmployeeLifecycleService $service */
         $service = app(EmployeeLifecycleService::class);
 
-        // 1. Hire Person into Bangladesh Legal Entity with 90-day probation
         $bdEmployment = $service->hireEmployee([
             'first_name' => 'Tanvir',
             'last_name' => 'Ahmed',
@@ -107,7 +106,6 @@ class EmployeeLifecycleAndMobilityTest extends TestCase
             'work_timezone' => 'Asia/Dhaka',
         ]);
 
-        // 2. Confirm probation & apply effective-dated promotion
         $service->confirmProbation($bdEmployment, '2026-04-01', $admin->id, 'Strong performance');
         $service->changeAssignment($bdEmployment, [
             'branch_id' => $bdBranch->id,
@@ -121,7 +119,7 @@ class EmployeeLifecycleAndMobilityTest extends TestCase
         $this->assertDatabaseHas('employee_assignments', [
             'employment_id' => $bdEmployment->id,
             'job_position_id' => $bdJuniorPos->id,
-            'effective_to' => '2026-06-30',
+            'effective_to' => '2026-06-30 00:00:00',
         ]);
         $this->assertDatabaseHas('employee_assignments', [
             'employment_id' => $bdEmployment->id,
@@ -129,7 +127,6 @@ class EmployeeLifecycleAndMobilityTest extends TestCase
             'effective_to' => null,
         ]);
 
-        // 3. Assign the SAME global Person to a USA Legal Entity Employment (intercompany mobility)
         $usEmployment = $service->hireEmployee([
             'person_id' => $bdEmployment->person_id,
             'legal_entity_id' => $usEntity->id,
@@ -145,7 +142,6 @@ class EmployeeLifecycleAndMobilityTest extends TestCase
         $this->assertEquals($bdEmployment->person_id, $usEmployment->person_id);
         $this->assertEquals(2, Employment::where('person_id', $bdEmployment->person_id)->count());
 
-        // 4. Verify Employee 360° HTTP endpoint renders cleanly
         $this->actingAs($admin)
             ->get("/employees/{$usEmployment->uuid}")
             ->assertOk();

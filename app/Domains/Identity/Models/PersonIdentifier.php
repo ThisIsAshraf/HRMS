@@ -66,4 +66,12 @@ class PersonIdentifier extends Model
     {
         return $this->belongsTo(Person::class, 'person_id');
     }
+
+    /**
+     * @return BelongsTo<IdentifierType, $this>
+     */
+    public function identifierType(): BelongsTo
+    {
+        return $this->belongsTo(IdentifierType::class, 'identifier_type_id');
+    }
 }

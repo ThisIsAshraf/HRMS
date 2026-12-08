@@ -185,26 +185,17 @@ class EmployeeController extends Controller
             );
         }
 
-        $identifiers = PersonIdentifier::where('person_id', $employment->person_id)
-            ->join('identifier_types', 'identifier_types.id', '=', 'person_identifiers.identifier_type_id')
-            ->select([
-                'person_identifiers.id',
-                'identifier_types.name as type_name',
-                'person_identifiers.masked_value',
-                'person_identifiers.encrypted_value',
-                'person_identifiers.expiry_date',
-                'person_identifiers.is_verified',
-            ])
+        $identifiers = PersonIdentifier::with('identifierType')
+            ->where('person_id', $employment->person_id)
             ->get()
-            ->map(fn ($row) => [
+            ->map(static fn (PersonIdentifier $row): array => [
                 'id' => $row->id,
-                'type_name' => $row->type_name,
+                'type_name' => $row->identifierType?->name ?? 'Identifier',
                 'display_value' => $canViewUnmaskedPii ? $row->encrypted_value : $row->masked_value,
-                'expiry_date' => $row->expiry_date,
+                'expiry_date' => $row->expiry_date?->toDateString(),
                 'is_verified' => $row->is_verified,
             ]);
 
-        // All employments held by this global Person across countries
         $personEmployments = DB::table('employments')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
             ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
