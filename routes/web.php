@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Administration\WorkflowAndConfigController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\MfaController;
 use App\Http\Controllers\Auth\SsoController;
@@ -64,4 +65,9 @@ Route::middleware('auth')->group(function (): void {
     // International Bank Accounts
     Route::post('/employees/{employmentUuid}/bank-accounts', [BankingController::class, 'store'])->name('banking.store');
     Route::post('/bank-accounts/{accountUuid}/verify', [BankingController::class, 'verify'])->name('banking.verify');
+
+    // Dynamic Workflows & Custom Fields Configuration
+    Route::get('/administration/config', [WorkflowAndConfigController::class, 'index'])->name('administration.config.index');
+    Route::post('/administration/workflows', [WorkflowAndConfigController::class, 'storeWorkflow'])->name('administration.workflows.store');
+    Route::post('/administration/custom-fields', [WorkflowAndConfigController::class, 'storeCustomField'])->name('administration.custom-fields.store');
 });

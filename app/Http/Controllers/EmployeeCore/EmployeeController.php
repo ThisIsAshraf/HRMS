@@ -7,12 +7,14 @@ namespace App\Http\Controllers\EmployeeCore;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SecurityAuditService;
 use App\Domains\Banking\Models\EmployeeBankAccount;
+use App\Domains\Documents\Models\DocumentVersion;
 use App\Domains\Documents\Models\EmployeeDocument;
 use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
 use App\Domains\Identity\Models\PersonIdentifier;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
+use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -194,7 +196,7 @@ class EmployeeController extends Controller
                 'id' => $row->id,
                 'type_name' => $row->identifierType !== null ? $row->identifierType->name : 'Identifier',
                 'display_value' => $canViewUnmaskedPii ? $row->encrypted_value : $row->masked_value,
-                'expiry_date' => $row->expiry_date?->toDateString(),
+                'expiry_date' => $row->expiry_date instanceof CarbonInterface ? $row->expiry_date->toDateString() : null,
                 'is_verified' => $row->is_verified,
             ];
         }
@@ -216,7 +218,7 @@ class EmployeeController extends Controller
             $bankAccounts[] = [
                 'id' => $acct->id,
                 'uuid' => $acct->uuid,
-                'bank_name' => $acct->bank?->name ?? 'Bank',
+                'bank_name' => $acct->bank !== null ? $acct->bank->name : 'Bank',
                 'branch_name' => $acct->branch?->name,
                 'account_holder_name' => $acct->account_holder_name,
                 'display_account_number' => $canViewUnmaskedBank ? $acct->encrypted_account_number : $acct->masked_account_number,
@@ -227,24 +229,31 @@ class EmployeeController extends Controller
             ];
         }
 
-        $documents = EmployeeDocument::with('versions')
-            ->where('employment_id', $employment->id)
-            ->get()
-            ->map(static fn (EmployeeDocument $doc): array => [
+        $documents = [];
+        /** @var EmployeeDocument $doc */
+        foreach (EmployeeDocument::with('versions')->where('employment_id', $employment->id)->get() as $doc) {
+            $versions = [];
+            /** @var DocumentVersion $v */
+            foreach ($doc->versions as $v) {
+                $versions[] = [
+                    'uuid' => $v->uuid,
+                    'version_number' => $v->version_number,
+                    'original_filename' => $v->original_filename,
+                    'uploaded_at' => $v->uploaded_at instanceof CarbonInterface ? $v->uploaded_at->toDateTimeString() : (string) $v->uploaded_at,
+                ];
+            }
+
+            $documents[] = [
                 'id' => $doc->id,
                 'uuid' => $doc->uuid,
                 'title' => $doc->title,
                 'masked_document_number' => $doc->masked_document_number,
-                'expiry_date' => $doc->expiry_date?->toDateString(),
+                'expiry_date' => $doc->expiry_date instanceof CarbonInterface ? $doc->expiry_date->toDateString() : null,
                 'current_version_number' => $doc->current_version_number,
                 'status_code' => DB::table('document_verification_statuses')->where('id', $doc->verification_status_id)->value('code'),
-                'versions' => $doc->versions->map(static fn ($v): array => [
-                    'uuid' => $v->uuid,
-                    'version_number' => $v->version_number,
-                    'original_filename' => $v->original_filename,
-                    'uploaded_at' => $v->uploaded_at?->toDateTimeString(),
-                ])->all(),
-            ])->all();
+                'versions' => $versions,
+            ];
+        }
 
         $personEmployments = DB::table('employments')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
