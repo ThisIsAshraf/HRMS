@@ -185,16 +185,17 @@ class EmployeeController extends Controller
             );
         }
 
-        $identifiers = PersonIdentifier::with('identifierType')
-            ->where('person_id', $employment->person_id)
-            ->get()
-            ->map(static fn (PersonIdentifier $row): array => [
+        $identifiers = [];
+        /** @var PersonIdentifier $row */
+        foreach (PersonIdentifier::with('identifierType')->where('person_id', $employment->person_id)->get() as $row) {
+            $identifiers[] = [
                 'id' => $row->id,
-                'type_name' => $row->identifierType?->name ?? 'Identifier',
+                'type_name' => $row->identifierType !== null ? $row->identifierType->name : 'Identifier',
                 'display_value' => $canViewUnmaskedPii ? $row->encrypted_value : $row->masked_value,
                 'expiry_date' => $row->expiry_date?->toDateString(),
                 'is_verified' => $row->is_verified,
-            ]);
+            ];
+        }
 
         $personEmployments = DB::table('employments')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
