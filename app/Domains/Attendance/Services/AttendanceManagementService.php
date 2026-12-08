@@ -30,19 +30,32 @@ class AttendanceManagementService
             }
         }
 
-        return AttendanceRecord::updateOrCreate(
-            [
-                'employment_id' => $employment->id,
-                'work_date' => $workDate,
-            ],
-            [
+        /** @var AttendanceRecord|null $existing */
+        $existing = AttendanceRecord::where('employment_id', $employment->id)
+            ->whereDate('work_date', $workDate)
+            ->first();
+
+        if ($existing !== null) {
+            $existing->update([
                 'attendance_source_id' => $sourceId,
                 'clock_in_at_utc' => $utc,
                 'work_timezone' => $employment->work_timezone,
                 'late_minutes' => $lateMinutes,
                 'status' => 'present',
-            ]
-        );
+            ]);
+
+            return $existing->fresh() ?? $existing;
+        }
+
+        return AttendanceRecord::create([
+            'employment_id' => $employment->id,
+            'attendance_source_id' => $sourceId,
+            'work_date' => $workDate,
+            'clock_in_at_utc' => $utc,
+            'work_timezone' => $employment->work_timezone,
+            'late_minutes' => $lateMinutes,
+            'status' => 'present',
+        ]);
     }
 
     public function clockOut(Employment $employment, string $utcTimestamp): AttendanceRecord
@@ -53,7 +66,7 @@ class AttendanceManagementService
 
         /** @var AttendanceRecord $record */
         $record = AttendanceRecord::where('employment_id', $employment->id)
-            ->where('work_date', $workDate)
+            ->whereDate('work_date', $workDate)
             ->firstOrFail();
 
         $workedMinutes = 0;
@@ -61,9 +74,10 @@ class AttendanceManagementService
         $earlyDepartureMinutes = 0;
 
         if ($record->clock_in_at_utc !== null) {
+            $clockInUtc = CarbonImmutable::parse((string) $record->clock_in_at_utc, 'UTC');
             $shift = $this->resolveActiveShift($employment, $workDate);
             $breakMinutes = $shift !== null ? $shift->break_duration_minutes : 60;
-            $grossMinutes = (int) $record->clock_in_at_utc->diffInMinutes($utc);
+            $grossMinutes = (int) $clockInUtc->diffInMinutes($utc);
             $workedMinutes = max(0, $grossMinutes - $breakMinutes);
 
             if ($shift !== null) {
