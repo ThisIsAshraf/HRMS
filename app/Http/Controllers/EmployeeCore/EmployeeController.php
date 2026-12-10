@@ -35,9 +35,9 @@ class EmployeeController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
-        private readonly SecurityAuditService $securityAudit,
         private readonly EmployeeLifecycleService $lifecycleService,
-        private readonly CustomFieldService $customFieldService,
+        private readonly BankingManagementService $bankingService,
+        private readonly SystemSettingsService $settingsService,
     ) {}
 
     public function index(Request $request): Response
@@ -271,25 +271,6 @@ class EmployeeController extends Controller
         return redirect()->route('employees.index')->with('success', "Employee {$employment->employee_number} archived/deleted.");
     }
 
-    public function confirmProbation(Request $request, string $uuid): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $employment = Employment::where('uuid', $uuid)->firstOrFail();
-        $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
-
-        $activeId = (int) DB::table('employment_statuses')->where('code', 'active')->value('id');
-        $employment->update(['employment_status_id' => $activeId]);
-
-        DB::table('probation_periods')->where('employment_id', $employment->id)->update([
-            'confirmed_date' => now('UTC')->toDateString(),
-            'outcome' => 'confirmed',
-            'reviewed_by_user_id' => $user->id,
-            'updated_at' => now('UTC'),
-        ]);
-
-        return redirect()->back()->with('success', 'Probation period confirmed; employee status set to Active.');
-    }
 
     public function deleteSubRecord(Request $request, string $uuid, string $type, int $id): RedirectResponse
     {

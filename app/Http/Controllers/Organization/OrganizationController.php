@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Organization;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use App\Domains\Organization\Models\Branch;
 use App\Domains\Organization\Models\CostCentre;
@@ -23,6 +24,7 @@ class OrganizationController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly SystemSettingsService $settingsService,
     ) {}
 
     public function index(Request $request): Response
@@ -64,7 +66,8 @@ class OrganizationController extends Controller
                 'legal_entities.code as legal_entity_code',
             ])
             ->orderBy('branches.id')
-            ->get();
+            ->paginate($this->settingsService->perPage(), ['*'], 'branches_page')
+            ->withQueryString();
 
         $departments = DB::table('departments')
             ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
@@ -80,7 +83,8 @@ class OrganizationController extends Controller
                 'legal_entities.code as legal_entity_code',
             ])
             ->orderBy('departments.id')
-            ->get();
+            ->paginate($this->settingsService->perPage(), ['*'], 'departments_page')
+            ->withQueryString();
 
         $teams = DB::table('teams')
             ->join('departments', 'departments.id', '=', 'teams.department_id')
@@ -175,7 +179,8 @@ class OrganizationController extends Controller
                 'job_grades.code as grade_code',
             ])
             ->orderBy('job_positions.id')
-            ->get();
+            ->paginate($this->settingsService->perPage(), ['*'], 'positions_page')
+            ->withQueryString();
 
         return Inertia::render('Organization/Index', [
             'legalEntities' => $legalEntities,
@@ -406,5 +411,121 @@ class OrganizationController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Job Position created successfully.');
+    }
+
+    public function updateBranch(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $branch = Branch::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $branch->legal_entity_id);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:50'],
+            'name' => ['required', 'string', 'max:150'],
+        ]);
+        $branch->update($validated);
+
+        return redirect()->back()->with('success', 'Branch updated.');
+    }
+
+    public function destroyBranch(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $branch = Branch::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $branch->legal_entity_id);
+        $branch->delete();
+
+        return redirect()->back()->with('success', 'Branch deleted.');
+    }
+
+    public function updateDepartment(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $dept = Department::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:50'],
+            'name' => ['required', 'string', 'max:150'],
+        ]);
+        $dept->update($validated);
+
+        return redirect()->back()->with('success', 'Department updated.');
+    }
+
+    public function destroyDepartment(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $dept = Department::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
+        $dept->delete();
+
+        return redirect()->back()->with('success', 'Department deleted.');
+    }
+
+    public function destroyTeam(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $team = Team::findOrFail($id);
+        $dept = Department::findOrFail($team->department_id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
+        $team->delete();
+
+        return redirect()->back()->with('success', 'Team deleted.');
+    }
+
+    public function destroyCostCentre(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $cc = CostCentre::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $cc->legal_entity_id);
+        $cc->delete();
+
+        return redirect()->back()->with('success', 'Cost Centre deleted.');
+    }
+
+    public function destroyProject(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $proj = DB::table('projects')->where('id', $id)->first();
+        abort_if($proj === null, 404);
+        $this->scopeService->authorizePermission($user, 'org.manage', (int) $proj->legal_entity_id);
+        DB::table('projects')->where('id', $id)->delete();
+
+        return redirect()->back()->with('success', 'Project deleted.');
+    }
+
+    public function updateJobPosition(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $pos = JobPosition::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $pos->legal_entity_id);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:50'],
+            'title' => ['required', 'string', 'max:150'],
+        ]);
+        $pos->update($validated);
+
+        return redirect()->back()->with('success', 'Job Position updated.');
+    }
+
+    public function destroyJobPosition(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $pos = JobPosition::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $pos->legal_entity_id);
+        $pos->delete();
+
+        return redirect()->back()->with('success', 'Job Position deleted.');
     }
 }

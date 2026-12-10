@@ -61,13 +61,22 @@ Route::middleware('auth')->group(function (): void {
     // Organization Management
     Route::get('/organization', [OrganizationController::class, 'index'])->name('organization.index');
     Route::post('/organization/branches', [OrganizationController::class, 'storeBranch'])->name('organization.branches.store');
+    Route::patch('/organization/branches/{id}', [OrganizationController::class, 'updateBranch'])->name('organization.branches.update');
+    Route::delete('/organization/branches/{id}', [OrganizationController::class, 'destroyBranch'])->name('organization.branches.destroy');
     Route::post('/organization/departments', [OrganizationController::class, 'storeDepartment'])->name('organization.departments.store');
+    Route::patch('/organization/departments/{id}', [OrganizationController::class, 'updateDepartment'])->name('organization.departments.update');
+    Route::delete('/organization/departments/{id}', [OrganizationController::class, 'destroyDepartment'])->name('organization.departments.destroy');
     Route::post('/organization/teams', [OrganizationController::class, 'storeTeam'])->name('organization.teams.store');
+    Route::delete('/organization/teams/{id}', [OrganizationController::class, 'destroyTeam'])->name('organization.teams.destroy');
     Route::post('/organization/cost-centres', [OrganizationController::class, 'storeCostCentre'])->name('organization.cost-centres.store');
+    Route::delete('/organization/cost-centres/{id}', [OrganizationController::class, 'destroyCostCentre'])->name('organization.cost-centres.destroy');
     Route::post('/organization/projects', [OrganizationController::class, 'storeProject'])->name('organization.projects.store');
+    Route::delete('/organization/projects/{id}', [OrganizationController::class, 'destroyProject'])->name('organization.projects.destroy');
     Route::post('/organization/projects/assign', [OrganizationController::class, 'assignProject'])->name('organization.projects.assign');
     Route::post('/organization/job-grades', [OrganizationController::class, 'storeJobGrade'])->name('organization.job-grades.store');
     Route::post('/organization/job-positions', [OrganizationController::class, 'storeJobPosition'])->name('organization.job-positions.store');
+    Route::patch('/organization/job-positions/{id}', [OrganizationController::class, 'updateJobPosition'])->name('organization.job-positions.update');
+    Route::delete('/organization/job-positions/{id}', [OrganizationController::class, 'destroyJobPosition'])->name('organization.job-positions.destroy');
 
     // Employee Core & 360° Lifecycle
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
