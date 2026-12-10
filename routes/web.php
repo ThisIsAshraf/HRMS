@@ -14,6 +14,7 @@ use App\Http\Controllers\LeaveAttendance\LeaveAndAttendanceController;
 use App\Http\Controllers\Organization\OrganizationController;
 use App\Http\Controllers\Payroll\PayrollController;
 use App\Http\Controllers\Recruitment\RecruitmentAndLifecycleController;
+use App\Http\Controllers\TalentExpenses\TalentAndExpensesController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect()->route('dashboard'));
@@ -93,4 +94,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/recruitment/applications', [RecruitmentAndLifecycleController::class, 'storeApplication'])->name('recruitment.applications.store');
     Route::post('/recruitment/applications/{uuid}/stage', [RecruitmentAndLifecycleController::class, 'advanceStage'])->name('recruitment.applications.stage');
     Route::post('/recruitment/offers/{offerUuid}/hire', [RecruitmentAndLifecycleController::class, 'hireFromOffer'])->name('recruitment.offers.hire');
+
+    // Performance, Training & Expenses
+    Route::get('/talent-expenses', [TalentAndExpensesController::class, 'index'])->name('talent-expenses.index');
+    Route::post('/talent-expenses/goals', [TalentAndExpensesController::class, 'storeGoal'])->name('talent-expenses.goals.store');
+    Route::post('/talent-expenses/certifications', [TalentAndExpensesController::class, 'storeCertification'])->name('talent-expenses.certifications.store');
+    Route::post('/talent-expenses/claims', [TalentAndExpensesController::class, 'storeExpenseClaim'])->name('talent-expenses.claims.store');
+    Route::post('/talent-expenses/claims/{uuid}/approve', [TalentAndExpensesController::class, 'approveExpenseClaim'])->name('talent-expenses.claims.approve');
 });
