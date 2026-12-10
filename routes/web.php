@@ -12,6 +12,7 @@ use App\Http\Controllers\Banking\BankingController;
 use App\Http\Controllers\Dashboard\DashboardController;
 use App\Http\Controllers\Documents\DocumentController;
 use App\Http\Controllers\EmployeeCore\EmployeeController;
+use App\Http\Controllers\Ess\EssPortalController;
 use App\Http\Controllers\LeaveAttendance\LeaveAndAttendanceController;
 use App\Http\Controllers\Organization\OrganizationController;
 use App\Http\Controllers\Payroll\PayrollController;
@@ -43,6 +44,13 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/organization/legal-entities/{uuid}', [DashboardController::class, 'showLegalEntity'])
         ->name('organization.legal-entities.show');
 
+
+    // Employee Self-Service (ESS) Portal & Announcements
+    Route::get('/ess', [EssPortalController::class, 'index'])->name('ess.index');
+    Route::post('/ess/announcements', [EssPortalController::class, 'storeAnnouncement'])->name('ess.announcements.store');
+    Route::post('/ess/requests', [EssPortalController::class, 'storeHrRequest'])->name('ess.requests.store');
+    Route::post('/ess/requests/{uuid}/resolve', [EssPortalController::class, 'resolveHrRequest'])->name('ess.requests.resolve');
+
     // Unified Approvals Inbox & Delegations
     Route::get('/approvals', [WorkflowAndConfigController::class, 'approvalsInbox'])->name('approvals.index');
     Route::post('/approvals/{uuid}/act', [WorkflowAndConfigController::class, 'actOnApproval'])->name('approvals.act');
@@ -54,6 +62,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/organization/departments', [OrganizationController::class, 'storeDepartment'])->name('organization.departments.store');
     Route::post('/organization/teams', [OrganizationController::class, 'storeTeam'])->name('organization.teams.store');
     Route::post('/organization/cost-centres', [OrganizationController::class, 'storeCostCentre'])->name('organization.cost-centres.store');
+    Route::post('/organization/projects', [OrganizationController::class, 'storeProject'])->name('organization.projects.store');
+    Route::post('/organization/projects/assign', [OrganizationController::class, 'assignProject'])->name('organization.projects.assign');
     Route::post('/organization/job-grades', [OrganizationController::class, 'storeJobGrade'])->name('organization.job-grades.store');
     Route::post('/organization/job-positions', [OrganizationController::class, 'storeJobPosition'])->name('organization.job-positions.store');
 

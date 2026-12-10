@@ -34,7 +34,7 @@ const activePortal = ref<PortalMode>('admin');
 const navItems = computed(() => {
     if (activePortal.value === 'ess') {
         return [
-            { label: 'My Workspace', href: '/dashboard', icon: LayoutDashboard },
+            { label: 'My Self-Service Hub', href: '/ess', icon: LayoutDashboard },
             { label: 'My Profile, Docs & Bank', href: '/employees', icon: FileText },
             { label: 'Leave & Attendance', href: '/leave-attendance', icon: CalendarCheck },
             { label: 'Payslips & Compensation', href: '/payroll', icon: Wallet },

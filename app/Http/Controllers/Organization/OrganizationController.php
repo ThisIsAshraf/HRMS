@@ -109,6 +109,49 @@ class OrganizationController extends Controller
             ->orderBy('cost_centres.id')
             ->get();
 
+        $projects = DB::table('projects')
+            ->join('legal_entities', 'legal_entities.id', '=', 'projects.legal_entity_id')
+            ->leftJoin('cost_centres', 'cost_centres.id', '=', 'projects.cost_centre_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('projects.legal_entity_id', $allowedEntityIds))
+            ->select([
+                'projects.id',
+                'projects.uuid',
+                'projects.legal_entity_id',
+                'projects.code',
+                'projects.name',
+                'projects.status',
+                'legal_entities.code as legal_entity_code',
+                'cost_centres.code as cost_centre_code',
+            ])
+            ->orderByDesc('projects.id')
+            ->get();
+
+        $projectAssignments = DB::table('employee_project_assignments')
+            ->join('projects', 'projects.id', '=', 'employee_project_assignments.project_id')
+            ->join('employments', 'employments.id', '=', 'employee_project_assignments.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('projects.legal_entity_id', $allowedEntityIds))
+            ->select([
+                'employee_project_assignments.id',
+                'employee_project_assignments.role_name',
+                'employee_project_assignments.allocation_percentage',
+                'employee_project_assignments.effective_from',
+                'projects.code as project_code',
+                'projects.name as project_name',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+            ])
+            ->orderByDesc('employee_project_assignments.id')
+            ->get();
+
+        $employments = DB::table('employments')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->whereNull('employments.deleted_at')
+            ->select(['employments.id', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
+            ->get();
+
         $jobGrades = DB::table('job_grades')
             ->orderBy('level_order')
             ->get();
@@ -140,6 +183,9 @@ class OrganizationController extends Controller
             'departments' => $departments,
             'teams' => $teams,
             'costCentres' => $costCentres,
+            'projects' => $projects,
+            'projectAssignments' => $projectAssignments,
+            'employments' => $employments,
             'jobGrades' => $jobGrades,
             'positions' => $positions,
         ]);
@@ -244,6 +290,65 @@ class OrganizationController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Cost Centre created successfully.');
+    }
+
+    public function storeProject(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $validated = $request->validate([
+            'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
+            'cost_centre_id' => ['nullable', 'integer', 'exists:cost_centres,id'],
+            'code' => ['required', 'string', 'max:50'],
+            'name' => ['required', 'string', 'max:150'],
+            'start_date' => ['nullable', 'date'],
+        ]);
+
+        $entityId = (int) $validated['legal_entity_id'];
+        $this->scopeService->authorizePermission($user, 'org.manage', $entityId);
+
+        DB::table('projects')->insert([
+            'uuid' => (string) Str::uuid(),
+            'legal_entity_id' => $entityId,
+            'cost_centre_id' => $validated['cost_centre_id'] ?? null,
+            'code' => $validated['code'],
+            'name' => $validated['name'],
+            'start_date' => $validated['start_date'] ?? now('UTC')->toDateString(),
+            'status' => 'active',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Project created successfully.');
+    }
+
+    public function assignProject(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $validated = $request->validate([
+            'project_id' => ['required', 'integer', 'exists:projects,id'],
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'role_name' => ['required', 'string', 'max:100'],
+            'allocation_percentage' => ['required', 'integer', 'min:5', 'max:100'],
+            'effective_from' => ['required', 'date'],
+        ]);
+
+        $project = DB::table('projects')->where('id', (int) $validated['project_id'])->first();
+        abort_if($project === null, 404);
+        $this->scopeService->authorizePermission($user, 'org.manage', (int) $project->legal_entity_id);
+
+        DB::table('employee_project_assignments')->insert([
+            'project_id' => (int) $validated['project_id'],
+            'employment_id' => (int) $validated['employment_id'],
+            'role_name' => $validated['role_name'],
+            'allocation_percentage' => (int) $validated['allocation_percentage'],
+            'effective_from' => $validated['effective_from'],
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Employee assigned to project.');
     }
 
     public function storeJobGrade(Request $request): RedirectResponse
