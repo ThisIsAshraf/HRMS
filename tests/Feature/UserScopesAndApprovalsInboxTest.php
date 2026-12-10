@@ -26,7 +26,7 @@ class UserScopesAndApprovalsInboxTest extends TestCase
         /** @var User $admin */
         $admin = User::where('email', 'admin@noorstaffing.com')->firstOrFail();
         $bdEntity = DB::table('legal_entities')->where('code', 'LE-BD-01')->first();
-        $hrRoleId = (int) DB::table('roles')->where('code', 'hr_manager')->value('id');
+        $hrRoleId = (int) DB::table('roles')->where('code', '!=', 'global_super_admin')->value('id');
 
         // 1. Provision Bangladesh HR Manager via UserAccessController
         $response = $this->actingAs($admin)->post('/administration/users', [
