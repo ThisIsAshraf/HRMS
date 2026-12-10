@@ -8,6 +8,7 @@ use App\Domains\Administration\Services\CustomFieldService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SecurityAuditService;
 use App\Domains\Banking\Models\EmployeeBankAccount;
+use App\Domains\Documents\Models\DocumentVersion;
 use App\Domains\Documents\Models\EmployeeDocument;
 use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
@@ -215,19 +216,31 @@ class EmployeeController extends Controller
             ];
         }
 
-        $documents = EmployeeDocument::with(['documentType', 'versions'])
-            ->where('employment_id', $employment->id)
-            ->orderByDesc('id')
-            ->get()
-            ->map(static fn (EmployeeDocument $doc): array => [
+        $documents = [];
+        /** @var EmployeeDocument $doc */
+        foreach (EmployeeDocument::with('versions')->where('employment_id', $employment->id)->get() as $doc) {
+            $versions = [];
+            /** @var DocumentVersion $v */
+            foreach ($doc->versions as $v) {
+                $versions[] = [
+                    'uuid' => $v->uuid,
+                    'version_number' => $v->version_number,
+                    'original_filename' => $v->original_filename,
+                    'uploaded_at' => $v->uploaded_at instanceof CarbonInterface ? $v->uploaded_at->toDateTimeString() : (string) $v->uploaded_at,
+                ];
+            }
+
+            $documents[] = [
                 'id' => $doc->id,
                 'uuid' => $doc->uuid,
                 'title' => $doc->title,
-                'document_type_name' => $doc->documentType?->name ?? 'General',
-                'current_version' => $doc->current_version,
-                'verification_status' => $doc->verification_status,
-                'expiry_date' => $doc->expiry_date instanceof CarbonInterface ? $doc->expiry_date->toDateString() : $doc->expiry_date,
-            ]);
+                'document_type_name' => (string) (DB::table('document_types')->where('id', $doc->document_type_id)->value('name') ?? 'Document'),
+                'current_version' => $doc->current_version_number,
+                'verification_status' => (string) (DB::table('document_verification_statuses')->where('id', $doc->verification_status_id)->value('code') ?? 'pending'),
+                'expiry_date' => $doc->expiry_date instanceof CarbonInterface ? $doc->expiry_date->toDateString() : null,
+                'versions' => $versions,
+            ];
+        }
 
         $currentAssignment = $employment->assignments->first(
             static fn ($a): bool => (bool) $a->is_primary && $a->effective_to === null
@@ -263,6 +276,7 @@ class EmployeeController extends Controller
             ->get();
 
         $person = $employment->person;
+        $legalEntity = $employment->legalEntity;
         $statusName = (string) (DB::table('employment_statuses')->where('id', $employment->employment_status_id)->value('name') ?? 'Active');
         $statusCode = (string) (DB::table('employment_statuses')->where('id', $employment->employment_status_id)->value('code') ?? 'active');
         $typeName = (string) (DB::table('employment_types')->where('id', $employment->employment_type_id)->value('name') ?? 'Full Time');
@@ -270,7 +284,7 @@ class EmployeeController extends Controller
         $customFields = $this->customFieldService->getFieldsWithValues(
             'employment',
             $employment->id,
-            $employment->legalEntity?->country_id,
+            $legalEntity !== null ? $legalEntity->country_id : null,
             $employment->legal_entity_id
         );
 
@@ -283,8 +297,8 @@ class EmployeeController extends Controller
                 'work_timezone' => $employment->work_timezone,
                 'legal_entity' => [
                     'id' => $employment->legal_entity_id,
-                    'code' => $employment->legalEntity?->code ?? '',
-                    'legal_name' => $employment->legalEntity?->legal_name ?? '',
+                    'code' => $legalEntity !== null ? $legalEntity->code : '',
+                    'legal_name' => $legalEntity !== null ? $legalEntity->legal_name : '',
                 ],
                 'status' => ['code' => $statusCode, 'name' => $statusName],
                 'type' => ['name' => $typeName],
@@ -294,15 +308,15 @@ class EmployeeController extends Controller
                     'effective_to' => $a->effective_to instanceof CarbonInterface ? $a->effective_to->toDateString() : $a->effective_to,
                     'is_current' => (bool) $a->is_primary && $a->effective_to === null,
                     'change_reason' => $a->change_reason,
-                    'branch' => $a->branch ? ['name' => $a->branch->name] : null,
-                    'department' => $a->department ? ['name' => $a->department->name] : null,
-                    'job_position' => $a->jobPosition ? ['title' => $a->jobPosition->title] : null,
+                    'branch' => $a->branch !== null ? ['name' => $a->branch->name] : null,
+                    'department' => $a->department !== null ? ['name' => $a->department->name] : null,
+                    'job_position' => $a->jobPosition !== null ? ['title' => $a->jobPosition->title] : null,
                 ])->values()->all(),
             ],
             'person' => [
-                'id' => $person?->id ?? 0,
-                'uuid' => $person?->uuid ?? '',
-                'first_name' => $person?->first_name ?? '',
+                'id' => $person !== null ? $person->id : 0,
+                'uuid' => $person !== null ? $person->uuid : '',
+                'first_name' => $person !== null ? $person->first_name : '',
                 'last_name' => $person?->last_name,
                 'preferred_name' => $person?->preferred_name,
                 'date_of_birth' => $person?->date_of_birth instanceof CarbonInterface ? $person->date_of_birth->toDateString() : null,
@@ -550,16 +564,17 @@ class EmployeeController extends Controller
         $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
 
         $validated = $request->validate([
-            'effective_from' => ['required', 'date'],
             'branch_id' => ['required', 'integer', 'exists:branches,id'],
             'department_id' => ['required', 'integer', 'exists:departments,id'],
             'job_position_id' => ['required', 'integer', 'exists:job_positions,id'],
-            'change_reason' => ['required', 'string', 'max:255'],
+            'effective_from' => ['required', 'date'],
+            'change_reason' => ['required', 'string', 'max:100'],
+            'justification' => ['nullable', 'string'],
         ]);
 
         $this->lifecycleService->changeAssignment($employment, $validated, $user->id);
 
-        return redirect()->back()->with('success', 'Effective-dated assignment recorded.');
+        return redirect()->back()->with('success', 'Effective-dated assignment updated.');
     }
 
     public function confirmProbation(Request $request, string $uuid): RedirectResponse
@@ -570,13 +585,13 @@ class EmployeeController extends Controller
         $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
 
         $validated = $request->validate([
-            'decision' => ['required', 'in:confirmed,extended,failed'],
+            'confirmed_date' => ['required', 'date'],
             'notes' => ['nullable', 'string'],
         ]);
 
-        $this->lifecycleService->completeProbation($employment, $validated['decision'], $validated['notes'] ?? null, $user->id);
+        $this->lifecycleService->confirmProbation($employment, $validated['confirmed_date'], $user->id, $validated['notes'] ?? null);
 
-        return redirect()->back()->with('success', 'Probation status updated.');
+        return redirect()->back()->with('success', 'Probation confirmed and employee status activated.');
     }
 
     public function terminate(Request $request, string $uuid): RedirectResponse

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Domains\Banking\Services\BankingService;
+use App\Domains\Banking\Services\BankingManagementService;
 use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
 use App\Domains\Identity\Models\User;
 use App\Domains\Organization\Models\Branch;
@@ -124,10 +124,12 @@ class Employee360AndOrgHierarchyTest extends TestCase
             ]);
         }
 
-        /** @var BankingService $bankingService */
-        $bankingService = app(BankingService::class);
+        $acctTypeId = (int) DB::table('bank_account_types')->value('id');
+        /** @var BankingManagementService $bankingService */
+        $bankingService = app(BankingManagementService::class);
         $account = $bankingService->addBankAccount($emp, [
             'bank_id' => $bankId,
+            'bank_account_type_id' => $acctTypeId,
             'account_holder_name' => 'Kyle Reese',
             'account_number' => '9876543210',
             'country_routing_details' => ['routing_number' => '021000021'],
