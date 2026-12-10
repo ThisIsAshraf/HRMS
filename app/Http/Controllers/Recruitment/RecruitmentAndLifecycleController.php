@@ -144,6 +144,38 @@ class RecruitmentAndLifecycleController extends Controller
                 ->orderByDesc('exit_clearances.id')
                 ->limit(30)
                 ->get(),
+            'employments' => DB::table('employments')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->whereNull('employments.deleted_at')
+                ->select(['employments.id', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
+                ->get(),
+            'candidates' => DB::table('candidates')
+                ->leftJoin('candidate_documents', 'candidate_documents.candidate_id', '=', 'candidates.id')
+                ->select(['candidates.id', 'candidates.first_name', 'candidates.last_name', 'candidates.primary_email', 'candidate_documents.original_filename as cv_filename'])
+                ->orderByDesc('candidates.id')
+                ->get(),
+            'equipmentAssignments' => DB::table('onboarding_equipment_assignments')
+                ->join('employments', 'employments.id', '=', 'onboarding_equipment_assignments.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select(['onboarding_equipment_assignments.*', 'employments.employee_number', 'persons.first_name'])
+                ->orderByDesc('onboarding_equipment_assignments.id')
+                ->get(),
+            'resignations' => DB::table('resignation_requests')
+                ->join('employments', 'employments.id', '=', 'resignation_requests.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select(['resignation_requests.*', 'employments.employee_number', 'persons.first_name'])
+                ->orderByDesc('resignation_requests.id')
+                ->get(),
+            'offboardings' => DB::table('employee_offboarding')
+                ->join('employments', 'employments.id', '=', 'employee_offboarding.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select(['employee_offboarding.id', 'employee_offboarding.uuid', 'employee_offboarding.status', 'employments.employee_number', 'persons.first_name'])
+                ->orderByDesc('employee_offboarding.id')
+                ->get(),
             'finalSettlements' => DB::table('final_settlements')
                 ->join('employee_offboarding', 'employee_offboarding.id', '=', 'final_settlements.employee_offboarding_id')
                 ->join('employments', 'employments.id', '=', 'employee_offboarding.employment_id')

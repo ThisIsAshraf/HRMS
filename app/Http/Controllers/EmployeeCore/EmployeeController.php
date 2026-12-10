@@ -127,6 +127,12 @@ class EmployeeController extends Controller
                 ->select(['id', 'legal_entity_id', 'department_id', 'code', 'title'])
                 ->get(),
             'employmentTypes' => DB::table('employment_types')->select(['id', 'code', 'name'])->get(),
+            'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->get(),
+            'availableManagers' => DB::table('employments')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->whereNull('employments.deleted_at')
+                ->select(['employments.id', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
+                ->get(),
             'existingPersons' => Person::select(['id', 'uuid', 'first_name', 'last_name'])->orderByDesc('id')->limit(50)->get(),
         ]);
     }
@@ -140,12 +146,23 @@ class EmployeeController extends Controller
             'person_id' => ['nullable', 'integer', 'exists:persons,id'],
             'first_name' => ['required_without:person_id', 'nullable', 'string', 'max:100'],
             'last_name' => ['nullable', 'string', 'max:100'],
+            'preferred_name' => ['nullable', 'string', 'max:100'],
             'date_of_birth' => ['nullable', 'date'],
             'gender_code' => ['nullable', 'string', 'max:30'],
             'marital_status' => ['nullable', 'string', 'max:30'],
+            'blood_group' => ['nullable', 'string', 'max:10'],
             'identifier_type_id' => ['nullable', 'integer', 'exists:identifier_types,id'],
             'identifier_value' => ['nullable', 'string', 'max:100'],
             'work_email' => ['nullable', 'email', 'max:255'],
+            'personal_phone' => ['nullable', 'string', 'max:50'],
+            'address_country_id' => ['nullable', 'integer', 'exists:countries,id'],
+            'address_line_1' => ['nullable', 'string', 'max:255'],
+            'postal_code' => ['nullable', 'string', 'max:30'],
+            'emergency_name' => ['nullable', 'string', 'max:150'],
+            'emergency_relationship' => ['nullable', 'string', 'max:60'],
+            'emergency_phone' => ['nullable', 'string', 'max:40'],
+            'dependent_name' => ['nullable', 'string', 'max:150'],
+            'dependent_relationship' => ['nullable', 'string', 'max:60'],
             'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
             'employee_number' => ['required', 'string', 'max:50'],
             'employment_type_id' => ['required', 'integer', 'exists:employment_types,id'],
@@ -157,15 +174,81 @@ class EmployeeController extends Controller
             'job_position_id' => ['required', 'integer', 'exists:job_positions,id'],
             'manager_employment_id' => ['nullable', 'integer', 'exists:employments,id'],
             'create_user_account' => ['boolean'],
+            'photo' => ['nullable', 'image', 'max:4096'],
         ]);
 
         $this->scopeService->authorizePermission($user, 'employee.create', (int) $validated['legal_entity_id']);
 
         $employment = $this->lifecycleService->hireEmployee($validated, $user->id);
 
+        DB::table('persons')->where('id', $employment->person_id)->update([
+            'preferred_name' => $validated['preferred_name'] ?? null,
+            'blood_group' => $validated['blood_group'] ?? null,
+            'updated_at' => now('UTC'),
+        ]);
+
+        $photo = $request->file('photo');
+        if ($photo instanceof UploadedFile) {
+            $key = 'avatars/'.$employment->uuid.'.'.$photo->getClientOriginalExtension();
+            $photo->storeAs('avatars', basename($key), 'local');
+            DB::table('persons')->where('id', $employment->person_id)->update(['profile_photo_path' => $key]);
+        }
+
+        if (! empty($validated['personal_phone'])) {
+            $typeId = (int) (DB::table('contact_types')->where('code', 'mobile_phone')->value('id')
+                ?? DB::table('contact_types')->insertGetId(['code' => 'mobile_phone', 'name' => 'Mobile Phone', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]));
+            DB::table('person_contact_details')->insert([
+                'person_id' => $employment->person_id,
+                'contact_type_id' => $typeId,
+                'value' => $validated['personal_phone'],
+                'is_primary' => true,
+                'is_verified' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        if (! empty($validated['address_line_1']) && ! empty($validated['address_country_id'])) {
+            $addrTypeId = (int) (DB::table('address_types')->where('code', 'permanent')->value('id')
+                ?? DB::table('address_types')->insertGetId(['code' => 'permanent', 'name' => 'Permanent', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]));
+            DB::table('person_addresses')->insert([
+                'person_id' => $employment->person_id,
+                'address_type_id' => $addrTypeId,
+                'country_id' => (int) $validated['address_country_id'],
+                'address_line_1' => $validated['address_line_1'],
+                'postal_code' => $validated['postal_code'] ?? null,
+                'is_primary' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        if (! empty($validated['emergency_name']) && ! empty($validated['emergency_phone'])) {
+            DB::table('emergency_contacts')->insert([
+                'person_id' => $employment->person_id,
+                'name' => $validated['emergency_name'],
+                'relationship_id' => $this->resolveRelationshipId($validated['emergency_relationship'] ?? 'Spouse'),
+                'phone' => $validated['emergency_phone'],
+                'is_primary' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        if (! empty($validated['dependent_name'])) {
+            DB::table('dependents')->insert([
+                'person_id' => $employment->person_id,
+                'full_name' => $validated['dependent_name'],
+                'relationship_id' => $this->resolveRelationshipId($validated['dependent_relationship'] ?? 'Child'),
+                'is_insurance_beneficiary' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
         return redirect()
             ->route('employees.show', $employment->uuid)
-            ->with('success', "Employee {$employment->employee_number} onboarded successfully.");
+            ->with('success', "Employee {$employment->employee_number} onboarded with full 360° profile.");
     }
 
     public function show(Request $request, string $uuid): Response

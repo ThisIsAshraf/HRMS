@@ -15,6 +15,11 @@ const props = defineProps<{
     applications: Array<{ id: number; uuid: string; first_name: string; last_name: string | null; primary_email: string; opening_title: string; stage_code: string; stage_name: string }>;
     interviews: Array<{ id: number; first_name: string; last_name: string | null; opening_title: string; round_name: string; interview_mode: string; scheduled_start_utc: string; status: string }>;
     offers: Array<{ id: number; uuid: string; first_name: string; last_name: string | null; opening_title: string; offered_gross_salary: string; currency_code: string; proposed_joining_date: string; status: string }>;
+    employments: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null }>;
+    candidates: Array<{ id: number; first_name: string; last_name: string | null; primary_email: string; cv_filename: string | null }>;
+    equipmentAssignments: Array<{ id: number; employee_number: string; first_name: string; item_type: string; asset_tag_or_identifier: string; status: string }>;
+    resignations: Array<{ id: number; uuid: string; employee_number: string; first_name: string; proposed_last_working_date: string; reason: string; status: string }>;
+    offboardings: Array<{ id: number; uuid: string; employee_number: string; first_name: string; status: string }>;
     onboardingTasks: Array<{ id: number; task_title: string; employee_number: string; first_name: string; status: string; due_date: string | null }>;
     exitClearances: Array<{ id: number; offboarding_uuid: string; department_or_area: string; clearance_item: string; employee_number: string; first_name: string; status: string }>;
     finalSettlements: Array<{ id: number; employee_number: string; first_name: string; net_settlement_amount: string; currency_code: string; status: string }>;
@@ -39,22 +44,38 @@ const appForm = useForm({
     source: 'LinkedIn',
 });
 
-const interviewForm = useForm({
-    application_id: props.applications[0]?.id ?? '',
-    round_name: 'Technical Architecture Round',
-    interview_mode: 'video',
-    scheduled_start_utc: '2026-12-15 14:00:00',
-    scheduled_end_utc: '2026-12-15 15:00:00',
-    timezone: 'UTC',
-    meeting_link_or_location: 'https://meet.google.com/noor-hrms',
-});
-
 const offerForm = useForm({
     application_id: props.applications[0]?.id ?? '',
     offered_gross_salary: 95000,
     proposed_joining_date: '2027-01-01',
     offer_expiry_date: '2026-12-25',
 });
+
+const equipForm = useForm({
+    employment_id: props.employments[0]?.id ?? '',
+    item_type: 'laptop',
+    asset_tag_or_identifier: 'MBP-2026-001',
+    assigned_date: new Date().toISOString().slice(0, 10),
+});
+
+const resignForm = useForm({
+    employment_id: props.employments[0]?.id ?? '',
+    resignation_date: new Date().toISOString().slice(0, 10),
+    proposed_last_working_date: '2027-01-31',
+    reason: '',
+});
+
+const exitInterviewForm = useForm({
+    offboarding_uuid: props.offboardings[0]?.uuid ?? '',
+    interview_date: new Date().toISOString().slice(0, 10),
+    summary_notes: '',
+});
+
+const uploadCv = (candidateId: number, e: Event): void => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    router.post(`/recruitment/candidates/${candidateId}/cv`, { cv: file }, { forceFormData: true });
+};
 
 const hireOffer = (offerUuid: string): void => {
     const branchId = props.branches[0]?.id;
@@ -70,11 +91,11 @@ const hireOffer = (offerUuid: string): void => {
     <AppLayout>
         <div class="space-y-6">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Recruitment (ATS), Interviews, Offers & Lifecycle Boards</h1>
-                <p class="text-sm text-slate-500">End-to-end hiring pipeline, interview scheduling, offer-to-hire conversion, onboarding tasks, and exit clearances.</p>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Recruitment (ATS), CV Vault, IT Equipment, Resignations & Exit Interviews</h1>
+                <p class="text-sm text-slate-500">Full talent acquisition pipeline, CV management, offer-to-hire conversion, IT asset assignment, resignation workflow, and exit interviews.</p>
             </div>
 
-            <!-- Row 1: Requisition, Candidate Application, Interview & Offer -->
+            <!-- Row 1: Requisition, Candidate Application & Offer -->
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <Card>
                     <CardHeader><CardTitle class="text-base">1. Publish Job Requisition</CardTitle></CardHeader>
@@ -98,9 +119,9 @@ const hireOffer = (offerUuid: string): void => {
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">2. Add Candidate Application</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-2" @submit.prevent="appForm.post('/recruitment/applications', { onSuccess: () => appForm.reset('first_name', 'last_name', 'primary_email') })">
+                    <CardHeader><CardTitle class="text-base">2. Add Candidate & Upload CV</CardTitle></CardHeader>
+                    <CardContent class="space-y-3">
+                        <form class="space-y-2 border-b pb-2.5" @submit.prevent="appForm.post('/recruitment/applications', { onSuccess: () => appForm.reset('first_name', 'last_name', 'primary_email') })">
                             <select v-model="appForm.job_opening_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs" required>
                                 <option v-for="o in openings" :key="o.id" :value="o.id">{{ o.title }} ({{ o.legal_entity_code }})</option>
                             </select>
@@ -111,35 +132,101 @@ const hireOffer = (offerUuid: string): void => {
                             <Input v-model="appForm.primary_email" type="email" placeholder="candidate@example.com" class="text-xs" required />
                             <Button type="submit" size="sm" :disabled="openings.length === 0">Add Candidate</Button>
                         </form>
+                        <div class="space-y-1 text-xs">
+                            <div v-for="cand in candidates" :key="cand.id" class="flex items-center justify-between p-1.5 rounded bg-slate-50 border">
+                                <span>{{ cand.first_name }} {{ cand.last_name }} ({{ cand.cv_filename ?? 'No CV' }})</span>
+                                <label class="text-emerald-700 underline cursor-pointer font-medium">
+                                    Upload CV
+                                    <input type="file" class="hidden" @change="(e) => uploadCv(cand.id, e)" />
+                                </label>
+                            </div>
+                        </div>
                     </CardContent>
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">3. Schedule Interview & Extend Offer</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">3. Extend Offer & Assign IT Equipment</CardTitle></CardHeader>
                     <CardContent class="space-y-3">
-                        <form class="space-y-1.5 border-b pb-2.5" @submit.prevent="interviewForm.post('/recruitment/interviews')">
-                            <select v-model="interviewForm.application_id" class="w-full rounded-md border border-slate-300 px-2 py-1 text-xs" required>
+                        <form class="space-y-1.5 border-b pb-2.5" @submit.prevent="offerForm.post('/recruitment/offers')">
+                            <select v-model="offerForm.application_id" class="w-full rounded-md border border-slate-300 px-2 py-1 text-xs" required>
                                 <option v-for="a in applications" :key="a.id" :value="a.id">{{ a.first_name }} {{ a.last_name }} ({{ a.opening_title }})</option>
                             </select>
-                            <Input v-model="interviewForm.round_name" placeholder="Round Name" class="text-xs" required />
-                            <Button type="submit" size="sm" variant="secondary" :disabled="applications.length === 0">Schedule Interview</Button>
-                        </form>
-                        <form class="space-y-1.5" @submit.prevent="offerForm.post('/recruitment/offers')">
                             <div class="grid grid-cols-2 gap-2">
                                 <Input v-model="offerForm.offered_gross_salary" type="number" placeholder="Gross Salary" class="text-xs" required />
                                 <Input v-model="offerForm.proposed_joining_date" type="date" class="text-xs" required />
                             </div>
                             <Button type="submit" size="sm" :disabled="applications.length === 0">Extend Offer</Button>
                         </form>
+
+                        <form class="space-y-1.5" @submit.prevent="equipForm.post('/recruitment/equipment')">
+                            <div class="grid grid-cols-2 gap-2">
+                                <select v-model="equipForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1 text-xs" required>
+                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                                </select>
+                                <select v-model="equipForm.item_type" class="rounded-md border border-slate-300 px-2 py-1 text-xs">
+                                    <option value="laptop">Laptop / MacBook</option>
+                                    <option value="sso_account">Corporate SSO / Email</option>
+                                    <option value="access_card">Office Access Badge</option>
+                                </select>
+                            </div>
+                            <Input v-model="equipForm.asset_tag_or_identifier" placeholder="Asset Tag / Account ID" class="text-xs" required />
+                            <Button type="submit" size="sm" variant="secondary">Assign Equipment</Button>
+                        </form>
                     </CardContent>
                 </Card>
             </div>
 
-            <!-- Row 2: Pipeline, Offers & Onboarding/Offboarding Boards -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Row 2: Resignation Requests & Exit Interviews -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+                <Card>
+                    <CardHeader><CardTitle class="text-base">Employee Resignation Requests ({{ resignations.length }})</CardTitle></CardHeader>
+                    <CardContent class="space-y-3">
+                        <form class="space-y-2 border-b pb-3" @submit.prevent="resignForm.post('/recruitment/resignations', { onSuccess: () => resignForm.reset('reason') })">
+                            <div class="grid grid-cols-2 gap-2">
+                                <select v-model="resignForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5" required>
+                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                                </select>
+                                <Input v-model="resignForm.proposed_last_working_date" type="date" required />
+                            </div>
+                            <Input v-model="resignForm.reason" placeholder="Resignation reason..." required />
+                            <Button type="submit" size="sm" variant="destructive">Submit Resignation</Button>
+                        </form>
+                        <div v-for="res in resignations" :key="res.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
+                            <div>
+                                <p class="font-semibold">{{ res.first_name }} ({{ res.employee_number }}) · LWD: {{ res.proposed_last_working_date }}</p>
+                                <p class="text-slate-500">{{ res.reason }}</p>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <Badge>{{ res.status }}</Badge>
+                                <Button v-if="res.status === 'submitted'" size="sm" @click="router.post(`/recruitment/resignations/${res.uuid}/accept`)">Accept</Button>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle class="text-base">Exit Interviews & Assigned IT Equipment ({{ equipmentAssignments.length }})</CardTitle></CardHeader>
+                    <CardContent class="space-y-3">
+                        <form v-if="offboardings.length > 0" class="space-y-2 border-b pb-3" @submit.prevent="router.post(`/recruitment/offboardings/${exitInterviewForm.offboarding_uuid}/exit-interview`, { interview_date: exitInterviewForm.interview_date, summary_notes: exitInterviewForm.summary_notes })">
+                            <select v-model="exitInterviewForm.offboarding_uuid" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                                <option v-for="ob in offboardings" :key="ob.uuid" :value="ob.uuid">{{ ob.employee_number }} - {{ ob.first_name }}</option>
+                            </select>
+                            <Input v-model="exitInterviewForm.summary_notes" placeholder="Exit interview feedback notes..." required />
+                            <Button type="submit" size="sm">Record Exit Interview</Button>
+                        </form>
+                        <div v-for="eq in equipmentAssignments" :key="eq.id" class="p-2 rounded bg-slate-50 border flex justify-between">
+                            <span><strong>{{ eq.first_name }}</strong> ({{ eq.employee_number }}): {{ eq.item_type }} — {{ eq.asset_tag_or_identifier }}</span>
+                            <Badge variant="outline">{{ eq.status }}</Badge>
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
+
+            <!-- Row 3: Pipeline, Offers & Clearances -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
                 <Card>
                     <CardHeader><CardTitle class="text-base">Candidate Pipeline & Active Offers</CardTitle></CardHeader>
-                    <CardContent class="space-y-3 text-xs">
+                    <CardContent class="space-y-2">
                         <div v-for="a in applications" :key="a.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
                             <div>
                                 <p class="font-semibold">{{ a.first_name }} {{ a.last_name }} · {{ a.opening_title }}</p>
@@ -150,36 +237,26 @@ const hireOffer = (offerUuid: string): void => {
                                 <Button size="sm" variant="secondary" @click="router.post(`/recruitment/applications/${a.uuid}/stage`, { stage_code: 'interview' })">Interview</Button>
                             </div>
                         </div>
-
-                        <div v-if="offers.length > 0" class="border-t pt-2 space-y-1.5">
-                            <p class="font-semibold text-slate-700">Extended Job Offers ({{ offers.length }})</p>
-                            <div v-for="of in offers" :key="of.uuid" class="p-2.5 rounded bg-emerald-50/60 border flex items-center justify-between">
-                                <span><strong>{{ of.first_name }} {{ of.last_name }}</strong> · {{ of.currency_code }} {{ of.offered_gross_salary }}</span>
-                                <Button v-if="of.status !== 'accepted'" size="sm" @click="hireOffer(of.uuid)">Accept & Convert to Employee</Button>
-                                <Badge v-else>Hired</Badge>
-                            </div>
+                        <div v-for="of in offers" :key="of.uuid" class="p-2.5 rounded bg-emerald-50/60 border flex items-center justify-between">
+                            <span><strong>{{ of.first_name }} {{ of.last_name }}</strong> · {{ of.currency_code }} {{ of.offered_gross_salary }}</span>
+                            <Button v-if="of.status !== 'accepted'" size="sm" @click="hireOffer(of.uuid)">Accept & Hire</Button>
+                            <Badge v-else>Hired</Badge>
                         </div>
                     </CardContent>
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Onboarding Tasks & Offboarding Clearances</CardTitle></CardHeader>
-                    <CardContent class="space-y-3 text-xs">
-                        <div>
-                            <p class="font-semibold text-slate-700 mb-1">Onboarding Checklist Tasks ({{ onboardingTasks.length }})</p>
-                            <div v-for="t in onboardingTasks" :key="t.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center mb-1">
-                                <span>{{ t.first_name }} ({{ t.employee_number }}): <strong>{{ t.task_title }}</strong></span>
-                                <Button v-if="t.status !== 'completed'" size="sm" variant="outline" @click="router.post(`/recruitment/onboarding-tasks/${t.id}/complete`)">Mark Done</Button>
-                                <Badge v-else>Completed</Badge>
-                            </div>
+                    <CardHeader><CardTitle class="text-base">Onboarding Tasks & Exit Clearances</CardTitle></CardHeader>
+                    <CardContent class="space-y-2">
+                        <div v-for="t in onboardingTasks" :key="t.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                            <span>{{ t.first_name }} ({{ t.employee_number }}): <strong>{{ t.task_title }}</strong></span>
+                            <Button v-if="t.status !== 'completed'" size="sm" variant="outline" @click="router.post(`/recruitment/onboarding-tasks/${t.id}/complete`)">Complete</Button>
+                            <Badge v-else>Done</Badge>
                         </div>
-                        <div class="border-t pt-2">
-                            <p class="font-semibold text-slate-700 mb-1">Exit Clearances ({{ exitClearances.length }}) & Settlements ({{ finalSettlements.length }})</p>
-                            <div v-for="ec in exitClearances" :key="ec.id" class="p-2 rounded bg-amber-50/50 border flex justify-between items-center mb-1">
-                                <span>{{ ec.first_name }} · {{ ec.department_or_area }}: {{ ec.clearance_item }}</span>
-                                <Button v-if="ec.status !== 'cleared'" size="sm" variant="outline" @click="router.post(`/recruitment/exit-clearances/${ec.id}/clear`)">Sign Off</Button>
-                                <Badge v-else>Cleared</Badge>
-                            </div>
+                        <div v-for="ec in exitClearances" :key="ec.id" class="p-2 rounded bg-amber-50/50 border flex justify-between items-center">
+                            <span>{{ ec.first_name }} · {{ ec.department_or_area }}: {{ ec.clearance_item }}</span>
+                            <Button v-if="ec.status !== 'cleared'" size="sm" variant="outline" @click="router.post(`/recruitment/exit-clearances/${ec.id}/clear`)">Sign Off</Button>
+                            <Badge v-else>Cleared</Badge>
                         </div>
                     </CardContent>
                 </Card>

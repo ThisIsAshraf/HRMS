@@ -84,6 +84,28 @@ class TalentAndExpensesController extends Controller
                 ->select(['employee_certifications.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
                 ->orderByDesc('employee_certifications.id')
                 ->get(),
+            'pips' => DB::table('performance_improvement_plans')
+                ->join('employments', 'employments.id', '=', 'performance_improvement_plans.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select(['performance_improvement_plans.*', 'employments.employee_number', 'persons.first_name'])
+                ->orderByDesc('performance_improvement_plans.id')
+                ->get(),
+            'devPlans' => DB::table('employee_development_plans')
+                ->join('employments', 'employments.id', '=', 'employee_development_plans.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select(['employee_development_plans.*', 'employments.employee_number', 'persons.first_name'])
+                ->orderByDesc('employee_development_plans.id')
+                ->get(),
+            'employeeSkills' => DB::table('employee_skills')
+                ->join('skills', 'skills.id', '=', 'employee_skills.skill_id')
+                ->join('employments', 'employments.id', '=', 'employee_skills.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select(['employee_skills.*', 'skills.code as skill_code', 'skills.name as skill_name', 'skills.category', 'employments.employee_number', 'persons.first_name'])
+                ->orderByDesc('employee_skills.id')
+                ->get(),
             'claims' => DB::table('expense_claims')
                 ->join('employments', 'employments.id', '=', 'expense_claims.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
