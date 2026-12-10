@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Administration;
 use App\Domains\Administration\Models\CustomFieldDefinition;
 use App\Domains\Administration\Models\CustomFieldOption;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use App\Domains\Workflow\Models\Workflow;
 use App\Domains\Workflow\Models\WorkflowCondition;
@@ -27,6 +28,7 @@ class WorkflowAndConfigController extends Controller
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly WorkflowEngineService $workflowEngine,
+        private readonly SystemSettingsService $settingsService,
     ) {}
 
     public function index(Request $request): Response
@@ -36,7 +38,7 @@ class WorkflowAndConfigController extends Controller
         $this->scopeService->authorizePermission($user, 'workflows.manage');
 
         return Inertia::render('Administration/WorkflowsAndFields', [
-            'workflows' => Workflow::with('versions.steps.conditions')->orderByDesc('id')->get(),
+            'workflows' => Workflow::with('versions.steps.conditions')->orderByDesc('id')->paginate($this->settingsService->perPage())->withQueryString(),
             'customFields' => CustomFieldDefinition::with('options')->orderBy('target_entity_type')->orderBy('sort_order')->get(),
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->get(),
             'legalEntities' => DB::table('legal_entities')->select(['id', 'code', 'legal_name'])->get(),
@@ -301,5 +303,54 @@ class WorkflowAndConfigController extends Controller
         });
 
         return redirect()->back()->with('success', 'Dynamic custom field created.');
+    }
+
+    public function updateWorkflow(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'workflows.manage');
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'is_active' => ['required', 'boolean'],
+        ]);
+
+        Workflow::where('id', $id)->update($validated);
+
+        return redirect()->back()->with('success', 'Workflow updated.');
+    }
+
+    public function destroyWorkflow(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'workflows.manage');
+
+        Workflow::where('id', $id)->delete();
+
+        return redirect()->back()->with('success', 'Workflow deleted.');
+    }
+
+    public function destroyDelegation(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'workflows.manage');
+
+        DB::table('approval_delegations')->where('id', $id)->delete();
+
+        return redirect()->back()->with('success', 'Delegation removed.');
+    }
+
+    public function destroyCustomField(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'forms.manage');
+
+        CustomFieldDefinition::where('id', $id)->delete();
+
+        return redirect()->back()->with('success', 'Custom field deleted.');
     }
 }

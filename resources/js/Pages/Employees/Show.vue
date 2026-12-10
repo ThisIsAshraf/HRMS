@@ -57,6 +57,7 @@ const props = defineProps<{
         versions: Array<{ uuid: string; version_number: number; original_filename: string; uploaded_at: string }>;
     }>;
     bankAccounts: Array<{ id: number; uuid: string; bank_name: string; account_holder_name: string; account_number_masked: string; routing_code: string | null; currency_code: string; is_primary: boolean; verification_status: string }>;
+    bankHistory?: Array<{ id: number; action: string; old_masked_number: string | null; new_masked_number: string | null; created_at: string }>;
     splitInstructions: Array<{ id: number; bank_name: string; account_number_masked: string; split_type: string; split_value: string; priority_order: number }>;
     managers: Array<{ id: number; manager_type: string; employee_number: string; first_name: string; last_name: string | null }>;
     contacts: Array<{ id: number; contact_type: string; value: string; is_primary: boolean }>;
@@ -196,6 +197,7 @@ const saveCustomFields = (): void => {
                         <option v-for="st in employmentStatuses" :key="st.id" :value="st.code">{{ st.name }}</option>
                     </select>
                     <Button size="sm" variant="outline" @click="changeStatus">Update Status</Button>
+                    <Button v-if="employment.status.code === 'probation'" size="sm" @click="router.post(`/employees/${employment.uuid}/confirm-probation`)">Confirm Probation</Button>
                 </div>
             </div>
 
@@ -285,11 +287,13 @@ const saveCustomFields = (): void => {
                         </form>
 
                         <div class="text-xs space-y-1 pt-2 border-t">
-                            <div v-for="c in contacts" :key="c.id" class="p-1.5 rounded bg-slate-50 border flex justify-between">
-                                <span class="font-medium">{{ c.contact_type }}</span><span>{{ c.value }}</span>
+                            <div v-for="c in contacts" :key="c.id" class="p-1.5 rounded bg-slate-50 border flex justify-between items-center">
+                                <span><strong class="font-medium">{{ c.contact_type }}</strong>: {{ c.value }}</span>
+                                <button type="button" class="text-red-600 underline" @click="router.delete(`/employees/${employment.uuid}/sub/contact/${c.id}`)">Delete</button>
                             </div>
-                            <div v-for="ad in addresses" :key="ad.id" class="p-1.5 rounded bg-slate-50 border">
-                                {{ ad.address_line_1 }} ({{ ad.country_name }} {{ ad.postal_code }})
+                            <div v-for="ad in addresses" :key="ad.id" class="p-1.5 rounded bg-slate-50 border flex justify-between items-center">
+                                <span>{{ ad.address_line_1 }} ({{ ad.country_name }} {{ ad.postal_code }})</span>
+                                <button type="button" class="text-red-600 underline" @click="router.delete(`/employees/${employment.uuid}/sub/address/${ad.id}`)">Delete</button>
                             </div>
                         </div>
                     </CardContent>
@@ -315,11 +319,13 @@ const saveCustomFields = (): void => {
                             <Button type="submit" size="sm" variant="secondary">Add Dependent</Button>
                         </form>
                         <div class="text-xs space-y-1 pt-2 border-t">
-                            <div v-for="ec in emergencyContacts" :key="ec.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                                <span><strong>{{ ec.full_name }}</strong> ({{ ec.relationship }})</span><span class="font-mono">{{ ec.phone_masked }}</span>
+                            <div v-for="ec in emergencyContacts" :key="ec.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                                <span><strong>{{ ec.full_name }}</strong> ({{ ec.relationship }}) · <span class="font-mono">{{ ec.phone_masked }}</span></span>
+                                <button type="button" class="text-red-600 underline" @click="router.delete(`/employees/${employment.uuid}/sub/emergency/${ec.id}`)">Delete</button>
                             </div>
-                            <div v-for="d in dependents" :key="d.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                                <span><strong>{{ d.full_name }}</strong> ({{ d.relationship }})</span><Badge variant="secondary">Dependent</Badge>
+                            <div v-for="d in dependents" :key="d.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                                <span><strong>{{ d.full_name }}</strong> ({{ d.relationship }})</span>
+                                <button type="button" class="text-red-600 underline" @click="router.delete(`/employees/${employment.uuid}/sub/dependent/${d.id}`)">Delete</button>
                             </div>
                         </div>
                     </CardContent>
@@ -445,11 +451,18 @@ const saveCustomFields = (): void => {
             <!-- Tab 5: Banking & Split Payments -->
             <div v-if="activeTab === 'banking'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Verified Bank Accounts ({{ bankAccounts.length }})</CardTitle></CardHeader>
-                    <CardContent class="space-y-2 text-xs">
+                    <CardHeader><CardTitle class="text-base">Verified Bank Accounts & Change History ({{ bankAccounts.length }})</CardTitle></CardHeader>
+                    <CardContent class="space-y-3 text-xs">
                         <div v-for="b in bankAccounts" :key="b.uuid" class="p-2.5 rounded bg-slate-50 border flex justify-between">
                             <span><strong>{{ b.bank_name }}</strong> · {{ b.account_number_masked }} ({{ b.currency_code }})</span>
                             <Badge>{{ b.verification_status }}</Badge>
+                        </div>
+                        <div v-if="bankHistory && bankHistory.length > 0" class="border-t pt-2 space-y-1">
+                            <p class="font-semibold text-slate-700">Bank Change Audit History</p>
+                            <div v-for="bh in bankHistory" :key="bh.id" class="p-1.5 rounded bg-amber-50/60 border flex justify-between">
+                                <span>{{ bh.action }}: {{ bh.old_masked_number ?? 'None' }} → {{ bh.new_masked_number ?? 'N/A' }}</span>
+                                <span class="font-mono text-slate-500">{{ bh.created_at }}</span>
+                            </div>
                         </div>
                     </CardContent>
                 </Card>

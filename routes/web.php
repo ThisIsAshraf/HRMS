@@ -124,6 +124,10 @@ Route::middleware('auth')->group(function (): void {
 
     Route::get('/administration/config', [WorkflowAndConfigController::class, 'index'])->name('administration.config.index');
     Route::post('/administration/workflows', [WorkflowAndConfigController::class, 'storeWorkflow'])->name('administration.workflows.store');
+    Route::patch('/administration/workflows/{id}', [WorkflowAndConfigController::class, 'updateWorkflow'])->name('administration.workflows.update');
+    Route::delete('/administration/workflows/{id}', [WorkflowAndConfigController::class, 'destroyWorkflow'])->name('administration.workflows.destroy');
+    Route::delete('/administration/delegations/{id}', [WorkflowAndConfigController::class, 'destroyDelegation'])->name('administration.delegations.destroy');
+    Route::delete('/administration/custom-fields/{id}', [WorkflowAndConfigController::class, 'destroyCustomField'])->name('administration.custom-fields.destroy');
     Route::post('/administration/workflows/versions/{workflowVersionId}/steps', [WorkflowAndConfigController::class, 'addWorkflowStep'])->name('administration.workflows.steps.store');
     Route::post('/administration/custom-fields', [WorkflowAndConfigController::class, 'storeCustomField'])->name('administration.custom-fields.store');
     Route::get('/administration/audit', [AuditController::class, 'index'])->name('administration.audit.index');

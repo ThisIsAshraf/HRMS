@@ -209,7 +209,22 @@ class LeaveAndAttendanceController extends Controller
             ->limit(20)
             ->get();
 
+                $timesheets = DB::table('timesheets')
+            ->join('employments', 'employments.id', '=', 'timesheets.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->select([
+                'timesheets.*',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+            ])
+            ->orderByDesc('timesheets.id')
+            ->limit(25)
+            ->get();
+
         return Inertia::render('LeaveAttendance/Index', [
+            'timesheets' => $timesheets,
             'legalEntities' => DB::table('legal_entities')
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('id', $allowedEntityIds))
                 ->select(['id', 'code', 'legal_name'])

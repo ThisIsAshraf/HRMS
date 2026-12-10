@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useForm } from '@inertiajs/vue3';
+import { Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,23 +8,29 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 
 const props = defineProps<{
-    workflows: Array<{
-        id: number;
-        code: string;
-        name: string;
-        module: string;
-        is_active: boolean;
-        versions: Array<{
+    workflows: {
+        data: Array<{
             id: number;
-            version_number: number;
-            steps: Array<{
+            code: string;
+            name: string;
+            module: string;
+            is_active: boolean;
+            versions: Array<{
                 id: number;
-                step_order: number;
-                name: string;
-                conditions: Array<{ field_path: string; operator: string; comparison_value: string }>;
+                version_number: number;
+                steps: Array<{
+                    id: number;
+                    step_order: number;
+                    name: string;
+                    conditions: Array<{ field_path: string; operator: string; comparison_value: string }>;
+                }>;
             }>;
         }>;
-    }>;
+        current_page: number;
+        last_page: number;
+        total: number;
+        links: Array<{ url: string | null; label: string; active: boolean }>;
+    };
     customFields: Array<{ id: number; target_entity_type: string; field_key: string; label: string; data_type: string; is_required: boolean }>;
     users: Array<{ id: number; name: string; email: string }>;
     delegations: Array<{ id: number; delegator_name: string; delegatee_name: string; module: string | null; start_date: string; end_date: string; is_active: boolean }>;
@@ -42,7 +48,7 @@ const wfForm = useForm({
 });
 
 const stepForm = useForm({
-    version_id: props.workflows[0]?.versions[0]?.id ?? '',
+    version_id: props.workflows.data[0]?.versions[0]?.id ?? '',
     name: 'HR Director Escalation',
     assignee_type: 'role',
     condition_field: 'total_days',
@@ -79,16 +85,16 @@ const submitStep = (): void => {
     <AppLayout>
         <div class="space-y-6">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Dynamic Workflows, Delegations & Custom Fields</h1>
-                <p class="text-sm text-slate-500">Build multi-step conditional approval chains, configure out-of-office delegations, and extend schemas dynamically.</p>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Dynamic Workflows, Delegations & Custom Fields (CRUD & Pagination)</h1>
+                <p class="text-sm text-slate-500">Build, toggle, and delete multi-step conditional approval chains, out-of-office delegations, and custom schema fields.</p>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <!-- Multi-Step Workflow Builder -->
                 <Card>
                     <CardHeader>
-                        <CardTitle class="text-base">1. Publish Multi-Step Workflow</CardTitle>
-                        <CardDescription>Create a workflow and append conditional escalation steps.</CardDescription>
+                        <CardTitle class="text-base">1. Multi-Step Approval Workflows ({{ workflows.total }})</CardTitle>
+                        <CardDescription>Page {{ workflows.current_page }} of {{ workflows.last_page }}</CardDescription>
                     </CardHeader>
                     <CardContent class="space-y-4">
                         <form class="space-y-3 border-b pb-4" @submit.prevent="wfForm.post('/administration/workflows', { onSuccess: () => wfForm.reset('code', 'name') })">
@@ -129,11 +135,11 @@ const submitStep = (): void => {
                         </form>
 
                         <!-- Append Step Form -->
-                        <form v-if="workflows.length > 0" class="space-y-2 border-b pb-4" @submit.prevent="submitStep">
+                        <form v-if="workflows.data.length > 0" class="space-y-2 border-b pb-4" @submit.prevent="submitStep">
                             <p class="text-xs font-semibold text-slate-700">Append Conditional Step to Existing Workflow</p>
                             <div class="grid grid-cols-2 gap-2">
                                 <select v-model="stepForm.version_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
-                                    <option v-for="wf in workflows" :key="wf.id" :value="wf.versions[0]?.id">{{ wf.name }} ({{ wf.code }})</option>
+                                    <option v-for="wf in workflows.data" :key="wf.id" :value="wf.versions[0]?.id">{{ wf.name }} ({{ wf.code }})</option>
                                 </select>
                                 <Input v-model="stepForm.name" placeholder="Step Name" class="text-xs" required />
                             </div>
@@ -150,10 +156,16 @@ const submitStep = (): void => {
                         </form>
 
                         <div class="space-y-2 text-xs">
-                            <div v-for="wf in workflows" :key="wf.id" class="p-2.5 rounded bg-slate-50 border space-y-1">
+                            <div v-for="wf in workflows.data" :key="wf.id" class="p-2.5 rounded bg-slate-50 border space-y-1">
                                 <div class="flex items-center justify-between">
                                     <strong>{{ wf.name }} ({{ wf.code }})</strong>
-                                    <Badge>{{ wf.module }}</Badge>
+                                    <div class="flex items-center gap-2">
+                                        <Badge :variant="wf.is_active ? 'default' : 'secondary'">{{ wf.module }}</Badge>
+                                        <button type="button" class="text-emerald-700 underline" @click="router.patch(`/administration/workflows/${wf.id}`, { name: wf.name, is_active: !wf.is_active })">
+                                            {{ wf.is_active ? 'Disable' : 'Enable' }}
+                                        </button>
+                                        <button type="button" class="text-red-600 underline" @click="router.delete(`/administration/workflows/${wf.id}`)">Delete</button>
+                                    </div>
                                 </div>
                                 <div v-for="st in wf.versions[0]?.steps ?? []" :key="st.id" class="text-slate-600 pl-2">
                                     Step {{ st.step_order }}: {{ st.name }}
@@ -162,6 +174,12 @@ const submitStep = (): void => {
                                     </span>
                                 </div>
                             </div>
+                        </div>
+
+                        <div v-if="workflows.last_page > 1" class="flex flex-wrap gap-1 pt-2 text-xs">
+                            <template v-for="(lnk, i) in workflows.links" :key="i">
+                                <Link v-if="lnk.url" :href="lnk.url" class="px-2 py-0.5 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : ''" v-html="lnk.label" />
+                            </template>
                         </div>
                     </CardContent>
                 </Card>
@@ -205,9 +223,9 @@ const submitStep = (): void => {
                             </form>
 
                             <div class="border-t pt-2 space-y-1.5 text-xs">
-                                <div v-for="d in delegations" :key="d.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                                    <span>{{ d.delegator_name }} → <strong>{{ d.delegatee_name }}</strong> ({{ d.module ?? 'All' }})</span>
-                                    <span class="font-mono">{{ d.start_date }}..{{ d.end_date }}</span>
+                                <div v-for="d in delegations" :key="d.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                                    <span>{{ d.delegator_name }} → <strong>{{ d.delegatee_name }}</strong> ({{ d.module ?? 'All' }}) · {{ d.start_date }}..{{ d.end_date }}</span>
+                                    <button type="button" class="text-red-600 underline" @click="router.delete(`/administration/delegations/${d.id}`)">Delete</button>
                                 </div>
                             </div>
                         </CardContent>
@@ -240,9 +258,9 @@ const submitStep = (): void => {
                                 <Button type="submit" size="sm">Save Custom Field</Button>
                             </form>
                             <div class="border-t pt-2 space-y-1 text-xs">
-                                <div v-for="cf in customFields" :key="cf.id" class="flex justify-between p-1.5 bg-slate-50 rounded border">
-                                    <span><strong>{{ cf.label }}</strong> (<code>{{ cf.field_key }}</code>)</span>
-                                    <Badge variant="outline">{{ cf.target_entity_type }}</Badge>
+                                <div v-for="cf in customFields" :key="cf.id" class="flex justify-between items-center p-1.5 bg-slate-50 rounded border">
+                                    <span><strong>{{ cf.label }}</strong> (<code>{{ cf.field_key }}</code>) · {{ cf.target_entity_type }}</span>
+                                    <button type="button" class="text-red-600 underline" @click="router.delete(`/administration/custom-fields/${cf.id}`)">Delete</button>
                                 </div>
                             </div>
                         </CardContent>

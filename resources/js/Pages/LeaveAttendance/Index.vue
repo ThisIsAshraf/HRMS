@@ -16,6 +16,7 @@ const props = defineProps<{
     teamAvailability: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null; leave_type_name: string; start_date: string; end_date: string; total_days: string; legal_entity_code: string }>;
     attendanceRecords: Array<{ id: number; employee_number: string; first_name: string; work_date: string; status: string; worked_minutes: number; late_minutes: number }>;
     corrections: Array<{ id: number; uuid: string; employee_number: string; first_name: string; work_date: string; reason: string; status: string }>;
+    timesheets: Array<{ id: number; uuid: string; employee_number: string; first_name: string; period_start_date: string; period_end_date: string; total_regular_hours: string; total_overtime_hours: string; status: string }>;
     holidays: Array<{ id: number; holiday_date: string; name: string; holiday_type: string; legal_entity_code: string; weekend_days: string }>;
     shifts: Array<{ id: number; code: string; name: string; start_time: string; end_time: string; legal_entity_code: string }>;
     shiftAssignments: Array<{ id: number; employee_number: string; first_name: string; shift_name: string; start_time: string; end_time: string; effective_from: string }>;
@@ -81,6 +82,14 @@ const correctionForm = useForm({
     reason: 'Biometric terminal offline during morning entry',
 });
 
+const timesheetForm = useForm({
+    employment_id: props.employments[0]?.id ?? '',
+    period_start_date: '2026-12-07',
+    period_end_date: '2026-12-13',
+    total_regular_hours: 40,
+    total_overtime_hours: 2,
+});
+
 const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
     if (!leaveForm.employment_id) return;
     router.post('/leave-attendance/clock', { employment_id: leaveForm.employment_id, action });
@@ -92,8 +101,8 @@ const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
         <div class="space-y-6">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                    <h1 class="text-2xl font-bold tracking-tight text-slate-900">Leave, Carry-Forward, Team Calendar, Shifts & Attendance</h1>
-                    <p class="text-sm text-slate-500">Double-entry leave ledger, carry-forward/encashment, team availability calendar, shift rosters, and attendance corrections.</p>
+                    <h1 class="text-2xl font-bold tracking-tight text-slate-900">Leave, Carry-Forward, Team Calendar, Shifts, Timesheets & Attendance</h1>
+                    <p class="text-sm text-slate-500">Double-entry leave ledger, carry-forward/encashment, team availability calendar, shift rosters, weekly timesheets, and attendance corrections.</p>
                 </div>
                 <div class="flex gap-2">
                     <Button size="sm" @click="clockPunch('clock_in')">Clock In (UTC + Local)</Button>
@@ -156,13 +165,13 @@ const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
                 </Card>
             </div>
 
-            <!-- Row 2: Shift Roster & Attendance Corrections -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Row 2: Shift Roster, Weekly Timesheets & Attendance Corrections -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Work Shifts & Employee Roster Assignments</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">Work Shifts & Roster Assignments</CardTitle></CardHeader>
                     <CardContent class="space-y-3 text-xs">
                         <form class="space-y-2 border-b pb-3" @submit.prevent="shiftForm.post('/leave-attendance/shifts')">
-                            <div class="grid grid-cols-3 gap-2">
+                            <div class="grid grid-cols-3 gap-1.5">
                                 <select v-model="shiftForm.legal_entity_id" class="rounded-md border border-slate-300 px-2 py-1.5">
                                     <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }}</option>
                                 </select>
@@ -173,42 +182,67 @@ const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
                         </form>
 
                         <form class="space-y-2 border-b pb-3" @submit.prevent="assignShiftForm.post('/leave-attendance/shift-assignments')">
-                            <div class="grid grid-cols-3 gap-2">
-                                <select v-model="assignShiftForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5">
-                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
-                                </select>
-                                <select v-model="assignShiftForm.shift_id" class="rounded-md border border-slate-300 px-2 py-1.5" required>
-                                    <option v-for="s in shifts" :key="s.id" :value="s.id">{{ s.legal_entity_code }} · {{ s.name }}</option>
-                                </select>
-                                <Input v-model="assignShiftForm.effective_from" type="date" required />
-                            </div>
-                            <Button type="submit" size="sm" :disabled="shifts.length === 0">Assign Shift to Employee</Button>
+                            <select v-model="assignShiftForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
+                            <select v-model="assignShiftForm.shift_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
+                                <option v-for="s in shifts" :key="s.id" :value="s.id">{{ s.legal_entity_code }} · {{ s.name }}</option>
+                            </select>
+                            <Button type="submit" size="sm" :disabled="shifts.length === 0">Assign Shift</Button>
                         </form>
 
                         <div v-for="sa in shiftAssignments" :key="sa.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                            <span><strong>{{ sa.first_name }}</strong> ({{ sa.employee_number }}) → {{ sa.shift_name }} ({{ sa.start_time }}-{{ sa.end_time }})</span>
-                            <span class="font-mono">From {{ sa.effective_from }}</span>
+                            <span><strong>{{ sa.first_name }}</strong> → {{ sa.shift_name }}</span>
+                            <span class="font-mono">{{ sa.effective_from }}</span>
                         </div>
                     </CardContent>
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Attendance Correction Requests & Approvals</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">Weekly / Monthly Timesheets ({{ timesheets.length }})</CardTitle></CardHeader>
+                    <CardContent class="space-y-3 text-xs">
+                        <form class="space-y-2 border-b pb-3" @submit.prevent="timesheetForm.post('/leave-attendance/timesheets')">
+                            <select v-model="timesheetForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <Input v-model="timesheetForm.period_start_date" type="date" required />
+                                <Input v-model="timesheetForm.period_end_date" type="date" required />
+                            </div>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <Input v-model="timesheetForm.total_regular_hours" type="number" step="0.5" placeholder="Regular Hrs" required />
+                                <Input v-model="timesheetForm.total_overtime_hours" type="number" step="0.5" placeholder="OT Hrs" />
+                            </div>
+                            <Button type="submit" size="sm">Submit Timesheet</Button>
+                        </form>
+
+                        <div v-for="ts in timesheets" :key="ts.uuid" class="p-2 rounded bg-slate-50 border flex items-center justify-between">
+                            <div>
+                                <p class="font-semibold">{{ ts.first_name }} ({{ ts.employee_number }})</p>
+                                <p class="text-slate-500">{{ ts.period_start_date }}..{{ ts.period_end_date }} · {{ ts.total_regular_hours }}h (+{{ ts.total_overtime_hours }}h OT)</p>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <Badge>{{ ts.status }}</Badge>
+                                <Button v-if="ts.status === 'submitted'" size="sm" variant="outline" @click="router.post(`/leave-attendance/timesheets/${ts.uuid}/approve`)">Approve</Button>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle class="text-base">Attendance Correction Requests</CardTitle></CardHeader>
                     <CardContent class="space-y-3 text-xs">
                         <form class="space-y-2 border-b pb-3" @submit.prevent="correctionForm.post('/leave-attendance/corrections')">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="correctionForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5">
-                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
-                                </select>
-                                <Input v-model="correctionForm.work_date" type="date" required />
-                            </div>
+                            <select v-model="correctionForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
                             <Input v-model="correctionForm.reason" placeholder="Reason for manual attendance correction" required />
-                            <Button type="submit" size="sm">Submit Attendance Correction</Button>
+                            <Button type="submit" size="sm">Submit Correction</Button>
                         </form>
 
                         <div v-for="c in corrections" :key="c.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
                             <div>
-                                <p class="font-semibold">{{ c.first_name }} ({{ c.employee_number }}) · {{ c.work_date }}</p>
+                                <p class="font-semibold">{{ c.first_name }} · {{ c.work_date }}</p>
                                 <p class="text-slate-500">{{ c.reason }}</p>
                             </div>
                             <div class="flex items-center gap-1.5">
