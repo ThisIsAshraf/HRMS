@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Administration\AuditController;
+use App\Http\Controllers\Administration\SystemSettingsController;
 use App\Http\Controllers\Administration\UserAccessController;
 use App\Http\Controllers\Administration\WorkflowAndConfigController;
 use App\Http\Controllers\Auth\LoginController;
@@ -115,6 +116,18 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/privacy-controls', [AuditController::class, 'storePrivacyControl'])->name('administration.privacy.store');
     Route::post('/administration/notification-rules', [AuditController::class, 'storeNotificationRule'])->name('administration.notifications.store');
     Route::post('/administration/backups', [AuditController::class, 'triggerBackupSnapshot'])->name('administration.backups.store');
+    Route::get('/administration/settings', [SystemSettingsController::class, 'index'])->name('administration.settings.index');
+    Route::post('/administration/settings/branding', [SystemSettingsController::class, 'updateBranding'])->name('administration.settings.branding');
+    Route::post('/administration/settings/modules', [SystemSettingsController::class, 'updateModulesAndPagination'])->name('administration.settings.modules');
+    Route::post('/administration/settings/smtp', [SystemSettingsController::class, 'updateSmtp'])->name('administration.settings.smtp');
+    Route::post('/administration/settings/smtp/test', [SystemSettingsController::class, 'sendTestEmail'])->name('administration.settings.smtp.test');
+    Route::post('/administration/settings/api-clients', [SystemSettingsController::class, 'storeApiClient'])->name('administration.settings.api.store');
+    Route::delete('/administration/settings/api-clients/{uuid}', [SystemSettingsController::class, 'deleteApiClient'])->name('administration.settings.api.delete');
+    Route::post('/administration/settings/sso', [SystemSettingsController::class, 'storeSsoProvider'])->name('administration.settings.sso.store');
+    Route::delete('/administration/settings/sso/{uuid}', [SystemSettingsController::class, 'deleteSsoProvider'])->name('administration.settings.sso.delete');
+    Route::post('/administration/settings/backups', [SystemSettingsController::class, 'createBackup'])->name('administration.settings.backups.store');
+    Route::get('/administration/settings/backups/{uuid}/download', [SystemSettingsController::class, 'downloadBackup'])->name('administration.settings.backups.download');
+    Route::post('/administration/settings/backups/{uuid}/restore', [SystemSettingsController::class, 'restoreBackup'])->name('administration.settings.backups.restore');
 
     // Leave, Holidays, Shifts & Attendance
     Route::get('/leave-attendance', [LeaveAndAttendanceController::class, 'index'])->name('leave-attendance.index');

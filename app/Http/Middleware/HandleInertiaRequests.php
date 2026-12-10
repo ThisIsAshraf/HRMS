@@ -54,6 +54,7 @@ class HandleInertiaRequests extends Middleware
                     'allowed_legal_entity_ids' => $this->scopeService->allowedLegalEntityIds($user),
                 ] : null,
             ],
+            'platformSettings' => fn () => app(\App\Domains\Administration\Services\SystemSettingsService::class)->allSettings(),
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
