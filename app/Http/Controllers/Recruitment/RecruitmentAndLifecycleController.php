@@ -6,6 +6,9 @@ namespace App\Http\Controllers\Recruitment;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Identity\Models\User;
+use App\Domains\OnboardingOffboarding\Models\EmployeeOffboarding;
+use App\Domains\OnboardingOffboarding\Models\OnboardingTaskAssignment;
+use App\Domains\OnboardingOffboarding\Services\OnboardingOffboardingService;
 use App\Domains\Recruitment\Models\Application;
 use App\Domains\Recruitment\Models\JobOffer;
 use App\Domains\Recruitment\Models\JobOpening;
@@ -14,6 +17,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -22,6 +26,7 @@ class RecruitmentAndLifecycleController extends Controller
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly RecruitmentService $recruitmentService,
+        private readonly OnboardingOffboardingService $lifecycleBoardService,
     ) {}
 
     public function index(Request $request): Response
@@ -72,6 +77,84 @@ class RecruitmentAndLifecycleController extends Controller
                     'application_stages.name as stage_name',
                 ])
                 ->orderByDesc('applications.id')
+                ->get(),
+            'interviews' => DB::table('interviews')
+                ->join('applications', 'applications.id', '=', 'interviews.application_id')
+                ->join('candidates', 'candidates.id', '=', 'applications.candidate_id')
+                ->join('job_openings', 'job_openings.id', '=', 'applications.job_opening_id')
+                ->join('job_requisitions', 'job_requisitions.id', '=', 'job_openings.job_requisition_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'interviews.*',
+                    'candidates.first_name',
+                    'candidates.last_name',
+                    'job_openings.title as opening_title',
+                ])
+                ->orderByDesc('interviews.id')
+                ->get(),
+            'offers' => DB::table('job_offers')
+                ->join('applications', 'applications.id', '=', 'job_offers.application_id')
+                ->join('candidates', 'candidates.id', '=', 'applications.candidate_id')
+                ->join('job_openings', 'job_openings.id', '=', 'applications.job_opening_id')
+                ->join('job_requisitions', 'job_requisitions.id', '=', 'job_openings.job_requisition_id')
+                ->join('currencies', 'currencies.id', '=', 'job_offers.currency_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'job_offers.*',
+                    'candidates.first_name',
+                    'candidates.last_name',
+                    'job_openings.title as opening_title',
+                    'currencies.code as currency_code',
+                ])
+                ->orderByDesc('job_offers.id')
+                ->get(),
+            'onboardingTasks' => DB::table('onboarding_task_assignments')
+                ->join('employee_onboarding', 'employee_onboarding.id', '=', 'onboarding_task_assignments.employee_onboarding_id')
+                ->join('onboarding_tasks', 'onboarding_tasks.id', '=', 'onboarding_task_assignments.onboarding_task_id')
+                ->join('employments', 'employments.id', '=', 'employee_onboarding.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'onboarding_task_assignments.id',
+                    'onboarding_task_assignments.status',
+                    'onboarding_task_assignments.due_date',
+                    'onboarding_tasks.title as task_title',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                ])
+                ->orderByDesc('onboarding_task_assignments.id')
+                ->limit(30)
+                ->get(),
+            'exitClearances' => DB::table('exit_clearances')
+                ->join('employee_offboarding', 'employee_offboarding.id', '=', 'exit_clearances.employee_offboarding_id')
+                ->join('employments', 'employments.id', '=', 'employee_offboarding.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'exit_clearances.*',
+                    'employee_offboarding.uuid as offboarding_uuid',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                ])
+                ->orderByDesc('exit_clearances.id')
+                ->limit(30)
+                ->get(),
+            'finalSettlements' => DB::table('final_settlements')
+                ->join('employee_offboarding', 'employee_offboarding.id', '=', 'final_settlements.employee_offboarding_id')
+                ->join('employments', 'employments.id', '=', 'employee_offboarding.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('currencies', 'currencies.id', '=', 'final_settlements.currency_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'final_settlements.*',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'currencies.code as currency_code',
+                ])
+                ->orderByDesc('final_settlements.id')
                 ->get(),
         ]);
     }
@@ -136,6 +219,58 @@ class RecruitmentAndLifecycleController extends Controller
         return redirect()->back()->with('success', 'Candidate moved to next pipeline stage.');
     }
 
+    public function scheduleInterview(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'recruitment.manage');
+
+        $validated = $request->validate([
+            'application_id' => ['required', 'integer', 'exists:applications,id'],
+            'round_name' => ['required', 'string', 'max:100'],
+            'interview_mode' => ['required', 'in:video,in_person,phone,technical_test'],
+            'scheduled_start_utc' => ['required', 'date'],
+            'scheduled_end_utc' => ['required', 'date', 'after:scheduled_start_utc'],
+            'timezone' => ['required', 'string', 'max:64'],
+            'meeting_link_or_location' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        DB::table('interviews')->insert([
+            'uuid' => (string) Str::uuid(),
+            'application_id' => (int) $validated['application_id'],
+            'round_name' => $validated['round_name'],
+            'interview_mode' => $validated['interview_mode'],
+            'scheduled_start_utc' => $validated['scheduled_start_utc'],
+            'scheduled_end_utc' => $validated['scheduled_end_utc'],
+            'timezone' => $validated['timezone'],
+            'meeting_link_or_location' => $validated['meeting_link_or_location'] ?? null,
+            'status' => 'scheduled',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Interview round scheduled.');
+    }
+
+    public function extendOffer(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'recruitment.manage');
+
+        $validated = $request->validate([
+            'application_id' => ['required', 'integer', 'exists:applications,id'],
+            'offered_gross_salary' => ['required', 'numeric', 'min:0'],
+            'proposed_joining_date' => ['required', 'date'],
+            'offer_expiry_date' => ['required', 'date'],
+        ]);
+
+        $application = Application::findOrFail((int) $validated['application_id']);
+        $this->recruitmentService->extendOffer($application, $validated, $user->id);
+
+        return redirect()->back()->with('success', 'Formal job offer extended to candidate.');
+    }
+
     public function hireFromOffer(Request $request, string $offerUuid): RedirectResponse
     {
         /** @var User $user */
@@ -151,5 +286,52 @@ class RecruitmentAndLifecycleController extends Controller
         $employment = $this->recruitmentService->acceptOfferAndHire($offer, $validated['employee_number'], (int) $validated['branch_id'], $user->id);
 
         return redirect()->route('employees.show', $employment->uuid)->with('success', 'Candidate hired and onboarded!');
+    }
+
+    public function completeOnboardingTask(Request $request, int $taskAssignmentId): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'employee.update');
+
+        $task = OnboardingTaskAssignment::findOrFail($taskAssignmentId);
+        $this->lifecycleBoardService->completeOnboardingTask($task, $user->id);
+
+        return redirect()->back()->with('success', 'Onboarding checklist task completed.');
+    }
+
+    public function clearExitItem(Request $request, int $clearanceId): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'employee.terminate');
+
+        DB::table('exit_clearances')->where('id', $clearanceId)->update([
+            'status' => 'cleared',
+            'cleared_by_user_id' => $user->id,
+            'cleared_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Department exit clearance signed off.');
+    }
+
+    public function calculateSettlement(Request $request, string $offboardingUuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'payroll.process');
+
+        $validated = $request->validate([
+            'unpaid_salary_amount' => ['required', 'numeric', 'min:0'],
+            'leave_encashment_amount' => ['required', 'numeric', 'min:0'],
+            'severance_or_gratuity_amount' => ['required', 'numeric', 'min:0'],
+            'deductions_amount' => ['required', 'numeric', 'min:0'],
+        ]);
+
+        $offboarding = EmployeeOffboarding::where('uuid', $offboardingUuid)->firstOrFail();
+        $this->lifecycleBoardService->calculateFinalSettlement($offboarding, $validated, $user->id);
+
+        return redirect()->back()->with('success', 'Full & final settlement calculated.');
     }
 }

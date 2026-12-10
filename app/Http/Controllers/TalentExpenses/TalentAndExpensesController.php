@@ -9,12 +9,19 @@ use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\Expenses\Models\ExpenseClaim;
 use App\Domains\Expenses\Services\ExpenseManagementService;
 use App\Domains\Identity\Models\User;
+use App\Domains\Organization\Models\LegalEntity;
+use App\Domains\Performance\Models\PerformanceReview;
+use App\Domains\Performance\Models\ReviewCycle;
 use App\Domains\Performance\Services\PerformanceManagementService;
+use App\Domains\Training\Models\TrainingCourse;
+use App\Domains\Training\Models\TrainingSession;
 use App\Domains\Training\Services\TrainingManagementService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -44,12 +51,33 @@ class TalentAndExpensesController extends Controller
                 ->select(['employments.id', 'employments.employee_number', 'employments.legal_entity_id', 'persons.first_name', 'persons.last_name', 'legal_entities.base_currency_id'])
                 ->get(),
             'expenseCategories' => DB::table('expense_categories')->where('is_active', true)->select(['id', 'code', 'name'])->get(),
+            'reviewCycles' => DB::table('review_cycles')->orderByDesc('id')->get(),
+            'reviews' => DB::table('performance_reviews')
+                ->join('review_cycles', 'review_cycles.id', '=', 'performance_reviews.review_cycle_id')
+                ->join('employments', 'employments.id', '=', 'performance_reviews.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'performance_reviews.*',
+                    'review_cycles.name as cycle_name',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                ])
+                ->orderByDesc('performance_reviews.id')
+                ->get(),
             'goals' => DB::table('performance_goals')
                 ->join('employments', 'employments.id', '=', 'performance_goals.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['performance_goals.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
                 ->orderByDesc('performance_goals.id')
+                ->get(),
+            'courses' => DB::table('training_courses')->where('is_active', true)->orderByDesc('id')->get(),
+            'sessions' => DB::table('training_sessions')
+                ->join('training_courses', 'training_courses.id', '=', 'training_sessions.training_course_id')
+                ->select(['training_sessions.*', 'training_courses.title as course_title'])
+                ->orderByDesc('training_sessions.id')
                 ->get(),
             'certifications' => DB::table('employee_certifications')
                 ->join('employments', 'employments.id', '=', 'employee_certifications.employment_id')
@@ -69,6 +97,55 @@ class TalentAndExpensesController extends Controller
         ]);
     }
 
+    public function storeReviewCycle(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'performance.manage');
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'period_start_date' => ['required', 'date'],
+            'period_end_date' => ['required', 'date', 'after_or_equal:period_start_date'],
+        ]);
+
+        $orgGroupId = (int) DB::table('organization_groups')->value('id');
+        $cycle = $this->performanceService->createReviewCycle(
+            $orgGroupId,
+            $validated['name'],
+            $validated['period_start_date'],
+            $validated['period_end_date']
+        );
+
+        $employments = Employment::whereNull('deleted_at')->get();
+        foreach ($employments as $emp) {
+            $this->performanceService->initiateReview($cycle, $emp->id, null, null);
+        }
+
+        return redirect()->back()->with('success', "Appraisal cycle '{$cycle->name}' launched.");
+    }
+
+    public function submitReviewRating(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $review = PerformanceReview::where('uuid', $uuid)->firstOrFail();
+        $employment = Employment::findOrFail($review->employment_id);
+        $this->scopeService->authorizePermission($user, 'performance.manage', $employment->legal_entity_id);
+
+        $validated = $request->validate([
+            'self_rating' => ['nullable', 'numeric', 'min:1', 'max:5'],
+            'manager_rating' => ['required', 'numeric', 'min:1', 'max:5'],
+        ]);
+
+        if (isset($validated['self_rating'])) {
+            $this->performanceService->submitSelfReview($review, (string) $validated['self_rating']);
+        }
+        $this->performanceService->finalizeManagerReview($review, (string) $validated['manager_rating'], $user->id);
+
+        return redirect()->back()->with('success', 'Appraisal review finalized.');
+    }
+
     public function storeGoal(Request $request): RedirectResponse
     {
         /** @var User $user */
@@ -86,6 +163,58 @@ class TalentAndExpensesController extends Controller
         $this->performanceService->assignGoal($employment->id, null, $validated['title'], (string) $validated['weight_percentage'], $validated['due_date'] ?? null);
 
         return redirect()->back()->with('success', 'KPI / performance goal assigned.');
+    }
+
+    public function storeCourseAndSession(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'training.manage');
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:50'],
+            'title' => ['required', 'string', 'max:200'],
+            'duration_hours' => ['required', 'numeric', 'min:0.5'],
+            'is_mandatory' => ['boolean'],
+            'start_utc' => ['required', 'date'],
+            'end_utc' => ['required', 'date', 'after:start_utc'],
+            'location_or_url' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $course = $this->trainingService->createCourse(
+            null,
+            $validated['code'],
+            $validated['title'],
+            (string) $validated['duration_hours'],
+            (bool) ($validated['is_mandatory'] ?? false)
+        );
+
+        $this->trainingService->scheduleSession(
+            $course,
+            $validated['start_utc'],
+            $validated['end_utc'],
+            'UTC',
+            $validated['location_or_url'] ?? 'Virtual Classroom'
+        );
+
+        return redirect()->back()->with('success', 'Training course and live session published.');
+    }
+
+    public function enrollTraining(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'training.manage');
+
+        $validated = $request->validate([
+            'training_session_id' => ['required', 'integer', 'exists:training_sessions,id'],
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+        ]);
+
+        $session = TrainingSession::findOrFail((int) $validated['training_session_id']);
+        $this->trainingService->enrollEmployee($session, (int) $validated['employment_id']);
+
+        return redirect()->back()->with('success', 'Employee enrolled in training session.');
     }
 
     public function storeCertification(Request $request): RedirectResponse
@@ -127,24 +256,59 @@ class TalentAndExpensesController extends Controller
             'expense_date' => ['required', 'date'],
             'description' => ['required', 'string'],
             'claimed_amount' => ['required', 'numeric', 'min:0.01'],
+            'second_description' => ['nullable', 'string'],
+            'second_amount' => ['nullable', 'numeric', 'min:0.01'],
+            'receipt' => ['nullable', 'file', 'max:10240'],
         ]);
 
-        $employment = Employment::with('legalEntity')->findOrFail((int) $validated['employment_id']);
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
         $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'submit_expense');
 
+        /** @var LegalEntity $entity */
+        $entity = LegalEntity::findOrFail($employment->legal_entity_id);
+
+        $items = [[
+            'expense_category_id' => $validated['expense_category_id'],
+            'expense_date' => $validated['expense_date'],
+            'description' => $validated['description'],
+            'claimed_amount' => $validated['claimed_amount'],
+        ]];
+
+        if (! empty($validated['second_description']) && ! empty($validated['second_amount'])) {
+            $items[] = [
+                'expense_category_id' => $validated['expense_category_id'],
+                'expense_date' => $validated['expense_date'],
+                'description' => $validated['second_description'],
+                'claimed_amount' => $validated['second_amount'],
+            ];
+        }
+
         try {
-            $this->expenseService->submitClaim(
+            $claim = $this->expenseService->submitClaim(
                 $employment,
-                (int) $employment->legalEntity?->base_currency_id,
+                $entity->base_currency_id,
                 $validated['title'],
-                [[
-                    'expense_category_id' => $validated['expense_category_id'],
-                    'expense_date' => $validated['expense_date'],
-                    'description' => $validated['description'],
-                    'claimed_amount' => $validated['claimed_amount'],
-                ]],
+                $items,
                 $user->id
             );
+
+            $file = $request->file('receipt');
+            if ($file instanceof UploadedFile) {
+                $firstItemId = (int) DB::table('expense_items')->where('expense_claim_id', $claim->id)->value('id');
+                if ($firstItemId > 0) {
+                    $key = 'expense-receipts/'.Str::uuid().'.'.$file->getClientOriginalExtension();
+                    $file->storeAs('expense-receipts', basename($key), 'local');
+                    DB::table('expense_receipts')->insert([
+                        'expense_item_id' => $firstItemId,
+                        'disk' => 'local',
+                        'storage_key' => $key,
+                        'original_filename' => $file->getClientOriginalName(),
+                        'mime_type' => $file->getClientMimeType(),
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+                }
+            }
         } catch (InvalidArgumentException $e) {
             throw ValidationException::withMessages(['claimed_amount' => $e->getMessage()]);
         }
