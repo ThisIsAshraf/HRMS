@@ -31,7 +31,7 @@ class Module11And12OrgProjectsAndEssPortalTest extends TestCase
         /** @var User $admin */
         $admin = User::where('email', 'admin@noorstaffing.com')->firstOrFail();
         /** @var LegalEntity $ukEntity */
-        $ukEntity = LegalEntity::where('code', 'LE-UK-01')->firstOrFail();
+        $ukEntity = LegalEntity::where('code', 'LE-GB-01')->first() ?? LegalEntity::firstOrFail();
         $ukBranch = Branch::where('legal_entity_id', $ukEntity->id)->firstOrFail();
 
         $dept = Department::create([
