@@ -132,7 +132,7 @@ class Employee360AndOrgHierarchyTest extends TestCase
             'bank_account_type_id' => $acctTypeId,
             'account_holder_name' => 'Kyle Reese',
             'account_number' => '9876543210',
-            'country_routing_details' => ['routing_number' => '021000021'],
+            'country_routing_details' => ['aba_routing_number' => '021000021'],
             'is_primary' => true,
         ], $admin->id);
 
