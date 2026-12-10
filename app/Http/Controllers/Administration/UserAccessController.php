@@ -75,7 +75,7 @@ class UserAccessController extends Controller
             ->get();
 
         $roles = DB::table('roles')
-            ->select(['id', 'code', 'name', 'description', 'is_system'])
+            ->select(['id', 'code', 'name', 'description'])
             ->orderBy('id')
             ->get()
             ->map(static function ($r): array {
@@ -90,7 +90,7 @@ class UserAccessController extends Controller
                     'code' => $r->code,
                     'name' => $r->name,
                     'description' => $r->description,
-                    'is_system' => (bool) ($r->is_system ?? true),
+                    'is_system' => in_array((string) $r->code, ['global_super_admin', 'regional_hr_manager', 'payroll_admin', 'department_manager', 'employee_ess'], true),
                     'permission_ids' => $permIds,
                 ];
             });
@@ -304,7 +304,6 @@ class UserAccessController extends Controller
                 'uuid' => (string) Str::uuid(),
                 'name' => $validated['name'],
                 'description' => $validated['description'] ?? 'Custom RBAC Role',
-                'is_system' => false,
                 'created_at' => now('UTC'),
                 'updated_at' => now('UTC'),
             ]
