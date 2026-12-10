@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\EmployeeCore;
 
+use App\Domains\Documents\Services\DocumentManagementService;
+use App\Domains\CustomFields\Services\CustomFieldService;
 use App\Domains\Administration\Services\CustomFieldService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
@@ -39,6 +41,7 @@ class EmployeeController extends Controller
         private readonly EmployeeLifecycleService $lifecycleService,
         private readonly BankingManagementService $bankingService,
         private readonly SecurityAuditService $securityAudit,
+        private readonly CustomFieldService $customFieldService,
         private readonly SystemSettingsService $settingsService,
     ) {}
 
