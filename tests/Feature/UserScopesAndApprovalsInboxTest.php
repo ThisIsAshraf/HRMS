@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Identity\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -28,7 +29,7 @@ class UserScopesAndApprovalsInboxTest extends TestCase
         $hrRoleId = (int) DB::table('roles')->where('code', 'hr_manager')->value('id');
 
         // 1. Provision Bangladesh HR Manager via UserAccessController
-        $this->actingAs($admin)->post('/administration/users', [
+        $response = $this->actingAs($admin)->post('/administration/users', [
             'name' => 'Tahmid Rahman',
             'email' => 'tahmid.hr@noorstaffing.com',
             'password' => 'SecurePass@2026!',
@@ -36,11 +37,15 @@ class UserScopesAndApprovalsInboxTest extends TestCase
             'role_id' => $hrRoleId,
             'scope_type' => 'legal_entity',
             'scope_id' => $bdEntity->id,
-            'include_children' => true,
-        ])->assertRedirect();
+            'include_children' => 1,
+        ]);
+        $response->assertSessionHasNoErrors();
+        $response->assertRedirect();
 
+        /** @var User $createdUser */
         $createdUser = User::where('email', 'tahmid.hr@noorstaffing.com')->firstOrFail();
-        $this->assertEquals([$bdEntity->id], $createdUser->allowedLegalEntityIds());
+        $allowedIds = app(ScopeAuthorizationService::class)->allowedLegalEntityIds($createdUser);
+        $this->assertEquals([(int) $bdEntity->id], $allowedIds);
 
         // 2. Publish workflow + append conditional Step 2
         $this->actingAs($admin)->post('/administration/workflows', [
@@ -49,7 +54,7 @@ class UserScopesAndApprovalsInboxTest extends TestCase
             'module' => 'leave',
             'step_name' => 'Line Manager Approval',
             'assignee_type' => 'reporting_manager',
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $versionId = (int) DB::table('workflow_versions')->orderByDesc('id')->value('id');
 
@@ -59,7 +64,7 @@ class UserScopesAndApprovalsInboxTest extends TestCase
             'condition_field' => 'total_days',
             'condition_operator' => '>',
             'condition_value' => '3',
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $this->assertEquals(2, DB::table('workflow_steps')->where('workflow_version_id', $versionId)->count());
 
