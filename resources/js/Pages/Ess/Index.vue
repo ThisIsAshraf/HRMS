@@ -18,6 +18,13 @@ const props = defineProps<{
     myAttendance: Array<{ id: number; work_date: string; status: string; worked_minutes: number }>;
 }>();
 
+const profileForm = useForm({
+    employment_id: props.myEmployment?.id ?? props.employments[0]?.id ?? '',
+    preferred_name: props.myEmployment?.first_name ?? '',
+    marital_status: 'married',
+    phone: '',
+});
+
 const announcementForm = useForm({
     legal_entity_id: '',
     title: '',
@@ -53,10 +60,28 @@ const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
                     <Button size="sm" @click="clockPunch('clock_in')">Clock In</Button>
                     <Button size="sm" variant="outline" @click="clockPunch('clock_out')">Clock Out</Button>
                     <Link v-if="myEmployment" :href="`/employees/${myEmployment.uuid}`">
-                        <Button size="sm" variant="secondary">My Profile & Documents</Button>
+                        <Button size="sm" variant="secondary">Full 360° Vault</Button>
                     </Link>
                 </div>
             </div>
+
+            <!-- Inline Permitted Profile Update -->
+            <Card>
+                <CardHeader class="pb-3">
+                    <CardTitle class="text-base">Update My Permitted Profile Details</CardTitle>
+                    <CardDescription>Directly update your preferred display name, marital status, and personal mobile contact.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <form class="grid grid-cols-1 md:grid-cols-4 gap-2.5 text-xs" @submit.prevent="profileForm.post('/ess/profile')">
+                        <select v-model="profileForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5" required>
+                            <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                        </select>
+                        <Input v-model="profileForm.preferred_name" placeholder="Preferred Name" />
+                        <Input v-model="profileForm.phone" placeholder="Personal Mobile (+1 555 0199)" />
+                        <Button type="submit" size="sm" :disabled="employments.length === 0">Save My Profile</Button>
+                    </form>
+                </CardContent>
+            </Card>
 
             <!-- Quick Self-Service Cards -->
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">

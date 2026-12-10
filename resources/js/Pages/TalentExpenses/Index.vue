@@ -17,8 +17,8 @@ const props = defineProps<{
     employeeSkills: Array<{ id: number; employee_number: string; first_name: string; skill_code: string; skill_name: string; category: string; proficiency_level: number }>;
     courses: Array<{ id: number; code: string; title: string; duration_hours: string }>;
     sessions: Array<{ id: number; course_title: string; start_utc: string }>;
-    certifications: Array<{ id: number; employee_number: string; first_name: string; certification_name: string; issuing_authority: string }>;
-    claims: Array<{ id: number; uuid: string; employee_number: string; first_name: string; title: string; total_claimed_amount: string; currency_code: string; status: string }>;
+    certifications: Array<{ id: number; employee_number: string; first_name: string; certification_name: string; issuing_authority: string; expiry_date: string | null }>;
+    claims: Array<{ id: number; uuid: string; claim_number: string; employee_number: string; first_name: string; title: string; total_claimed_amount: string; total_approved_amount: string | null; currency_code: string; status: string }>;
 }>();
 
 const cycleForm = useForm({ name: '2026 Annual Appraisal Cycle', period_start_date: '2026-01-01', period_end_date: '2026-12-31' });
@@ -52,13 +52,28 @@ const courseForm = useForm({
     start_utc: '2026-12-18 10:00:00',
     end_utc: '2026-12-18 14:00:00',
 });
+const enrollForm = useForm({
+    training_session_id: props.sessions[0]?.id ?? '',
+    employment_id: props.employments[0]?.id ?? '',
+});
 const certForm = useForm({
     employment_id: props.employments[0]?.id ?? '',
     certification_name: 'AWS Solutions Architect',
     issuing_authority: 'Amazon Web Services',
     issued_date: '2026-06-01',
+    expiry_date: '2027-06-01',
 });
-const claimForm = useForm({
+const claimForm = useForm<{
+    employment_id: number | string;
+    title: string;
+    expense_category_id: number | string;
+    expense_date: string;
+    description: string;
+    claimed_amount: number;
+    second_description: string;
+    second_amount: number;
+    receipt: File | null;
+}>({
     employment_id: props.employments[0]?.id ?? '',
     title: 'Client On-Site Travel & Meals',
     expense_category_id: props.expenseCategories[0]?.id ?? '',
@@ -67,6 +82,7 @@ const claimForm = useForm({
     claimed_amount: 320,
     second_description: 'Client Dinner',
     second_amount: 85,
+    receipt: null,
 });
 </script>
 
@@ -75,7 +91,7 @@ const claimForm = useForm({
         <div class="space-y-6">
             <div>
                 <h1 class="text-2xl font-bold tracking-tight text-slate-900">Performance, PIPs, Development Plans, Skills Matrix, Training & Expenses</h1>
-                <p class="text-sm text-slate-500">Appraisals, KPIs, PIPs, Individual Development Plans, Skills Matrix, LMS courses, certifications, and two-tier expense approvals.</p>
+                <p class="text-sm text-slate-500">Appraisals, KPIs, PIPs, Development Plans, Skills Matrix, Course Enrolments, Certifications, Receipt Uploads & Reimbursements.</p>
             </div>
 
             <!-- Row 1: Appraisals, PIPs & Development Plans -->
@@ -132,10 +148,10 @@ const claimForm = useForm({
                 </Card>
             </div>
 
-            <!-- Row 2: Training LMS & Two-Tier Multi-Item Expenses -->
+            <!-- Row 2: Training LMS (Courses + Enrolment + Certifications) & Two-Tier Receipt Expenses -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Training Programmes, Certifications & Skills Matrix ({{ employeeSkills.length }})</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">Training Programmes, Course Enrolment & Certifications ({{ certifications.length }})</CardTitle></CardHeader>
                     <CardContent class="space-y-3">
                         <div class="grid grid-cols-2 gap-3 border-b pb-3">
                             <form class="space-y-1.5" @submit.prevent="courseForm.post('/talent-expenses/courses')">
@@ -143,27 +159,38 @@ const claimForm = useForm({
                                 <Input v-model="courseForm.title" placeholder="Course Title" required />
                                 <Button type="submit" size="sm">Publish Course</Button>
                             </form>
-                            <form class="space-y-1.5" @submit.prevent="certForm.post('/talent-expenses/certifications')">
-                                <Input v-model="certForm.certification_name" placeholder="Certification Name" required />
-                                <Input v-model="certForm.issuing_authority" placeholder="Issuing Authority" required />
-                                <Button type="submit" size="sm" variant="secondary">Log Certification</Button>
+                            <form class="space-y-1.5" @submit.prevent="enrollForm.post('/talent-expenses/enrollments')">
+                                <select v-model="enrollForm.training_session_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
+                                    <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.course_title }}</option>
+                                </select>
+                                <select v-model="enrollForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
+                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                                </select>
+                                <Button type="submit" size="sm" variant="secondary" :disabled="sessions.length === 0">Enroll Employee</Button>
                             </form>
                         </div>
-                        <div v-for="sk in employeeSkills" :key="sk.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                            <span><strong>{{ sk.first_name }}</strong> ({{ sk.employee_number }}) · {{ sk.skill_name }} ({{ sk.category }})</span>
-                            <Badge>Level {{ sk.proficiency_level }}/5</Badge>
+
+                        <form class="grid grid-cols-3 gap-1.5 border-b pb-3" @submit.prevent="certForm.post('/talent-expenses/certifications')">
+                            <Input v-model="certForm.certification_name" placeholder="Certification Name" required />
+                            <Input v-model="certForm.issuing_authority" placeholder="Authority" required />
+                            <Button type="submit" size="sm" variant="outline">Log Cert</Button>
+                        </form>
+
+                        <div v-for="cert in certifications" :key="cert.id" class="p-2 rounded bg-slate-50 border flex justify-between">
+                            <span><strong>{{ cert.first_name }}</strong>: {{ cert.certification_name }} ({{ cert.issuing_authority }})</span>
+                            <Badge variant="outline">Exp: {{ cert.expiry_date ?? 'None' }}</Badge>
                         </div>
-                        <div v-for="pip in pips" :key="pip.uuid" class="p-2 rounded bg-red-50/50 border flex justify-between">
-                            <span>PIP: <strong>{{ pip.first_name }}</strong> — {{ pip.title }}</span>
-                            <Badge variant="destructive">{{ pip.status }}</Badge>
+                        <div v-for="sk in employeeSkills" :key="sk.id" class="p-2 rounded bg-slate-50 border flex justify-between">
+                            <span><strong>{{ sk.first_name }}</strong> · {{ sk.skill_name }} ({{ sk.category }})</span>
+                            <Badge>Level {{ sk.proficiency_level }}/5</Badge>
                         </div>
                     </CardContent>
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Multi-Item Expense Claims & Two-Tier Approval ({{ claims.length }})</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">Expense Claims, Receipt Upload & Reimbursements ({{ claims.length }})</CardTitle></CardHeader>
                     <CardContent class="space-y-3">
-                        <form class="space-y-1.5 border-b pb-3" @submit.prevent="claimForm.post('/talent-expenses/claims')">
+                        <form class="space-y-1.5 border-b pb-3" @submit.prevent="claimForm.post('/talent-expenses/claims', { forceFormData: true })">
                             <div class="grid grid-cols-2 gap-2">
                                 <select v-model="claimForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5">
                                     <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
@@ -174,12 +201,16 @@ const claimForm = useForm({
                                 <Input v-model="claimForm.description" placeholder="Line 1 Item" required />
                                 <Input v-model="claimForm.claimed_amount" type="number" step="0.01" required />
                             </div>
-                            <Button type="submit" size="sm">Submit Expense Claim</Button>
+                            <div class="flex items-center justify-between gap-2">
+                                <input type="file" @change="(e: Event) => { claimForm.receipt = (e.target as HTMLInputElement).files?.[0] ?? null; }" />
+                                <Button type="submit" size="sm">Submit Claim & Receipt</Button>
+                            </div>
                         </form>
+
                         <div v-for="c in claims" :key="c.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
                             <div>
-                                <p class="font-semibold">{{ c.title }} · {{ c.first_name }} ({{ c.employee_number }})</p>
-                                <p class="text-slate-600">Total: <strong>{{ c.currency_code }} {{ c.total_claimed_amount }}</strong></p>
+                                <p class="font-semibold">{{ c.claim_number }} · {{ c.title }} ({{ c.first_name }})</p>
+                                <p class="text-slate-600">Claimed: <strong>{{ c.currency_code }} {{ c.total_claimed_amount }}</strong> · Approved: {{ c.total_approved_amount ?? 'Pending' }}</p>
                             </div>
                             <div class="flex items-center gap-1.5">
                                 <Badge>{{ c.status }}</Badge>
