@@ -280,7 +280,7 @@ const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown
                     </div>
 
                     <!-- Collapsible Check Columns Grid -->
-                    <div v-if="showColumnsPanel && availableColumns.length > 0" class="rounded-lg border bg-slate-50 p-3.5 space-y-2.5">
+                    <div v-if="showColumnsPanel" class="rounded-lg border bg-slate-50 p-3.5 space-y-2.5">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <p class="font-semibold text-slate-800">Check Columns to Include:</p>
                             <div class="flex gap-1.5">

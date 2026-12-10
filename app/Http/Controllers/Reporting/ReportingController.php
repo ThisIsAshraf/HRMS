@@ -49,7 +49,21 @@ class ReportingController extends Controller
         $selectedColumns = $colsParam !== '' ? array_values(array_filter(explode(',', $colsParam))) : null;
 
         $allUnfiltered = $this->reportingService->runDataset($user, $dataset, $filterEntityId, '', null);
-        $availableColumns = $allUnfiltered !== [] ? array_keys($allUnfiltered[0]) : [];
+        $defaultDatasetColumns = [
+            'employees' => ['employee_number', 'first_name', 'last_name', 'primary_email', 'legal_entity', 'branch', 'department', 'position', 'status', 'hire_date'],
+            'payroll' => ['run_number', 'payslip_number', 'employee_number', 'first_name', 'legal_entity', 'currency_code', 'basic_amount', 'gross_amount', 'tax_amount', 'net_pay_amount', 'status'],
+            'leave_balances' => ['employee_number', 'first_name', 'leave_type', 'leave_year', 'entitled_days', 'carried_forward_days', 'used_days', 'available_balance_days'],
+            'leave_history' => ['employee_number', 'first_name', 'leave_type', 'start_date', 'end_date', 'total_days', 'status'],
+            'attendance' => ['employee_number', 'first_name', 'work_date', 'status', 'worked_minutes', 'late_minutes', 'overtime_minutes'],
+            'recruitment' => ['requisition_code', 'opening_title', 'first_name', 'last_name', 'primary_email', 'stage_name', 'status'],
+            'performance' => ['employee_number', 'first_name', 'cycle_name', 'self_rating', 'manager_rating', 'final_rating', 'status'],
+            'training' => ['employee_number', 'first_name', 'course_code', 'course_title', 'status', 'completed_at'],
+            'expenses' => ['claim_number', 'employee_number', 'first_name', 'title', 'currency_code', 'total_claimed_amount', 'total_approved_amount', 'status'],
+            'documents' => ['employee_number', 'first_name', 'document_type', 'document_number', 'expiry_date', 'verification_status'],
+        ];
+        $availableColumns = $allUnfiltered !== []
+            ? array_keys($allUnfiltered[0])
+            : ($defaultDatasetColumns[$dataset] ?? ['id', 'code', 'name', 'status']);
         $filteredRows = $this->reportingService->runDataset($user, $dataset, $filterEntityId, $search, null);
 
         // Apply extra granular filters (branch, department, status, date range) in-memory cleanly across all 10 datasets
