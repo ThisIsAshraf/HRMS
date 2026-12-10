@@ -16,13 +16,17 @@ use App\Domains\Identity\Models\Person;
 use App\Domains\Identity\Models\PersonIdentifier;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EmployeeController extends Controller
 {
@@ -216,9 +220,10 @@ class EmployeeController extends Controller
             ];
         }
 
+        $today = CarbonImmutable::now('UTC')->startOfDay();
         $documents = [];
         /** @var EmployeeDocument $doc */
-        foreach (EmployeeDocument::with('versions')->where('employment_id', $employment->id)->get() as $doc) {
+        foreach (EmployeeDocument::with('versions')->where('employment_id', $employment->id)->orderByDesc('id')->get() as $doc) {
             $versions = [];
             /** @var DocumentVersion $v */
             foreach ($doc->versions as $v) {
@@ -230,14 +235,20 @@ class EmployeeController extends Controller
                 ];
             }
 
+            $expiryStr = $doc->expiry_date instanceof CarbonInterface ? $doc->expiry_date->toDateString() : null;
+            $daysLeft = $expiryStr !== null ? (int) $today->diffInDays(CarbonImmutable::parse($expiryStr), false) : null;
+
             $documents[] = [
                 'id' => $doc->id,
                 'uuid' => $doc->uuid,
                 'title' => $doc->title,
                 'document_type_name' => (string) (DB::table('document_types')->where('id', $doc->document_type_id)->value('name') ?? 'Document'),
+                'masked_document_number' => $doc->masked_document_number,
                 'current_version' => $doc->current_version_number,
                 'verification_status' => (string) (DB::table('document_verification_statuses')->where('id', $doc->verification_status_id)->value('code') ?? 'pending'),
-                'expiry_date' => $doc->expiry_date instanceof CarbonInterface ? $doc->expiry_date->toDateString() : null,
+                'expiry_date' => $expiryStr,
+                'days_until_expiry' => $daysLeft,
+                'is_expiring_soon' => $daysLeft !== null && $daysLeft <= 60,
                 'versions' => $versions,
             ];
         }
@@ -288,6 +299,8 @@ class EmployeeController extends Controller
             $employment->legal_entity_id
         );
 
+        $photoPath = DB::table('persons')->where('id', $employment->person_id)->value('profile_photo_path');
+
         return Inertia::render('Employees/Show', [
             'employment' => [
                 'id' => $employment->id,
@@ -320,6 +333,10 @@ class EmployeeController extends Controller
                 'last_name' => $person?->last_name,
                 'preferred_name' => $person?->preferred_name,
                 'date_of_birth' => $person?->date_of_birth instanceof CarbonInterface ? $person->date_of_birth->toDateString() : null,
+                'gender_code' => $person?->gender_code,
+                'marital_status' => $person?->marital_status,
+                'blood_group' => $person?->blood_group,
+                'has_photo' => ! empty($photoPath),
                 'primary_email_masked' => '***@corporate',
                 'primary_email_unmasked' => null,
                 'primary_phone_masked' => '***-****',
@@ -330,6 +347,29 @@ class EmployeeController extends Controller
             'bankAccounts' => $bankAccounts,
             'splitInstructions' => $splitInstructions,
             'managers' => $managers,
+            'contacts' => DB::table('person_contact_details')
+                ->leftJoin('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
+                ->where('person_contact_details.person_id', $employment->person_id)
+                ->select([
+                    'person_contact_details.id',
+                    'contact_types.name as contact_type',
+                    'person_contact_details.value',
+                    'person_contact_details.is_primary',
+                ])
+                ->get(),
+            'addresses' => DB::table('person_addresses')
+                ->leftJoin('address_types', 'address_types.id', '=', 'person_addresses.address_type_id')
+                ->leftJoin('countries', 'countries.id', '=', 'person_addresses.country_id')
+                ->where('person_addresses.person_id', $employment->person_id)
+                ->select([
+                    'person_addresses.id',
+                    'address_types.name as address_type',
+                    'person_addresses.address_line_1',
+                    'person_addresses.postal_code',
+                    'countries.name as country_name',
+                    'person_addresses.is_primary',
+                ])
+                ->get(),
             'emergencyContacts' => DB::table('emergency_contacts')
                 ->leftJoin('relationships', 'relationships.id', '=', 'emergency_contacts.relationship_id')
                 ->where('emergency_contacts.person_id', $employment->person_id)
@@ -372,7 +412,8 @@ class EmployeeController extends Controller
                 ->whereNull('employments.deleted_at')
                 ->select(['employments.id', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
                 ->get(),
-            'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name'])->get(),
+            'employmentStatuses' => DB::table('employment_statuses')->select(['id', 'code', 'name'])->get(),
+            'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name', 'has_expiry'])->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code'])->get(),
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->get(),
             'branches' => DB::table('branches')->where('legal_entity_id', $employment->legal_entity_id)->select(['id', 'name'])->get(),
@@ -380,6 +421,163 @@ class EmployeeController extends Controller
             'jobPositions' => DB::table('job_positions')->where('legal_entity_id', $employment->legal_entity_id)->select(['id', 'title'])->get(),
             'terminationReasons' => DB::table('termination_reasons')->select(['id', 'name'])->get(),
         ]);
+    }
+
+    public function uploadPhoto(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
+
+        $request->validate([
+            'photo' => ['required', 'image', 'max:4096'],
+        ]);
+
+        /** @var UploadedFile $photo */
+        $photo = $request->file('photo');
+        $key = 'avatars/'.$employment->uuid.'.'.$photo->getClientOriginalExtension();
+        $photo->storeAs('avatars', basename($key), 'local');
+
+        DB::table('persons')->where('id', $employment->person_id)->update([
+            'profile_photo_path' => $key,
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Employee profile photograph updated.');
+    }
+
+    public function showPhoto(Request $request, string $uuid): StreamedResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.view', $employment->legal_entity_id);
+
+        $path = (string) (DB::table('persons')->where('id', $employment->person_id)->value('profile_photo_path') ?? '');
+        abort_unless($path !== '' && Storage::disk('local')->exists($path), 404);
+
+        return Storage::disk('local')->response($path);
+    }
+
+    public function updatePersonal(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
+
+        $validated = $request->validate([
+            'preferred_name' => ['nullable', 'string', 'max:100'],
+            'date_of_birth' => ['nullable', 'date'],
+            'gender_code' => ['nullable', 'string', 'max:30'],
+            'marital_status' => ['nullable', 'string', 'max:30'],
+            'blood_group' => ['nullable', 'string', 'max:10'],
+        ]);
+
+        DB::table('persons')->where('id', $employment->person_id)->update([
+            'preferred_name' => $validated['preferred_name'] ?? null,
+            'date_of_birth' => $validated['date_of_birth'] ?? null,
+            'gender_code' => $validated['gender_code'] ?? null,
+            'marital_status' => $validated['marital_status'] ?? null,
+            'blood_group' => $validated['blood_group'] ?? null,
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Personal details updated.');
+    }
+
+    public function storeContact(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
+
+        $validated = $request->validate([
+            'contact_type' => ['required', 'string', 'max:40'],
+            'value' => ['required', 'string', 'max:191'],
+            'is_primary' => ['boolean'],
+        ]);
+
+        $code = strtolower(trim($validated['contact_type']));
+        $typeId = (int) (DB::table('contact_types')->where('code', $code)->value('id') ?? 0);
+        if ($typeId === 0) {
+            $typeId = DB::table('contact_types')->insertGetId([
+                'code' => $code,
+                'name' => ucfirst(str_replace('_', ' ', $code)),
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        DB::table('person_contact_details')->insert([
+            'person_id' => $employment->person_id,
+            'contact_type_id' => $typeId,
+            'value' => $validated['value'],
+            'is_primary' => (bool) ($validated['is_primary'] ?? true),
+            'is_verified' => true,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Contact detail added.');
+    }
+
+    public function storeAddress(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
+
+        $validated = $request->validate([
+            'address_type' => ['required', 'string', 'max:40'],
+            'country_id' => ['required', 'integer', 'exists:countries,id'],
+            'address_line_1' => ['required', 'string', 'max:255'],
+            'postal_code' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        $code = strtolower(trim($validated['address_type']));
+        $typeId = (int) (DB::table('address_types')->where('code', $code)->value('id') ?? 0);
+        if ($typeId === 0) {
+            $typeId = DB::table('address_types')->insertGetId([
+                'code' => $code,
+                'name' => ucfirst(str_replace('_', ' ', $code)),
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        DB::table('person_addresses')->insert([
+            'person_id' => $employment->person_id,
+            'address_type_id' => $typeId,
+            'country_id' => (int) $validated['country_id'],
+            'address_line_1' => $validated['address_line_1'],
+            'postal_code' => $validated['postal_code'] ?? null,
+            'is_primary' => true,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Address saved.');
+    }
+
+    public function updateStatus(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
+
+        $validated = $request->validate([
+            'status_code' => ['required', 'string', 'exists:employment_statuses,code'],
+        ]);
+
+        $statusId = (int) DB::table('employment_statuses')->where('code', $validated['status_code'])->value('id');
+        $employment->update(['employment_status_id' => $statusId]);
+
+        return redirect()->back()->with('success', "Employment status updated to {$validated['status_code']}.");
     }
 
     public function storeEmergencyContact(Request $request, string $uuid): RedirectResponse

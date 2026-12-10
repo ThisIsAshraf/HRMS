@@ -62,6 +62,12 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/employees/create', [EmployeeController::class, 'create'])->name('employees.create');
     Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
     Route::get('/employees/{uuid}', [EmployeeController::class, 'show'])->name('employees.show');
+    Route::post('/employees/{uuid}/photo', [EmployeeController::class, 'uploadPhoto'])->name('employees.photo.store');
+    Route::get('/employees/{uuid}/photo', [EmployeeController::class, 'showPhoto'])->name('employees.photo.show');
+    Route::post('/employees/{uuid}/personal', [EmployeeController::class, 'updatePersonal'])->name('employees.personal.update');
+    Route::post('/employees/{uuid}/contacts', [EmployeeController::class, 'storeContact'])->name('employees.contacts.store');
+    Route::post('/employees/{uuid}/addresses', [EmployeeController::class, 'storeAddress'])->name('employees.addresses.store');
+    Route::post('/employees/{uuid}/status', [EmployeeController::class, 'updateStatus'])->name('employees.status.update');
     Route::post('/employees/{uuid}/assignments', [EmployeeController::class, 'changeAssignment'])->name('employees.assignments.store');
     Route::post('/employees/{uuid}/probation/confirm', [EmployeeController::class, 'confirmProbation'])->name('employees.probation.confirm');
     Route::post('/employees/{uuid}/terminate', [EmployeeController::class, 'terminate'])->name('employees.terminate');

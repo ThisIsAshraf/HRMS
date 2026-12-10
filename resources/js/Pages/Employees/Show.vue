@@ -34,31 +34,76 @@ const props = defineProps<{
         last_name: string | null;
         preferred_name: string | null;
         date_of_birth: string | null;
+        gender_code: string | null;
+        marital_status: string | null;
+        blood_group: string | null;
+        has_photo: boolean;
         primary_email_masked: string;
         primary_email_unmasked: string | null;
         primary_phone_masked: string;
     };
     canViewUnmasked: boolean;
-    documents: Array<{ id: number; uuid: string; title: string; document_type_name: string; current_version: number; verification_status: string; expiry_date: string | null }>;
+    documents: Array<{
+        id: number;
+        uuid: string;
+        title: string;
+        document_type_name: string;
+        masked_document_number: string | null;
+        current_version: number;
+        verification_status: string;
+        expiry_date: string | null;
+        days_until_expiry: number | null;
+        is_expiring_soon: boolean;
+        versions: Array<{ uuid: string; version_number: number; original_filename: string; uploaded_at: string }>;
+    }>;
     bankAccounts: Array<{ id: number; uuid: string; bank_name: string; account_holder_name: string; account_number_masked: string; routing_code: string | null; currency_code: string; is_primary: boolean; verification_status: string }>;
     splitInstructions: Array<{ id: number; bank_name: string; account_number_masked: string; split_type: string; split_value: string; priority_order: number }>;
     managers: Array<{ id: number; manager_type: string; employee_number: string; first_name: string; last_name: string | null }>;
+    contacts: Array<{ id: number; contact_type: string; value: string; is_primary: boolean }>;
+    addresses: Array<{ id: number; address_type: string; address_line_1: string; postal_code: string | null; country_name: string | null }>;
     emergencyContacts: Array<{ id: number; full_name: string; relationship: string; phone_masked: string }>;
     dependents: Array<{ id: number; full_name: string; relationship: string; date_of_birth: string | null; is_beneficiary: boolean }>;
     contracts: Array<{ id: number; contract_number: string; contract_type: string; start_date: string; end_date: string | null; notice_period_days: number; status: string }>;
     customFields: Array<{ id: number; field_key: string; label: string; data_type: string; value: unknown }>;
     availableManagers: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null }>;
-    documentTypes: Array<{ id: number; name: string }>;
+    employmentStatuses: Array<{ id: number; code: string; name: string }>;
+    documentTypes: Array<{ id: number; code: string; name: string; has_expiry: boolean }>;
     currencies: Array<{ id: number; code: string }>;
     countries: Array<{ id: number; iso2: string; name: string }>;
     branches: Array<{ id: number; name: string }>;
     departments: Array<{ id: number; name: string }>;
     jobPositions: Array<{ id: number; title: string }>;
-    terminationReasons: Array<{ id: number; name: string }>;
 }>();
 
-const activeTab = ref<'overview' | 'personal' | 'contracts' | 'banking' | 'custom'>('overview');
-const showUnmasked = ref(false);
+const activeTab = ref<'overview' | 'personal' | 'documents' | 'contracts' | 'banking' | 'custom'>('overview');
+const statusCode = ref(props.employment.status.code);
+
+const personalForm = useForm({
+    preferred_name: props.person.preferred_name ?? '',
+    date_of_birth: props.person.date_of_birth ?? '',
+    gender_code: props.person.gender_code ?? '',
+    marital_status: props.person.marital_status ?? '',
+    blood_group: props.person.blood_group ?? '',
+});
+
+const contactForm = useForm({ contact_type: 'personal_email', value: '', is_primary: true });
+const addressForm = useForm({ address_type: 'permanent', country_id: props.countries[0]?.id ?? '', address_line_1: '', postal_code: '' });
+
+const docForm = useForm<{
+    document_type_id: number | string;
+    title: string;
+    document_number: string;
+    issue_date: string;
+    expiry_date: string;
+    file: File | null;
+}>({
+    document_type_id: props.documentTypes[0]?.id ?? '',
+    title: '',
+    document_number: '',
+    issue_date: '',
+    expiry_date: '',
+    file: null,
+});
 
 const transferForm = useForm({
     effective_from: new Date().toISOString().slice(0, 10),
@@ -79,17 +124,6 @@ const contractForm = useForm({
 });
 const mgrForm = useForm({ manager_employment_id: props.availableManagers[0]?.id ?? '', manager_type: 'primary' });
 
-const bankForm = useForm({
-    country_id: props.countries[0]?.id ?? '',
-    currency_id: props.currencies[0]?.id ?? '',
-    bank_name: '',
-    account_holder_name: `${props.person.first_name} ${props.person.last_name ?? ''}`.trim(),
-    account_number: '',
-    routing_code_type: 'ABA',
-    routing_code: '',
-    is_primary: true,
-});
-
 const splitForm = useForm({
     employee_bank_account_id: props.bankAccounts[0]?.id ?? '',
     split_type: 'percentage',
@@ -101,6 +135,23 @@ const cfValues = ref<Record<string, unknown>>(
     Object.fromEntries(props.customFields.map((f) => [f.field_key, f.value ?? '']))
 );
 
+const uploadAvatar = (e: Event): void => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    router.post(`/employees/${props.employment.uuid}/photo`, { photo: file }, { forceFormData: true });
+};
+
+const changeStatus = (): void => {
+    router.post(`/employees/${props.employment.uuid}/status`, { status_code: statusCode.value });
+};
+
+const submitDoc = (): void => {
+    docForm.post(`/employees/${props.employment.uuid}/documents`, {
+        forceFormData: true,
+        onSuccess: () => docForm.reset('title', 'document_number', 'issue_date', 'expiry_date', 'file'),
+    });
+};
+
 const saveCustomFields = (): void => {
     router.post(`/employees/${props.employment.uuid}/custom-fields`, { values: cfValues.value as Record<string, string> });
 };
@@ -109,31 +160,51 @@ const saveCustomFields = (): void => {
 <template>
     <AppLayout>
         <div class="space-y-6">
-            <!-- Header -->
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-lg border">
-                <div>
-                    <div class="flex items-center gap-2">
-                        <h1 class="text-2xl font-bold text-slate-900">{{ person.first_name }} {{ person.last_name }}</h1>
-                        <Badge>{{ employment.status.name }}</Badge>
+            <!-- Header with Profile Photo & Status Switcher -->
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-5 rounded-lg border">
+                <div class="flex items-center gap-4">
+                    <div class="relative">
+                        <img
+                            v-if="person.has_photo"
+                            :src="`/employees/${employment.uuid}/photo`"
+                            alt="Profile Photo"
+                            class="h-16 w-16 rounded-full object-cover border"
+                        />
+                        <div v-else class="h-16 w-16 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-lg">
+                            {{ person.first_name[0] }}{{ person.last_name?.[0] ?? '' }}
+                        </div>
+                        <label class="block mt-1 text-[11px] text-emerald-700 font-medium cursor-pointer hover:underline text-center">
+                            Upload Photo
+                            <input type="file" accept="image/*" class="hidden" @change="uploadAvatar" />
+                        </label>
                     </div>
-                    <p class="text-sm text-slate-500 mt-1">
-                        ID: <span class="font-mono font-semibold text-slate-800">{{ employment.employee_number }}</span> ·
-                        {{ employment.legal_entity.legal_name }} ({{ employment.legal_entity.code }}) ·
-                        TZ: {{ employment.work_timezone }}
-                    </p>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 class="text-2xl font-bold text-slate-900">{{ person.first_name }} {{ person.last_name }}</h1>
+                            <Badge>{{ employment.status.name }}</Badge>
+                        </div>
+                        <p class="text-sm text-slate-500 mt-0.5">
+                            ID: <span class="font-mono font-semibold text-slate-800">{{ employment.employee_number }}</span> ·
+                            {{ employment.legal_entity.legal_name }} ({{ employment.legal_entity.code }}) ·
+                            TZ: {{ employment.work_timezone }}
+                        </p>
+                    </div>
                 </div>
-                <div v-if="canViewUnmasked" class="flex items-center gap-2">
-                    <Button size="sm" variant="outline" @click="showUnmasked = !showUnmasked">
-                        {{ showUnmasked ? 'Mask PII' : 'Reveal Unmasked PII' }}
-                    </Button>
+
+                <div class="flex items-center gap-2">
+                    <select v-model="statusCode" class="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs">
+                        <option v-for="st in employmentStatuses" :key="st.id" :value="st.code">{{ st.name }}</option>
+                    </select>
+                    <Button size="sm" variant="outline" @click="changeStatus">Update Status</Button>
                 </div>
             </div>
 
-            <!-- 360° Tabs -->
+            <!-- 360° Navigation Tabs -->
             <div class="flex flex-wrap gap-2 border-b pb-2">
-                <Button size="sm" :variant="activeTab === 'overview' ? 'default' : 'ghost'" @click="activeTab = 'overview'">Mobility & Assignments</Button>
-                <Button size="sm" :variant="activeTab === 'personal' ? 'default' : 'ghost'" @click="activeTab = 'personal'">Personal, Emergency & Dependents</Button>
-                <Button size="sm" :variant="activeTab === 'contracts' ? 'default' : 'ghost'" @click="activeTab = 'contracts'">Contracts & Matrix Managers</Button>
+                <Button size="sm" :variant="activeTab === 'overview' ? 'default' : 'ghost'" @click="activeTab = 'overview'">Mobility & History</Button>
+                <Button size="sm" :variant="activeTab === 'personal' ? 'default' : 'ghost'" @click="activeTab = 'personal'">Personal, Contacts, Emergency & Dependents</Button>
+                <Button size="sm" :variant="activeTab === 'documents' ? 'default' : 'ghost'" @click="activeTab = 'documents'">Personal Documents ({{ documents.length }})</Button>
+                <Button size="sm" :variant="activeTab === 'contracts' ? 'default' : 'ghost'" @click="activeTab = 'contracts'">Contracts & Managers</Button>
                 <Button size="sm" :variant="activeTab === 'banking' ? 'default' : 'ghost'" @click="activeTab = 'banking'">Banking & Split Payments</Button>
                 <Button size="sm" :variant="activeTab === 'custom' ? 'default' : 'ghost'" @click="activeTab = 'custom'">Custom Fields ({{ customFields.length }})</Button>
             </div>
@@ -141,13 +212,10 @@ const saveCustomFields = (): void => {
             <!-- Tab 1: Overview & Mobility -->
             <div v-if="activeTab === 'overview'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Effective-Dated Transfer / Promotion</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">Internal Employee Transfer / Promotion</CardTitle></CardHeader>
                     <CardContent>
                         <form class="space-y-3" @submit.prevent="transferForm.post(`/employees/${employment.uuid}/assignments`, { onSuccess: () => transferForm.reset('change_reason') })">
-                            <div>
-                                <Label>Effective Date</Label>
-                                <Input v-model="transferForm.effective_from" type="date" required />
-                            </div>
+                            <Input v-model="transferForm.effective_from" type="date" required />
                             <div class="grid grid-cols-3 gap-2">
                                 <select v-model="transferForm.branch_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
                                     <option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option>
@@ -159,14 +227,14 @@ const saveCustomFields = (): void => {
                                     <option v-for="p in jobPositions" :key="p.id" :value="p.id">{{ p.title }}</option>
                                 </select>
                             </div>
-                            <Input v-model="transferForm.change_reason" placeholder="Annual promotion / transfer reason" required />
-                            <Button type="submit" size="sm">Record Assignment</Button>
+                            <Input v-model="transferForm.change_reason" placeholder="Transfer / Promotion reason" required />
+                            <Button type="submit" size="sm">Record Transfer</Button>
                         </form>
                     </CardContent>
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Assignment Timeline</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">Employment & Transfer History</CardTitle></CardHeader>
                     <CardContent class="space-y-2 text-xs">
                         <div v-for="a in employment.assignments" :key="a.id" class="p-2.5 rounded border bg-slate-50 flex justify-between">
                             <div>
@@ -179,53 +247,147 @@ const saveCustomFields = (): void => {
                 </Card>
             </div>
 
-            <!-- Tab 2: Personal, Emergency Contacts & Dependents -->
+            <!-- Tab 2: Personal, Contacts, Addresses, Emergency & Dependents -->
             <div v-if="activeTab === 'personal'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
-                    <CardHeader>
-                        <CardTitle class="text-base">Encrypted PII & Emergency Contacts</CardTitle>
-                        <CardDescription>Email: {{ showUnmasked && person.primary_email_unmasked ? person.primary_email_unmasked : person.primary_email_masked }}</CardDescription>
-                    </CardHeader>
-                    <CardContent class="space-y-3">
-                        <form class="space-y-2" @submit.prevent="ecForm.post(`/employees/${employment.uuid}/emergency-contacts`, { onSuccess: () => ecForm.reset('full_name', 'phone') })">
+                    <CardHeader><CardTitle class="text-base">Personal Bio & Contact Details</CardTitle></CardHeader>
+                    <CardContent class="space-y-4">
+                        <form class="space-y-2 border-b pb-3" @submit.prevent="personalForm.post(`/employees/${employment.uuid}/personal`)">
                             <div class="grid grid-cols-3 gap-2">
-                                <Input v-model="ecForm.full_name" placeholder="Contact Name" required />
-                                <Input v-model="ecForm.relationship" placeholder="Relationship" required />
-                                <Input v-model="ecForm.phone" placeholder="+88017..." required />
+                                <Input v-model="personalForm.preferred_name" placeholder="Preferred Name" class="text-xs" />
+                                <Input v-model="personalForm.blood_group" placeholder="Blood Group (O+)" class="text-xs" />
+                                <Input v-model="personalForm.marital_status" placeholder="Marital Status" class="text-xs" />
                             </div>
-                            <Button type="submit" size="sm">Add Emergency Contact</Button>
+                            <Button type="submit" size="sm">Save Bio Details</Button>
                         </form>
-                        <div class="border-t pt-2 space-y-1.5 text-xs">
-                            <div v-for="ec in emergencyContacts" :key="ec.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                                <span><strong>{{ ec.full_name }}</strong> ({{ ec.relationship }})</span>
-                                <span class="font-mono">{{ ec.phone_masked }}</span>
+
+                        <form class="space-y-2 border-b pb-3" @submit.prevent="contactForm.post(`/employees/${employment.uuid}/contacts`, { onSuccess: () => contactForm.reset('value') })">
+                            <div class="grid grid-cols-2 gap-2">
+                                <select v-model="contactForm.contact_type" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
+                                    <option value="personal_email">Personal Email</option>
+                                    <option value="mobile_phone">Mobile Phone</option>
+                                    <option value="whatsapp">WhatsApp</option>
+                                </select>
+                                <Input v-model="contactForm.value" placeholder="+1 555 0100 / user@mail.com" class="text-xs" required />
+                            </div>
+                            <Button type="submit" size="sm" variant="secondary">Add Contact</Button>
+                        </form>
+
+                        <form class="space-y-2" @submit.prevent="addressForm.post(`/employees/${employment.uuid}/addresses`, { onSuccess: () => addressForm.reset('address_line_1', 'postal_code') })">
+                            <div class="grid grid-cols-2 gap-2">
+                                <select v-model="addressForm.country_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
+                                    <option v-for="c in countries" :key="c.id" :value="c.id">{{ c.name }}</option>
+                                </select>
+                                <Input v-model="addressForm.postal_code" placeholder="Postal / ZIP Code" class="text-xs" />
+                            </div>
+                            <Input v-model="addressForm.address_line_1" placeholder="Street Address" class="text-xs" required />
+                            <Button type="submit" size="sm" variant="secondary">Add Address</Button>
+                        </form>
+
+                        <div class="text-xs space-y-1 pt-2 border-t">
+                            <div v-for="c in contacts" :key="c.id" class="p-1.5 rounded bg-slate-50 border flex justify-between">
+                                <span class="font-medium">{{ c.contact_type }}</span><span>{{ c.value }}</span>
+                            </div>
+                            <div v-for="ad in addresses" :key="ad.id" class="p-1.5 rounded bg-slate-50 border">
+                                {{ ad.address_line_1 }} ({{ ad.country_name }} {{ ad.postal_code }})
                             </div>
                         </div>
                     </CardContent>
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Dependents & Insurance Beneficiaries</CardTitle></CardHeader>
-                    <CardContent class="space-y-3">
-                        <form class="space-y-2" @submit.prevent="depForm.post(`/employees/${employment.uuid}/dependents`, { onSuccess: () => depForm.reset('full_name', 'date_of_birth') })">
+                    <CardHeader><CardTitle class="text-base">Emergency Contacts & Dependents</CardTitle></CardHeader>
+                    <CardContent class="space-y-4">
+                        <form class="space-y-2 border-b pb-3" @submit.prevent="ecForm.post(`/employees/${employment.uuid}/emergency-contacts`, { onSuccess: () => ecForm.reset('full_name', 'phone') })">
                             <div class="grid grid-cols-3 gap-2">
-                                <Input v-model="depForm.full_name" placeholder="Dependent Name" required />
-                                <Input v-model="depForm.relationship" placeholder="Child / Spouse" required />
-                                <Input v-model="depForm.date_of_birth" type="date" />
+                                <Input v-model="ecForm.full_name" placeholder="Emergency Name" class="text-xs" required />
+                                <Input v-model="ecForm.relationship" placeholder="Relationship" class="text-xs" required />
+                                <Input v-model="ecForm.phone" placeholder="Phone" class="text-xs" required />
                             </div>
-                            <Button type="submit" size="sm">Add Dependent</Button>
+                            <Button type="submit" size="sm">Add Emergency Contact</Button>
                         </form>
-                        <div class="border-t pt-2 space-y-1.5 text-xs">
+                        <form class="space-y-2" @submit.prevent="depForm.post(`/employees/${employment.uuid}/dependents`, { onSuccess: () => depForm.reset('full_name') })">
+                            <div class="grid grid-cols-3 gap-2">
+                                <Input v-model="depForm.full_name" placeholder="Dependent Name" class="text-xs" required />
+                                <Input v-model="depForm.relationship" placeholder="Child / Spouse" class="text-xs" required />
+                                <Input v-model="depForm.date_of_birth" type="date" class="text-xs" />
+                            </div>
+                            <Button type="submit" size="sm" variant="secondary">Add Dependent</Button>
+                        </form>
+                        <div class="text-xs space-y-1 pt-2 border-t">
+                            <div v-for="ec in emergencyContacts" :key="ec.id" class="p-2 rounded bg-slate-50 border flex justify-between">
+                                <span><strong>{{ ec.full_name }}</strong> ({{ ec.relationship }})</span><span class="font-mono">{{ ec.phone_masked }}</span>
+                            </div>
                             <div v-for="d in dependents" :key="d.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                                <span><strong>{{ d.full_name }}</strong> ({{ d.relationship }})</span>
-                                <Badge v-if="d.is_beneficiary" variant="secondary">Beneficiary</Badge>
+                                <span><strong>{{ d.full_name }}</strong> ({{ d.relationship }})</span><Badge variant="secondary">Dependent</Badge>
                             </div>
                         </div>
                     </CardContent>
                 </Card>
             </div>
 
-            <!-- Tab 3: Contracts & Matrix Reporting Managers -->
+            <!-- Tab 3: Personal Documents & Expiry Tracking -->
+            <div v-if="activeTab === 'documents'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <Card>
+                    <CardHeader>
+                        <CardTitle class="text-base">Upload Encrypted Employee Document</CardTitle>
+                        <CardDescription>Passport, NID, Driving Licence, CV, Degree, Contract, Offer Letter, Visa, Tax, or Reference Letter.</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <form class="space-y-2.5" @submit.prevent="submitDoc">
+                            <select v-model="docForm.document_type_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                                <option v-for="dt in documentTypes" :key="dt.id" :value="dt.id">{{ dt.name }}</option>
+                            </select>
+                            <Input v-model="docForm.title" placeholder="Document Title (e.g. UK Work Visa 2026)" required />
+                            <div class="grid grid-cols-2 gap-2">
+                                <Input v-model="docForm.document_number" placeholder="Document / Passport Number" />
+                                <Input v-model="docForm.expiry_date" type="date" />
+                            </div>
+                            <input type="file" required class="text-xs" @change="(e: Event) => { docForm.file = (e.target as HTMLInputElement).files?.[0] ?? null; }" />
+                            <Button type="submit" size="sm">Upload Encrypted Document</Button>
+                        </form>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle class="text-base">Versioned Document Vault & Expiry Tracker</CardTitle></CardHeader>
+                    <CardContent class="space-y-2.5 text-xs">
+                        <div v-for="doc in documents" :key="doc.uuid" class="p-3 rounded bg-slate-50 border space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <p class="font-semibold text-sm">{{ doc.title }} <span class="text-slate-500 font-normal">({{ doc.document_type_name }})</span></p>
+                                    <p class="text-slate-500">Version: v{{ doc.current_version }} · No: {{ doc.masked_document_number ?? 'N/A' }} · Expiry: {{ doc.expiry_date ?? 'No Expiry' }}</p>
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <Badge v-if="doc.is_expiring_soon" variant="destructive">Expiring ({{ doc.days_until_expiry }}d)</Badge>
+                                    <Badge>{{ doc.verification_status }}</Badge>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap gap-2 pt-1">
+                                <a
+                                    v-for="v in doc.versions"
+                                    :key="v.uuid"
+                                    :href="`/documents/versions/${v.uuid}/signed-url`"
+                                    target="_blank"
+                                    class="text-emerald-700 font-medium underline"
+                                >
+                                    Download v{{ v.version_number }} ({{ v.original_filename }})
+                                </a>
+                                <Button
+                                    v-if="doc.verification_status !== 'verified'"
+                                    size="sm"
+                                    variant="outline"
+                                    @click="router.post(`/documents/${doc.uuid}/verify`, { status: 'verified' })"
+                                >
+                                    Verify
+                                </Button>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
+
+            <!-- Tab 4: Contracts & Managers -->
             <div v-if="activeTab === 'contracts'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
                     <CardHeader><CardTitle class="text-base">Employment Contracts</CardTitle></CardHeader>
@@ -237,12 +399,11 @@ const saveCustomFields = (): void => {
                                     <option value="permanent">Permanent</option>
                                     <option value="fixed_term">Fixed Term</option>
                                     <option value="probationary">Probationary</option>
-                                    <option value="consultancy">Consultancy</option>
                                 </select>
                             </div>
                             <div class="grid grid-cols-2 gap-2">
                                 <Input v-model="contractForm.start_date" type="date" required />
-                                <Input v-model="contractForm.notice_period_days" type="number" placeholder="Notice Days" required />
+                                <Input v-model="contractForm.notice_period_days" type="number" required />
                             </div>
                             <Button type="submit" size="sm">Issue Contract</Button>
                         </form>
@@ -281,32 +442,14 @@ const saveCustomFields = (): void => {
                 </Card>
             </div>
 
-            <!-- Tab 4: Banking & Split Payment Instructions -->
+            <!-- Tab 5: Banking & Split Payments -->
             <div v-if="activeTab === 'banking'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Add AES-256 Encrypted Bank Account</CardTitle></CardHeader>
-                    <CardContent class="space-y-3">
-                        <form class="space-y-2" @submit.prevent="bankForm.post(`/employees/${employment.uuid}/bank-accounts`, { onSuccess: () => bankForm.reset('bank_name', 'account_number', 'routing_code') })">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="bankForm.country_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                                    <option v-for="c in countries" :key="c.id" :value="c.id">{{ c.name }}</option>
-                                </select>
-                                <select v-model="bankForm.currency_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                                    <option v-for="cur in currencies" :key="cur.id" :value="cur.id">{{ cur.code }}</option>
-                                </select>
-                            </div>
-                            <Input v-model="bankForm.bank_name" placeholder="Bank Name (e.g. Chase / BRAC Bank)" required />
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="bankForm.account_number" placeholder="Account Number" required />
-                                <Input v-model="bankForm.routing_code" placeholder="Routing / IFSC / SWIFT" />
-                            </div>
-                            <Button type="submit" size="sm">Save Encrypted Account</Button>
-                        </form>
-                        <div class="border-t pt-2 space-y-1.5 text-xs">
-                            <div v-for="b in bankAccounts" :key="b.uuid" class="p-2 rounded bg-slate-50 border flex justify-between">
-                                <span><strong>{{ b.bank_name }}</strong> · {{ b.account_number_masked }} ({{ b.currency_code }})</span>
-                                <Badge>{{ b.verification_status }}</Badge>
-                            </div>
+                    <CardHeader><CardTitle class="text-base">Verified Bank Accounts ({{ bankAccounts.length }})</CardTitle></CardHeader>
+                    <CardContent class="space-y-2 text-xs">
+                        <div v-for="b in bankAccounts" :key="b.uuid" class="p-2.5 rounded bg-slate-50 border flex justify-between">
+                            <span><strong>{{ b.bank_name }}</strong> · {{ b.account_number_masked }} ({{ b.currency_code }})</span>
+                            <Badge>{{ b.verification_status }}</Badge>
                         </div>
                     </CardContent>
                 </Card>
@@ -322,7 +465,7 @@ const saveCustomFields = (): void => {
                                 <select v-model="splitForm.split_type" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
                                     <option value="percentage">Percentage (%)</option>
                                     <option value="fixed_amount">Fixed Amount</option>
-                                    <option value="remainder">Remainder (100% Balance)</option>
+                                    <option value="remainder">Remainder</option>
                                 </select>
                                 <Input v-model="splitForm.split_value" type="number" step="0.01" required />
                             </div>
@@ -338,7 +481,7 @@ const saveCustomFields = (): void => {
                 </Card>
             </div>
 
-            <!-- Tab 5: Dynamic Custom Fields -->
+            <!-- Tab 6: Dynamic Custom Fields -->
             <div v-if="activeTab === 'custom'">
                 <Card>
                     <CardHeader><CardTitle class="text-base">Country & Entity Custom Fields</CardTitle></CardHeader>
@@ -348,7 +491,7 @@ const saveCustomFields = (): void => {
                             <Input v-model="cfValues[cf.field_key] as string" class="mt-1" />
                         </div>
                         <Button v-if="customFields.length > 0" size="sm" @click="saveCustomFields">Save Custom Attributes</Button>
-                        <p v-else class="text-sm text-slate-500">No custom fields configured for employment records yet. Add them under Workflows, Delegations & Fields.</p>
+                        <p v-else class="text-sm text-slate-500">No custom fields configured for employment records yet.</p>
                     </CardContent>
                 </Card>
             </div>
