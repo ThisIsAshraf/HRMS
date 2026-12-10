@@ -779,7 +779,7 @@ class LeaveAndAttendanceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'attendance.manage');
+        $this->scopeService->authorizePermission($user, 'attendance.approve');
 
         DB::table('timesheets')->where('uuid', $uuid)->update([
             'status' => 'approved',
