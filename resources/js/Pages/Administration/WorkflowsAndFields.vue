@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import ModuleSectionSwitcher from '@/components/ModuleSectionSwitcher.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -35,6 +37,14 @@ const props = defineProps<{
     users: Array<{ id: number; name: string; email: string }>;
     delegations: Array<{ id: number; delegator_name: string; delegatee_name: string; module: string | null; start_date: string; end_date: string; is_active: boolean }>;
 }>();
+
+const activeSection = ref('workflows');
+
+const sections = computed(() => [
+    { key: 'workflows', label: 'Approval Workflows & Steps', count: props.workflows.total },
+    { key: 'delegations', label: 'Out-of-Office Delegations', count: props.delegations.length },
+    { key: 'custom_fields', label: 'Dynamic Custom Fields', count: props.customFields.length },
+]);
 
 const wfForm = useForm({
     code: '',
@@ -83,190 +93,157 @@ const submitStep = (): void => {
 
 <template>
     <AppLayout>
-        <div class="space-y-6">
+        <div class="space-y-5">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Dynamic Workflows, Delegations & Custom Fields (CRUD & Pagination)</h1>
-                <p class="text-sm text-slate-500">Build, toggle, and delete multi-step conditional approval chains, out-of-office delegations, and custom schema fields.</p>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Dynamic Workflows, Delegations & Custom Fields</h1>
+                <p class="text-sm text-slate-500">Select a configuration module below to manage multi-step approval workflows, delegations, and dynamic custom fields.</p>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <!-- Multi-Step Workflow Builder -->
-                <Card>
-                    <CardHeader>
-                        <CardTitle class="text-base">1. Multi-Step Approval Workflows ({{ workflows.total }})</CardTitle>
-                        <CardDescription>Page {{ workflows.current_page }} of {{ workflows.last_page }}</CardDescription>
-                    </CardHeader>
-                    <CardContent class="space-y-4">
-                        <form class="space-y-3 border-b pb-4" @submit.prevent="wfForm.post('/administration/workflows', { onSuccess: () => wfForm.reset('code', 'name') })">
+            <ModuleSectionSwitcher v-model="activeSection" title="Select Workflow / Schema Module" :sections="sections" />
+
+            <!-- 1. MULTI-STEP WORKFLOWS -->
+            <Card v-if="activeSection === 'workflows'">
+                <CardHeader>
+                    <CardTitle class="text-base">Multi-Step Approval Workflows ({{ workflows.total }})</CardTitle>
+                    <CardDescription>Page {{ workflows.current_page }} of {{ workflows.last_page }}</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 border-b pb-4">
+                        <form class="space-y-2.5" @submit.prevent="wfForm.post('/administration/workflows', { onSuccess: () => wfForm.reset('code', 'name') })">
+                            <p class="font-semibold text-slate-700">1. Create New Approval Workflow</p>
                             <div class="grid grid-cols-2 gap-2">
-                                <div>
-                                    <Label>Workflow Code</Label>
-                                    <Input v-model="wfForm.code" placeholder="WF-LEAVE-01" required />
-                                </div>
-                                <div>
-                                    <Label>Module</Label>
-                                    <select v-model="wfForm.module" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                                        <option value="leave">Leave Management</option>
-                                        <option value="expense">Expense Claims</option>
-                                        <option value="bank_change">Bank Account Change</option>
-                                        <option value="salary_revision">Salary Revision</option>
-                                    </select>
-                                </div>
+                                <Input v-model="wfForm.code" placeholder="WF-LEAVE-01" required />
+                                <select v-model="wfForm.module" class="rounded-md border border-slate-300 px-2 py-1.5">
+                                    <option value="leave">Leave Management</option>
+                                    <option value="expense">Expense Claims</option>
+                                    <option value="bank_change">Bank Account Change</option>
+                                    <option value="salary_revision">Salary Revision</option>
+                                </select>
                             </div>
-                            <div>
-                                <Label>Workflow Name</Label>
-                                <Input v-model="wfForm.name" placeholder="Multi-Tier Leave Approval" required />
-                            </div>
+                            <Input v-model="wfForm.name" placeholder="Workflow Name" required />
                             <div class="grid grid-cols-2 gap-2">
-                                <div>
-                                    <Label>Initial Step Name</Label>
-                                    <Input v-model="wfForm.step_name" required />
-                                </div>
-                                <div>
-                                    <Label>Approver Type</Label>
-                                    <select v-model="wfForm.assignee_type" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                                        <option value="reporting_manager">Reporting Manager</option>
-                                        <option value="department_manager">Department Manager</option>
-                                        <option value="role">System Role</option>
-                                    </select>
-                                </div>
+                                <Input v-model="wfForm.step_name" placeholder="Initial Step Name" required />
+                                <select v-model="wfForm.assignee_type" class="rounded-md border border-slate-300 px-2 py-1.5">
+                                    <option value="reporting_manager">Reporting Manager</option>
+                                    <option value="department_manager">Department Manager</option>
+                                    <option value="role">System Role</option>
+                                </select>
                             </div>
                             <Button type="submit" size="sm" :disabled="wfForm.processing">Create Workflow</Button>
                         </form>
 
-                        <!-- Append Step Form -->
-                        <form v-if="workflows.data.length > 0" class="space-y-2 border-b pb-4" @submit.prevent="submitStep">
-                            <p class="text-xs font-semibold text-slate-700">Append Conditional Step to Existing Workflow</p>
+                        <form v-if="workflows.data.length > 0" class="space-y-2.5" @submit.prevent="submitStep">
+                            <p class="font-semibold text-slate-700">2. Append Conditional Step</p>
                             <div class="grid grid-cols-2 gap-2">
-                                <select v-model="stepForm.version_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
+                                <select v-model="stepForm.version_id" class="rounded-md border border-slate-300 px-2 py-1.5">
                                     <option v-for="wf in workflows.data" :key="wf.id" :value="wf.versions[0]?.id">{{ wf.name }} ({{ wf.code }})</option>
                                 </select>
-                                <Input v-model="stepForm.name" placeholder="Step Name" class="text-xs" required />
+                                <Input v-model="stepForm.name" placeholder="Step Name" required />
                             </div>
                             <div class="grid grid-cols-3 gap-2">
-                                <Input v-model="stepForm.condition_field" placeholder="Field (e.g. total_days)" class="text-xs" />
-                                <select v-model="stepForm.condition_operator" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
+                                <Input v-model="stepForm.condition_field" placeholder="Field (e.g. total_days)" />
+                                <select v-model="stepForm.condition_operator" class="rounded-md border border-slate-300 px-2 py-1.5">
                                     <option value=">">&gt;</option>
                                     <option value=">=">&gt;=</option>
                                     <option value="==">==</option>
                                 </select>
-                                <Input v-model="stepForm.condition_value" placeholder="Threshold (e.g. 3)" class="text-xs" />
+                                <Input v-model="stepForm.condition_value" placeholder="Threshold (e.g. 3)" />
                             </div>
                             <Button type="submit" size="sm" variant="secondary">Add Step</Button>
                         </form>
+                    </div>
 
-                        <div class="space-y-2 text-xs">
-                            <div v-for="wf in workflows.data" :key="wf.id" class="p-2.5 rounded bg-slate-50 border space-y-1">
-                                <div class="flex items-center justify-between">
-                                    <strong>{{ wf.name }} ({{ wf.code }})</strong>
-                                    <div class="flex items-center gap-2">
-                                        <Badge :variant="wf.is_active ? 'default' : 'secondary'">{{ wf.module }}</Badge>
-                                        <button type="button" class="text-emerald-700 underline" @click="router.patch(`/administration/workflows/${wf.id}`, { name: wf.name, is_active: !wf.is_active })">
-                                            {{ wf.is_active ? 'Disable' : 'Enable' }}
-                                        </button>
-                                        <button type="button" class="text-red-600 underline" @click="router.delete(`/administration/workflows/${wf.id}`)">Delete</button>
-                                    </div>
+                    <div class="space-y-2">
+                        <div v-for="wf in workflows.data" :key="wf.id" class="p-3 rounded bg-slate-50 border space-y-1">
+                            <div class="flex items-center justify-between">
+                                <strong>{{ wf.name }} ({{ wf.code }})</strong>
+                                <div class="flex items-center gap-2">
+                                    <Badge :variant="wf.is_active ? 'default' : 'secondary'">{{ wf.module }}</Badge>
+                                    <button type="button" class="text-emerald-700 font-medium underline" @click="router.patch(`/administration/workflows/${wf.id}`, { name: wf.name, is_active: !wf.is_active })">
+                                        {{ wf.is_active ? 'Disable' : 'Enable' }}
+                                    </button>
+                                    <button type="button" class="text-red-600 font-medium underline" @click="router.delete(`/administration/workflows/${wf.id}`)">Delete</button>
                                 </div>
-                                <div v-for="st in wf.versions[0]?.steps ?? []" :key="st.id" class="text-slate-600 pl-2">
-                                    Step {{ st.step_order }}: {{ st.name }}
-                                    <span v-if="st.conditions[0]" class="font-mono text-[11px] text-emerald-700">
-                                        [if {{ st.conditions[0].field_path }} {{ st.conditions[0].operator }} {{ st.conditions[0].comparison_value }}]
-                                    </span>
-                                </div>
+                            </div>
+                            <div v-for="st in wf.versions[0]?.steps ?? []" :key="st.id" class="text-slate-600 pl-2">
+                                Step {{ st.step_order }}: {{ st.name }}
+                                <span v-if="st.conditions[0]" class="font-mono text-[11px] text-emerald-700">
+                                    [if {{ st.conditions[0].field_path }} {{ st.conditions[0].operator }} {{ st.conditions[0].comparison_value }}]
+                                </span>
                             </div>
                         </div>
+                    </div>
 
-                        <div v-if="workflows.last_page > 1" class="flex flex-wrap gap-1 pt-2 text-xs">
-                            <template v-for="(lnk, i) in workflows.links" :key="i">
-                                <Link v-if="lnk.url" :href="lnk.url" class="px-2 py-0.5 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : ''" v-html="lnk.label" />
-                            </template>
+                    <div v-if="workflows.last_page > 1" class="flex flex-wrap gap-1 pt-2">
+                        <template v-for="(lnk, i) in workflows.links" :key="i">
+                            <Link v-if="lnk.url" :href="lnk.url" class="px-2.5 py-1 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white'" v-html="lnk.label" />
+                        </template>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 2. APPROVAL DELEGATIONS -->
+            <Card v-if="activeSection === 'delegations'">
+                <CardHeader>
+                    <CardTitle class="text-base">Out-of-Office Approval Delegations ({{ delegations.length }})</CardTitle>
+                    <CardDescription>Delegate approval authority temporarily with full audit attribution.</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <form class="grid grid-cols-1 md:grid-cols-5 gap-2 border-b pb-4" @submit.prevent="delegationForm.post('/administration/delegations')">
+                        <select v-model="delegationForm.delegatee_user_id" class="rounded-md border border-slate-300 px-2 py-2">
+                            <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}</option>
+                        </select>
+                        <select v-model="delegationForm.module" class="rounded-md border border-slate-300 px-2 py-2">
+                            <option value="">All Modules</option>
+                            <option value="leave">Leave</option>
+                            <option value="expense">Expense</option>
+                        </select>
+                        <Input v-model="delegationForm.start_date" type="date" required />
+                        <Input v-model="delegationForm.end_date" type="date" required />
+                        <Button type="submit">Activate Delegation</Button>
+                    </form>
+
+                    <div class="space-y-2">
+                        <div v-for="d in delegations" :key="d.id" class="p-2.5 rounded bg-slate-50 border flex justify-between items-center">
+                            <span>{{ d.delegator_name }} → <strong>{{ d.delegatee_name }}</strong> ({{ d.module ?? 'All' }}) · {{ d.start_date }}..{{ d.end_date }}</span>
+                            <button type="button" class="text-red-600 font-medium underline" @click="router.delete(`/administration/delegations/${d.id}`)">Delete</button>
                         </div>
-                    </CardContent>
-                </Card>
+                    </div>
+                </CardContent>
+            </Card>
 
-                <!-- Approval Delegations & Custom Fields -->
-                <div class="space-y-6">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle class="text-base">2. Out-of-Office Approval Delegations</CardTitle>
-                            <CardDescription>Delegate approval authority temporarily with full audit attribution.</CardDescription>
-                        </CardHeader>
-                        <CardContent class="space-y-3">
-                            <form class="space-y-2" @submit.prevent="delegationForm.post('/administration/delegations')">
-                                <div class="grid grid-cols-2 gap-2">
-                                    <div>
-                                        <Label>Delegatee (Acting Approver)</Label>
-                                        <select v-model="delegationForm.delegatee_user_id" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                                            <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <Label>Module Scope (Optional)</Label>
-                                        <select v-model="delegationForm.module" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                                            <option value="">All Modules</option>
-                                            <option value="leave">Leave</option>
-                                            <option value="expense">Expense</option>
-                                        </select>
-                                    </div>
-                                </div>
-                                <div class="grid grid-cols-2 gap-2">
-                                    <div>
-                                        <Label>Start Date</Label>
-                                        <Input v-model="delegationForm.start_date" type="date" required />
-                                    </div>
-                                    <div>
-                                        <Label>End Date</Label>
-                                        <Input v-model="delegationForm.end_date" type="date" required />
-                                    </div>
-                                </div>
-                                <Button type="submit" size="sm">Activate Delegation</Button>
-                            </form>
+            <!-- 3. DYNAMIC CUSTOM FIELDS -->
+            <Card v-if="activeSection === 'custom_fields'">
+                <CardHeader>
+                    <CardTitle class="text-base">Dynamic Custom Field Builder ({{ customFields.length }})</CardTitle>
+                </CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <form class="grid grid-cols-1 md:grid-cols-5 gap-2 border-b pb-4" @submit.prevent="fieldForm.post('/administration/custom-fields', { onSuccess: () => fieldForm.reset('field_key', 'label', 'options_csv') })">
+                        <select v-model="fieldForm.target_entity_type" class="rounded-md border border-slate-300 px-2 py-2">
+                            <option value="person">Person Profile</option>
+                            <option value="employment">Employment Record</option>
+                            <option value="job_position">Job Position</option>
+                            <option value="expense_claim">Expense Claim</option>
+                        </select>
+                        <select v-model="fieldForm.data_type" class="rounded-md border border-slate-300 px-2 py-2">
+                            <option value="text">Text</option>
+                            <option value="number">Number</option>
+                            <option value="date">Date</option>
+                            <option value="select">Dropdown Select</option>
+                        </select>
+                        <Input v-model="fieldForm.field_key" placeholder="field_key" required />
+                        <Input v-model="fieldForm.label" placeholder="Display Label" required />
+                        <Button type="submit">Save Custom Field</Button>
+                    </form>
 
-                            <div class="border-t pt-2 space-y-1.5 text-xs">
-                                <div v-for="d in delegations" :key="d.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
-                                    <span>{{ d.delegator_name }} → <strong>{{ d.delegatee_name }}</strong> ({{ d.module ?? 'All' }}) · {{ d.start_date }}..{{ d.end_date }}</span>
-                                    <button type="button" class="text-red-600 underline" @click="router.delete(`/administration/delegations/${d.id}`)">Delete</button>
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader>
-                            <CardTitle class="text-base">3. Dynamic Custom Field Builder</CardTitle>
-                        </CardHeader>
-                        <CardContent class="space-y-3">
-                            <form class="space-y-2" @submit.prevent="fieldForm.post('/administration/custom-fields', { onSuccess: () => fieldForm.reset('field_key', 'label', 'options_csv') })">
-                                <div class="grid grid-cols-2 gap-2">
-                                    <select v-model="fieldForm.target_entity_type" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                                        <option value="person">Person Profile</option>
-                                        <option value="employment">Employment Record</option>
-                                        <option value="job_position">Job Position</option>
-                                        <option value="expense_claim">Expense Claim</option>
-                                    </select>
-                                    <select v-model="fieldForm.data_type" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                                        <option value="text">Text</option>
-                                        <option value="number">Number</option>
-                                        <option value="date">Date</option>
-                                        <option value="select">Dropdown Select</option>
-                                    </select>
-                                </div>
-                                <div class="grid grid-cols-2 gap-2">
-                                    <Input v-model="fieldForm.field_key" placeholder="field_key" required />
-                                    <Input v-model="fieldForm.label" placeholder="Display Label" required />
-                                </div>
-                                <Button type="submit" size="sm">Save Custom Field</Button>
-                            </form>
-                            <div class="border-t pt-2 space-y-1 text-xs">
-                                <div v-for="cf in customFields" :key="cf.id" class="flex justify-between items-center p-1.5 bg-slate-50 rounded border">
-                                    <span><strong>{{ cf.label }}</strong> (<code>{{ cf.field_key }}</code>) · {{ cf.target_entity_type }}</span>
-                                    <button type="button" class="text-red-600 underline" @click="router.delete(`/administration/custom-fields/${cf.id}`)">Delete</button>
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
-                </div>
-            </div>
+                    <div class="space-y-1.5">
+                        <div v-for="cf in customFields" :key="cf.id" class="flex justify-between items-center p-2.5 bg-slate-50 rounded border">
+                            <span><strong>{{ cf.label }}</strong> (<code>{{ cf.field_key }}</code>) · {{ cf.target_entity_type }} ({{ cf.data_type }})</span>
+                            <button type="button" class="text-red-600 font-medium underline" @click="router.delete(`/administration/custom-fields/${cf.id}`)">Delete</button>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
         </div>
     </AppLayout>
 </template>
