@@ -134,6 +134,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/payroll/adjustments', [PayrollController::class, 'storeAdjustment'])->name('payroll.adjustments.store');
     Route::post('/payroll/runs', [PayrollController::class, 'storePeriodAndRun'])->name('payroll.runs.store');
     Route::post('/payroll/runs/{uuid}/approve', [PayrollController::class, 'approveRun'])->name('payroll.runs.approve');
+    Route::get('/payroll/runs/{uuid}/export', [PayrollController::class, 'exportRunCsv'])->name('payroll.runs.export');
     Route::get('/payroll/payslips/{uuid}', [PayrollController::class, 'showPayslip'])->name('payroll.payslips.show');
 
     // Recruitment (ATS), Interviews, Offers, Onboarding & Offboarding
@@ -157,6 +158,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/talent-expenses/enrollments', [TalentAndExpensesController::class, 'enrollTraining'])->name('talent-expenses.enrollments.store');
     Route::post('/talent-expenses/certifications', [TalentAndExpensesController::class, 'storeCertification'])->name('talent-expenses.certifications.store');
     Route::post('/talent-expenses/claims', [TalentAndExpensesController::class, 'storeExpenseClaim'])->name('talent-expenses.claims.store');
+    Route::post('/talent-expenses/claims/{uuid}/manager-approve', [TalentAndExpensesController::class, 'managerApproveClaim'])->name('talent-expenses.claims.manager-approve');
     Route::post('/talent-expenses/claims/{uuid}/approve', [TalentAndExpensesController::class, 'approveExpenseClaim'])->name('talent-expenses.claims.approve');
 
     // Reporting & Analytics

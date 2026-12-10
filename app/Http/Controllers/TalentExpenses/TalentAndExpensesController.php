@@ -329,6 +329,30 @@ class TalentAndExpensesController extends Controller
         return redirect()->back()->with('success', 'Expense claim submitted.');
     }
 
+    public function managerApproveClaim(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $claim = ExpenseClaim::with('employment')->where('uuid', $uuid)->firstOrFail();
+
+        /** @var Employment $employment */
+        $employment = $claim->employment;
+        $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'manager_approve_expense');
+
+        DB::table('expense_approvals')->insert([
+            'expense_claim_id' => $claim->id,
+            'step_number' => 1,
+            'approver_user_id' => $user->id,
+            'decision' => 'approved',
+            'comments' => 'Line manager approved',
+            'decided_at' => now('UTC'),
+        ]);
+
+        $claim->update(['status' => 'manager_approved']);
+
+        return redirect()->back()->with('success', 'Expense claim approved by line manager; routed to finance.');
+    }
+
     public function approveExpenseClaim(Request $request, string $uuid): RedirectResponse
     {
         /** @var User $user */

@@ -346,6 +346,12 @@ class EmployeeController extends Controller
             'documents' => $documents,
             'bankAccounts' => $bankAccounts,
             'splitInstructions' => $splitInstructions,
+            'bankHistory' => DB::table('bank_account_change_history')
+                ->join('employee_bank_accounts', 'employee_bank_accounts.id', '=', 'bank_account_change_history.employee_bank_account_id')
+                ->where('employee_bank_accounts.employment_id', $employment->id)
+                ->select(['bank_account_change_history.*'])
+                ->orderByDesc('bank_account_change_history.id')
+                ->get(),
             'managers' => $managers,
             'contacts' => DB::table('person_contact_details')
                 ->leftJoin('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
