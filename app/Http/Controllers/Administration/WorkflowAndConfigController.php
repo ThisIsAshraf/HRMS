@@ -199,8 +199,9 @@ class WorkflowAndConfigController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
 
-        $instances = DB::table('workflow_instances')
+        $instancesQuery = DB::table('workflow_instances')
             ->join('workflow_versions', 'workflow_versions.id', '=', 'workflow_instances.workflow_version_id')
             ->join('workflows', 'workflows.id', '=', 'workflow_versions.workflow_id')
             ->leftJoin('users as initiator', 'initiator.id', '=', 'workflow_instances.initiated_by_user_id')
@@ -208,7 +209,13 @@ class WorkflowAndConfigController extends Controller
                 $join->on('active_step.workflow_instance_id', '=', 'workflow_instances.id')
                     ->where('active_step.status', '=', 'active');
             })
-            ->leftJoin('workflow_steps as step_def', 'step_def.id', '=', 'active_step.workflow_step_id')
+            ->leftJoin('workflow_steps as step_def', 'step_def.id', '=', 'active_step.workflow_step_id');
+
+        if ($allowedEntityIds !== null && \Illuminate\Support\Facades\Schema::hasColumn('workflow_instances', 'legal_entity_id')) {
+            $instancesQuery->whereIn('workflow_instances.legal_entity_id', $allowedEntityIds);
+        }
+
+        $instances = $instancesQuery
             ->select([
                 'workflow_instances.id',
                 'workflow_instances.uuid',
@@ -226,6 +233,43 @@ class WorkflowAndConfigController extends Controller
             ->limit(50)
             ->get();
 
+        $pendingLeaves = DB::table('leave_requests')
+            ->join('employments', 'employments.id', '=', 'leave_requests.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('leave_types', 'leave_types.id', '=', 'leave_requests.leave_type_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->where('leave_requests.status', 'pending')
+            ->select([
+                'leave_requests.uuid',
+                'leave_requests.start_date',
+                'leave_requests.end_date',
+                'leave_requests.total_days',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+                'leave_types.name as leave_type_name',
+            ])
+            ->orderByDesc('leave_requests.id')
+            ->limit(25)
+            ->get();
+
+        $pendingExpenses = DB::table('expense_claims')
+            ->join('employments', 'employments.id', '=', 'expense_claims.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->where('expense_claims.status', 'submitted')
+            ->select([
+                'expense_claims.uuid',
+                'expense_claims.claim_number',
+                'expense_claims.total_claimed_amount',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+            ])
+            ->orderByDesc('expense_claims.id')
+            ->limit(25)
+            ->get();
+
         $notifications = DB::table('notification_logs')
             ->where('recipient_user_id', $user->id)
             ->orderByDesc('id')
@@ -234,6 +278,8 @@ class WorkflowAndConfigController extends Controller
 
         return Inertia::render('Approvals/Inbox', [
             'instances' => $instances,
+            'pendingLeaves' => $pendingLeaves,
+            'pendingExpenses' => $pendingExpenses,
             'notifications' => $notifications,
         ]);
     }

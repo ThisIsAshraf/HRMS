@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import {
     Building2,
@@ -40,8 +40,55 @@ const user = computed(() => page.props.auth.user);
 const cfg = computed(() => page.props.platformSettings ?? {});
 
 type PortalMode = 'admin' | 'manager' | 'ess';
-const activePortal = ref<PortalMode>('admin');
+
+const resolveInitialPortal = (): PortalMode => {
+    if (page.url.startsWith('/ess')) {
+        return 'ess';
+    }
+    try {
+        const saved = window.sessionStorage.getItem('hrms_active_portal');
+        if (saved === 'admin' || saved === 'manager' || saved === 'ess') {
+            return saved;
+        }
+    } catch {
+        // Ignore storage restrictions
+    }
+    return 'admin';
+};
+
+const activePortal = ref<PortalMode>(resolveInitialPortal());
 const settingsMenuOpen = ref(page.url.startsWith('/administration/settings'));
+
+watch(activePortal, (mode) => {
+    try {
+        window.sessionStorage.setItem('hrms_active_portal', mode);
+    } catch {
+        // Ignore storage restrictions
+    }
+});
+
+watch(
+    () => page.url,
+    (url) => {
+        if (url.startsWith('/ess')) {
+            activePortal.value = 'ess';
+        }
+        if (url.startsWith('/administration/settings')) {
+            settingsMenuOpen.value = true;
+        }
+    }
+);
+
+const selectPortal = (mode: PortalMode): void => {
+    activePortal.value = mode;
+    if (mode === 'ess' && !page.url.startsWith('/ess')) {
+        router.visit('/ess');
+    } else if (mode === 'manager' && page.url.startsWith('/ess')) {
+        router.visit('/approvals');
+    } else if (mode === 'admin' && page.url.startsWith('/ess')) {
+        router.visit('/dashboard');
+    }
+};
 
 const settingsSubItems = [
     { label: 'Branding & Theme', tab: 'branding', icon: Palette },
@@ -59,10 +106,10 @@ const navItems = computed(() => {
     if (activePortal.value === 'ess') {
         return [
             { label: 'My Self-Service Hub', href: '/ess', icon: LayoutDashboard },
-            { label: 'My Profile, Docs & Bank', href: '/employees', icon: FileText },
             { label: 'Leave & Attendance', href: '/leave-attendance', icon: CalendarCheck },
             { label: 'Payslips & Compensation', href: '/payroll', icon: Wallet },
             { label: 'Goals & Expense Claims', href: '/talent-expenses', icon: Receipt },
+            { label: 'My Approvals & Alerts', href: '/approvals', icon: Inbox },
             { label: 'Two-Factor Security', href: '/auth/mfa/setup', icon: ShieldCheck },
         ];
     }
@@ -104,7 +151,7 @@ const logout = (): void => {
 </script>
 
 <template>
-    <div class="min-h-screen flex bg-slate-50 text-slate-900">
+    <div class="min-h-screen w-full overflow-x-hidden flex bg-slate-50 text-slate-900">
         <aside
             class="w-72 flex flex-col shrink-0"
             :style="{ backgroundColor: cfg.sidebar_color || '#7d1c2f', color: cfg.sidebar_text_color || '#e2e8f0' }"
@@ -130,7 +177,7 @@ const logout = (): void => {
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
                         :style="activePortal === 'admin' ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
-                        @click="activePortal = 'admin'"
+                        @click="selectPortal('admin')"
                     >
                         Global HR
                     </button>
@@ -138,7 +185,7 @@ const logout = (): void => {
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
                         :style="activePortal === 'manager' ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
-                        @click="activePortal = 'manager'"
+                        @click="selectPortal('manager')"
                     >
                         Manager
                     </button>
@@ -146,7 +193,7 @@ const logout = (): void => {
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
                         :style="activePortal === 'ess' ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
-                        @click="activePortal = 'ess'"
+                        @click="selectPortal('ess')"
                     >
                         My ESS
                     </button>
@@ -215,27 +262,27 @@ const logout = (): void => {
             </div>
         </aside>
 
-        <div class="flex-1 min-w-0 flex flex-col">
-            <header class="h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between">
-                <div class="text-sm text-slate-500">
+        <div class="flex-1 min-w-0 flex flex-col overflow-x-hidden">
+            <header class="min-h-14 bg-white border-b border-slate-200 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div class="text-sm text-slate-500 min-w-0">
                     Active Portal:
-                    <span class="font-semibold text-slate-900 capitalize">
+                    <span class="font-semibold text-slate-900">
                         {{ activePortal === 'admin' ? 'Global Administration Portal' : activePortal === 'manager' ? 'Manager Portal' : 'Employee Self-Service Portal' }}
                     </span>
                 </div>
-                <div class="flex items-center gap-4 text-xs text-slate-500">
-                    <Link href="/administration/settings?tab=branding" class="font-medium hover:underline" :style="{ color: cfg.primary_color || '#0284c7' }">Site Settings</Link>
-                    <Link href="/approvals" class="font-medium hover:underline" :style="{ color: cfg.primary_color || '#0284c7' }">Approvals Inbox</Link>
-                    <span>System TZ: <span class="font-mono text-slate-800">{{ cfg.default_timezone || user?.timezone || 'UTC' }}</span></span>
-                    <span>Prefix: <span class="font-mono font-semibold text-slate-800">{{ cfg.org_prefix || 'NSG' }}</span></span>
+                <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                    <Link href="/administration/settings?tab=branding" class="font-medium hover:underline whitespace-nowrap" :style="{ color: cfg.primary_color || '#0284c7' }">Site Settings</Link>
+                    <Link href="/approvals" class="font-medium hover:underline whitespace-nowrap" :style="{ color: cfg.primary_color || '#0284c7' }">Approvals Inbox</Link>
+                    <span class="whitespace-nowrap">TZ: <span class="font-mono text-slate-800">{{ cfg.default_timezone || user?.timezone || 'UTC' }}</span></span>
+                    <span class="whitespace-nowrap">Prefix: <span class="font-mono font-semibold text-slate-800">{{ cfg.org_prefix || 'NSG' }}</span></span>
                 </div>
             </header>
 
-            <div v-if="cfg.ess_banner_text" class="bg-amber-50 border-b border-amber-200 px-6 py-2 text-xs text-amber-900 font-medium">
+            <div v-if="cfg.ess_banner_text" class="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2 text-xs text-amber-900 font-medium">
                 {{ cfg.ess_banner_text }}
             </div>
 
-            <main class="flex-1 min-w-0 p-6">
+            <main class="flex-1 min-w-0 p-4 sm:p-6">
                 <div
                     v-if="page.props.flash.success"
                     class="mb-4 rounded-md bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800"
@@ -252,7 +299,7 @@ const logout = (): void => {
                 <slot />
             </main>
 
-            <footer class="border-t bg-white px-6 py-3 text-xs text-slate-400 flex justify-between">
+            <footer class="border-t bg-white px-4 sm:px-6 py-3 text-xs text-slate-400 flex flex-wrap justify-between gap-2">
                 <span>{{ cfg.footer_text || 'Enterprise Multi-Country HRMS' }}</span>
                 <span>Format: {{ cfg.date_format || 'Y-m-d' }} · Pagination: {{ cfg.per_page || '15' }} rows/page</span>
             </footer>
