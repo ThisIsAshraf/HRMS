@@ -3,7 +3,6 @@ import { router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 
@@ -11,22 +10,17 @@ const props = defineProps<{
     legalEntities: Array<{ id: number; code: string; legal_name: string }>;
     employments: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null; legal_entity_code: string; work_timezone: string }>;
     leaveTypes: Array<{ id: number; code: string; name: string }>;
-    entitlements: Array<{ id: number; employee_number: string; first_name: string; leave_type_name: string; leave_year: number; entitled_days: string; used_days: string; available_balance_days: string }>;
+    entitlements: Array<{ id: number; employee_number: string; first_name: string; leave_type_name: string; leave_year: number; entitled_days: string; carried_forward_days: string; encashed_days: string; used_days: string; available_balance_days: string }>;
+    encashments: Array<{ id: number; employee_number: string; first_name: string; leave_type_name: string; encashed_days: string; payout_amount: string; currency_code: string }>;
     leaveRequests: Array<{ id: number; uuid: string; employee_number: string; first_name: string; leave_type_name: string; start_date: string; end_date: string; total_days: string; status: string }>;
-    attendanceRecords: Array<{ id: number; employee_number: string; first_name: string; work_date: string; status: string; worked_minutes: number }>;
+    teamAvailability: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null; leave_type_name: string; start_date: string; end_date: string; total_days: string; legal_entity_code: string }>;
+    attendanceRecords: Array<{ id: number; employee_number: string; first_name: string; work_date: string; status: string; worked_minutes: number; late_minutes: number }>;
+    corrections: Array<{ id: number; uuid: string; employee_number: string; first_name: string; work_date: string; reason: string; status: string }>;
     holidays: Array<{ id: number; holiday_date: string; name: string; holiday_type: string; legal_entity_code: string; weekend_days: string }>;
     shifts: Array<{ id: number; code: string; name: string; start_time: string; end_time: string; legal_entity_code: string }>;
+    shiftAssignments: Array<{ id: number; employee_number: string; first_name: string; shift_name: string; start_time: string; end_time: string; effective_from: string }>;
     overtimeRequests: Array<{ id: number; uuid: string; employee_number: string; first_name: string; overtime_date: string; requested_hours: string; status: string }>;
 }>();
-
-const holidayForm = useForm({
-    legal_entity_id: props.legalEntities[0]?.id ?? '',
-    calendar_year: 2026,
-    weekend_days: 'friday,saturday',
-    holiday_date: '2026-12-16',
-    name: 'Victory Day',
-    holiday_type: 'national',
-});
 
 const policyForm = useForm({
     legal_entity_id: props.legalEntities[0]?.id ?? '',
@@ -48,6 +42,22 @@ const leaveForm = useForm({
     reason: '',
 });
 
+const carryForwardForm = useForm({
+    employment_id: props.employments[0]?.id ?? '',
+    leave_type_id: props.leaveTypes[0]?.id ?? '',
+    from_year: 2026,
+    to_year: 2027,
+    days: 3,
+});
+
+const encashForm = useForm({
+    employment_id: props.employments[0]?.id ?? '',
+    leave_type_id: props.leaveTypes[0]?.id ?? '',
+    leave_year: 2026,
+    days: 2,
+    payout_amount: 500,
+});
+
 const shiftForm = useForm({
     legal_entity_id: props.legalEntities[0]?.id ?? '',
     code: 'SH-DAY',
@@ -57,11 +67,18 @@ const shiftForm = useForm({
     grace_late_minutes: 15,
 });
 
-const otForm = useForm({
+const assignShiftForm = useForm({
     employment_id: props.employments[0]?.id ?? '',
-    overtime_date: '2026-12-10',
-    requested_hours: 2.5,
-    reason: 'Production release support',
+    shift_id: props.shifts[0]?.id ?? '',
+    effective_from: '2026-01-01',
+});
+
+const correctionForm = useForm({
+    employment_id: props.employments[0]?.id ?? '',
+    work_date: '2026-12-10',
+    requested_clock_in_utc: '2026-12-10 03:00:00',
+    requested_clock_out_utc: '2026-12-10 12:00:00',
+    reason: 'Biometric terminal offline during morning entry',
 });
 
 const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
@@ -75,8 +92,8 @@ const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
         <div class="space-y-6">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                    <h1 class="text-2xl font-bold tracking-tight text-slate-900">Leave, Holiday Calendars, Shifts & Attendance</h1>
-                    <p class="text-sm text-slate-500">Country weekend/holiday exclusion, double-entry leave ledger, UTC/local attendance, shifts, and overtime.</p>
+                    <h1 class="text-2xl font-bold tracking-tight text-slate-900">Leave, Carry-Forward, Team Calendar, Shifts & Attendance</h1>
+                    <p class="text-sm text-slate-500">Double-entry leave ledger, carry-forward/encashment, team availability calendar, shift rosters, and attendance corrections.</p>
                 </div>
                 <div class="flex gap-2">
                     <Button size="sm" @click="clockPunch('clock_in')">Clock In (UTC + Local)</Button>
@@ -84,80 +101,136 @@ const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
                 </div>
             </div>
 
-            <!-- Row 1: Policy Allocation, Holiday Calendar, Shift Builder -->
+            <!-- Row 1: Policy Allocation, Carry-Forward & Encashment -->
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <Card>
                     <CardHeader><CardTitle class="text-base">1. Publish Leave Policy & Allocate</CardTitle></CardHeader>
                     <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="policyForm.post('/leave-attendance/policies')">
-                            <select v-model="policyForm.legal_entity_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                        <form class="space-y-2" @submit.prevent="policyForm.post('/leave-attendance/policies')">
+                            <select v-model="policyForm.legal_entity_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs">
                                 <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }} - {{ le.legal_name }}</option>
                             </select>
-                            <select v-model="policyForm.leave_type_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                            <select v-model="policyForm.leave_type_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs">
                                 <option v-for="lt in leaveTypes" :key="lt.id" :value="lt.id">{{ lt.name }}</option>
                             </select>
                             <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="policyForm.code" placeholder="POL-AL-26" required />
-                                <Input v-model="policyForm.annual_entitlement_days" type="number" step="0.5" required />
+                                <Input v-model="policyForm.code" placeholder="POL-AL-26" class="text-xs" required />
+                                <Input v-model="policyForm.annual_entitlement_days" type="number" step="0.5" class="text-xs" required />
                             </div>
-                            <Button type="submit" size="sm">Publish & Allocate Balances</Button>
+                            <Button type="submit" size="sm">Publish & Allocate</Button>
                         </form>
                     </CardContent>
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">2. Country Holiday & Weekend Calendar</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">2. Year-End Leave Carry-Forward</CardTitle></CardHeader>
                     <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="holidayForm.post('/leave-attendance/holidays')">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="holidayForm.legal_entity_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                                    <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }}</option>
-                                </select>
-                                <Input v-model="holidayForm.weekend_days" placeholder="friday,saturday" required />
+                        <form class="space-y-2" @submit.prevent="carryForwardForm.post('/leave-attendance/carry-forward')">
+                            <select v-model="carryForwardForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs">
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
+                            <div class="grid grid-cols-3 gap-2">
+                                <Input v-model="carryForwardForm.from_year" type="number" class="text-xs" required />
+                                <Input v-model="carryForwardForm.to_year" type="number" class="text-xs" required />
+                                <Input v-model="carryForwardForm.days" type="number" step="0.5" class="text-xs" required />
                             </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="holidayForm.holiday_date" type="date" required />
-                                <Input v-model="holidayForm.name" placeholder="Public Holiday Name" required />
-                            </div>
-                            <Button type="submit" size="sm">Add Public Holiday</Button>
+                            <Button type="submit" size="sm" variant="secondary">Execute Carry-Forward</Button>
                         </form>
                     </CardContent>
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">3. Define Work Shift & Overtime</CardTitle></CardHeader>
-                    <CardContent class="space-y-3">
-                        <form class="space-y-2 border-b pb-3" @submit.prevent="shiftForm.post('/leave-attendance/shifts')">
+                    <CardHeader><CardTitle class="text-base">3. Leave Encashment Payout</CardTitle></CardHeader>
+                    <CardContent>
+                        <form class="space-y-2" @submit.prevent="encashForm.post('/leave-attendance/encashments')">
+                            <select v-model="encashForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs">
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
                             <div class="grid grid-cols-2 gap-2">
-                                <select v-model="shiftForm.legal_entity_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
-                                    <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }}</option>
-                                </select>
-                                <Input v-model="shiftForm.name" placeholder="Shift Name" class="text-xs" required />
+                                <Input v-model="encashForm.days" type="number" step="0.5" placeholder="Days" class="text-xs" required />
+                                <Input v-model="encashForm.payout_amount" type="number" step="0.01" placeholder="Payout" class="text-xs" required />
                             </div>
-                            <Button type="submit" size="sm" variant="secondary">Save Shift</Button>
-                        </form>
-                        <form class="space-y-2" @submit.prevent="otForm.post('/leave-attendance/overtime')">
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="otForm.overtime_date" type="date" class="text-xs" required />
-                                <Input v-model="otForm.requested_hours" type="number" step="0.5" class="text-xs" required />
-                            </div>
-                            <Button type="submit" size="sm">Log Overtime Request</Button>
+                            <Button type="submit" size="sm">Approve Encashment</Button>
                         </form>
                     </CardContent>
                 </Card>
             </div>
 
-            <!-- Row 2: Leave Request & Balances Ledger -->
+            <!-- Row 2: Shift Roster & Attendance Corrections -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Submit Leave Request & Approvals</CardTitle></CardHeader>
-                    <CardContent class="space-y-4">
-                        <form class="space-y-2.5 border-b pb-4" @submit.prevent="leaveForm.post('/leave-attendance/requests')">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="leaveForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                    <CardHeader><CardTitle class="text-base">Work Shifts & Employee Roster Assignments</CardTitle></CardHeader>
+                    <CardContent class="space-y-3 text-xs">
+                        <form class="space-y-2 border-b pb-3" @submit.prevent="shiftForm.post('/leave-attendance/shifts')">
+                            <div class="grid grid-cols-3 gap-2">
+                                <select v-model="shiftForm.legal_entity_id" class="rounded-md border border-slate-300 px-2 py-1.5">
+                                    <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }}</option>
+                                </select>
+                                <Input v-model="shiftForm.code" placeholder="SH-DAY" required />
+                                <Input v-model="shiftForm.name" placeholder="Day Shift" required />
+                            </div>
+                            <Button type="submit" size="sm" variant="secondary">Create Shift</Button>
+                        </form>
+
+                        <form class="space-y-2 border-b pb-3" @submit.prevent="assignShiftForm.post('/leave-attendance/shift-assignments')">
+                            <div class="grid grid-cols-3 gap-2">
+                                <select v-model="assignShiftForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5">
                                     <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
                                 </select>
-                                <select v-model="leaveForm.leave_type_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                                <select v-model="assignShiftForm.shift_id" class="rounded-md border border-slate-300 px-2 py-1.5" required>
+                                    <option v-for="s in shifts" :key="s.id" :value="s.id">{{ s.legal_entity_code }} · {{ s.name }}</option>
+                                </select>
+                                <Input v-model="assignShiftForm.effective_from" type="date" required />
+                            </div>
+                            <Button type="submit" size="sm" :disabled="shifts.length === 0">Assign Shift to Employee</Button>
+                        </form>
+
+                        <div v-for="sa in shiftAssignments" :key="sa.id" class="p-2 rounded bg-slate-50 border flex justify-between">
+                            <span><strong>{{ sa.first_name }}</strong> ({{ sa.employee_number }}) → {{ sa.shift_name }} ({{ sa.start_time }}-{{ sa.end_time }})</span>
+                            <span class="font-mono">From {{ sa.effective_from }}</span>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle class="text-base">Attendance Correction Requests & Approvals</CardTitle></CardHeader>
+                    <CardContent class="space-y-3 text-xs">
+                        <form class="space-y-2 border-b pb-3" @submit.prevent="correctionForm.post('/leave-attendance/corrections')">
+                            <div class="grid grid-cols-2 gap-2">
+                                <select v-model="correctionForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5">
+                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                                </select>
+                                <Input v-model="correctionForm.work_date" type="date" required />
+                            </div>
+                            <Input v-model="correctionForm.reason" placeholder="Reason for manual attendance correction" required />
+                            <Button type="submit" size="sm">Submit Attendance Correction</Button>
+                        </form>
+
+                        <div v-for="c in corrections" :key="c.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
+                            <div>
+                                <p class="font-semibold">{{ c.first_name }} ({{ c.employee_number }}) · {{ c.work_date }}</p>
+                                <p class="text-slate-500">{{ c.reason }}</p>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <Badge>{{ c.status }}</Badge>
+                                <Button v-if="c.status === 'pending'" size="sm" @click="router.post(`/leave-attendance/corrections/${c.uuid}/decide`, { decision: 'approved' })">Approve</Button>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
+
+            <!-- Row 3: Leave Requests, Team Availability Calendar & Balances -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <Card>
+                    <CardHeader><CardTitle class="text-base">Leave Applications & Team Availability Calendar</CardTitle></CardHeader>
+                    <CardContent class="space-y-3 text-xs">
+                        <form class="space-y-2 border-b pb-3" @submit.prevent="leaveForm.post('/leave-attendance/requests')">
+                            <div class="grid grid-cols-2 gap-2">
+                                <select v-model="leaveForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5">
+                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                                </select>
+                                <select v-model="leaveForm.leave_type_id" class="rounded-md border border-slate-300 px-2 py-1.5">
                                     <option v-for="lt in leaveTypes" :key="lt.id" :value="lt.id">{{ lt.name }}</option>
                                 </select>
                             </div>
@@ -168,16 +241,22 @@ const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
                             <Button type="submit" size="sm">Submit Leave</Button>
                         </form>
 
-                        <div class="space-y-2 text-xs">
-                            <div v-for="lr in leaveRequests" :key="lr.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
-                                <div>
-                                    <p class="font-semibold">{{ lr.first_name }} ({{ lr.employee_number }}) · {{ lr.leave_type_name }}</p>
-                                    <p class="text-slate-500">{{ lr.start_date }} → {{ lr.end_date }} ({{ lr.total_days }} working days)</p>
-                                </div>
-                                <div class="flex items-center gap-1.5">
-                                    <Badge>{{ lr.status }}</Badge>
-                                    <Button v-if="lr.status === 'pending'" size="sm" @click="router.post(`/leave-attendance/requests/${lr.uuid}/decide`, { decision: 'approved' })">Approve</Button>
-                                </div>
+                        <div v-for="lr in leaveRequests" :key="lr.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
+                            <div>
+                                <p class="font-semibold">{{ lr.first_name }} ({{ lr.employee_number }}) · {{ lr.leave_type_name }}</p>
+                                <p class="text-slate-500">{{ lr.start_date }} → {{ lr.end_date }} ({{ lr.total_days }}d)</p>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <Badge>{{ lr.status }}</Badge>
+                                <Button v-if="lr.status === 'pending'" size="sm" @click="router.post(`/leave-attendance/requests/${lr.uuid}/decide`, { decision: 'approved' })">Approve</Button>
+                            </div>
+                        </div>
+
+                        <div v-if="teamAvailability.length > 0" class="border-t pt-2 space-y-1">
+                            <p class="font-semibold text-slate-700">Team Availability Calendar (Approved Absences)</p>
+                            <div v-for="ta in teamAvailability" :key="ta.id" class="p-2 rounded bg-amber-50/60 border flex justify-between">
+                                <span><strong>{{ ta.first_name }} {{ ta.last_name }}</strong> ({{ ta.legal_entity_code }}) · {{ ta.leave_type_name }}</span>
+                                <span class="font-mono">{{ ta.start_date }} → {{ ta.end_date }}</span>
                             </div>
                         </div>
                     </CardContent>
@@ -185,20 +264,13 @@ const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
 
                 <Card>
                     <CardHeader>
-                        <CardTitle class="text-base">Leave Balance Ledger & Holiday Schedule</CardTitle>
-                        <CardDescription>Real-time available days after pending and approved deductions.</CardDescription>
+                        <CardTitle class="text-base">Double-Entry Leave Balance Ledger ({{ entitlements.length }})</CardTitle>
+                        <CardDescription>Tracks entitled, carried-forward, encashed, used, and net available days.</CardDescription>
                     </CardHeader>
-                    <CardContent class="space-y-3 text-xs">
+                    <CardContent class="space-y-2 text-xs">
                         <div v-for="ent in entitlements" :key="ent.id" class="p-2.5 rounded bg-emerald-50/50 border flex justify-between">
-                            <span><strong>{{ ent.first_name }}</strong> ({{ ent.employee_number }}) · {{ ent.leave_type_name }} ({{ ent.leave_year }})</span>
-                            <span class="font-mono font-bold text-emerald-800">Available: {{ ent.available_balance_days }}d</span>
-                        </div>
-                        <div class="border-t pt-2 space-y-1">
-                            <p class="font-semibold text-slate-700">Configured Public Holidays ({{ holidays.length }}) & Shifts ({{ shifts.length }})</p>
-                            <div v-for="h in holidays" :key="h.id" class="flex justify-between p-1.5 bg-slate-50 rounded border">
-                                <span>{{ h.legal_entity_code }} · {{ h.name }} (Weekends: {{ h.weekend_days }})</span>
-                                <span class="font-mono">{{ h.holiday_date }}</span>
-                            </div>
+                            <span><strong>{{ ent.first_name }}</strong> ({{ ent.employee_number }}) · {{ ent.leave_type_name }} ({{ ent.leave_year }}) [CF: {{ ent.carried_forward_days }}d · Enc: {{ ent.encashed_days }}d]</span>
+                            <span class="font-mono font-bold text-emerald-800">{{ ent.available_balance_days }}d</span>
                         </div>
                     </CardContent>
                 </Card>

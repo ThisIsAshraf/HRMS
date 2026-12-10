@@ -116,6 +116,11 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/leave-attendance', [LeaveAndAttendanceController::class, 'index'])->name('leave-attendance.index');
     Route::post('/leave-attendance/holidays', [LeaveAndAttendanceController::class, 'storeHoliday'])->name('leave.holidays.store');
     Route::post('/leave-attendance/shifts', [LeaveAndAttendanceController::class, 'storeShift'])->name('attendance.shifts.store');
+    Route::post('/leave-attendance/shift-assignments', [LeaveAndAttendanceController::class, 'assignShift'])->name('attendance.shifts.assign');
+    Route::post('/leave-attendance/corrections', [LeaveAndAttendanceController::class, 'storeCorrection'])->name('attendance.corrections.store');
+    Route::post('/leave-attendance/corrections/{uuid}/decide', [LeaveAndAttendanceController::class, 'decideCorrection'])->name('attendance.corrections.decide');
+    Route::post('/leave-attendance/carry-forward', [LeaveAndAttendanceController::class, 'carryForwardLeave'])->name('leave.carry-forward.store');
+    Route::post('/leave-attendance/encashments', [LeaveAndAttendanceController::class, 'encashLeave'])->name('leave.encashments.store');
     Route::post('/leave-attendance/overtime', [LeaveAndAttendanceController::class, 'storeOvertime'])->name('attendance.overtime.store');
     Route::post('/leave-attendance/overtime/{uuid}/decide', [LeaveAndAttendanceController::class, 'decideOvertime'])->name('attendance.overtime.decide');
     Route::post('/leave-attendance/policies', [LeaveAndAttendanceController::class, 'storePolicyAndAllocate'])->name('leave.policies.store');

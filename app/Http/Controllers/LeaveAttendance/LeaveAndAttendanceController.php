@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace App\Http\Controllers\LeaveAttendance;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Attendance\Models\AttendanceRecord;
 use App\Domains\Attendance\Services\AttendanceManagementService;
 use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\Identity\Models\User;
+use App\Domains\Leave\Models\LeaveEntitlement;
 use App\Domains\Leave\Models\LeavePolicy;
 use App\Domains\Leave\Models\LeavePolicyVersion;
 use App\Domains\Leave\Models\LeaveRequest;
 use App\Domains\Leave\Services\LeaveManagementService;
+use App\Domains\Organization\Models\LegalEntity;
 use App\Http\Controllers\Controller;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -69,6 +73,28 @@ class LeaveAndAttendanceController extends Controller
             ->limit(25)
             ->get();
 
+        $teamAvailability = DB::table('leave_requests')
+            ->join('employments', 'employments.id', '=', 'leave_requests.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('leave_types', 'leave_types.id', '=', 'leave_requests.leave_type_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->where('leave_requests.status', 'approved')
+            ->select([
+                'leave_requests.id',
+                'leave_requests.start_date',
+                'leave_requests.end_date',
+                'leave_requests.total_days',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+                'leave_types.name as leave_type_name',
+                'legal_entities.code as legal_entity_code',
+            ])
+            ->orderBy('leave_requests.start_date')
+            ->limit(25)
+            ->get();
+
         $entitlements = DB::table('leave_entitlements')
             ->join('employments', 'employments.id', '=', 'leave_entitlements.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -85,6 +111,22 @@ class LeaveAndAttendanceController extends Controller
             ->limit(30)
             ->get();
 
+        $encashments = DB::table('leave_encashments')
+            ->join('employments', 'employments.id', '=', 'leave_encashments.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('leave_types', 'leave_types.id', '=', 'leave_encashments.leave_type_id')
+            ->join('currencies', 'currencies.id', '=', 'leave_encashments.currency_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->select([
+                'leave_encashments.*',
+                'employments.employee_number',
+                'persons.first_name',
+                'leave_types.name as leave_type_name',
+                'currencies.code as currency_code',
+            ])
+            ->orderByDesc('leave_encashments.id')
+            ->get();
+
         $attendanceRecords = DB::table('attendance_records')
             ->join('employments', 'employments.id', '=', 'attendance_records.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -97,6 +139,20 @@ class LeaveAndAttendanceController extends Controller
             ])
             ->orderByDesc('attendance_records.work_date')
             ->limit(25)
+            ->get();
+
+        $corrections = DB::table('attendance_corrections')
+            ->join('employments', 'employments.id', '=', 'attendance_corrections.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->select([
+                'attendance_corrections.*',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+            ])
+            ->orderByDesc('attendance_corrections.id')
+            ->limit(20)
             ->get();
 
         $holidays = DB::table('public_holidays')
@@ -121,6 +177,24 @@ class LeaveAndAttendanceController extends Controller
             ->orderBy('shifts.id')
             ->get();
 
+        $shiftAssignments = DB::table('shift_assignments')
+            ->join('employments', 'employments.id', '=', 'shift_assignments.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('shifts', 'shifts.id', '=', 'shift_assignments.shift_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->select([
+                'shift_assignments.id',
+                'shift_assignments.effective_from',
+                'employments.employee_number',
+                'persons.first_name',
+                'shifts.name as shift_name',
+                'shifts.start_time',
+                'shifts.end_time',
+            ])
+            ->orderByDesc('shift_assignments.id')
+            ->limit(20)
+            ->get();
+
         $overtimeRequests = DB::table('overtime_requests')
             ->join('employments', 'employments.id', '=', 'overtime_requests.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -142,17 +216,15 @@ class LeaveAndAttendanceController extends Controller
                 ->get(),
             'employments' => $employments,
             'leaveTypes' => DB::table('leave_types')->where('is_active', true)->select(['id', 'code', 'name'])->get(),
-            'leavePolicies' => DB::table('leave_policies')
-                ->join('leave_types', 'leave_types.id', '=', 'leave_policies.leave_type_id')
-                ->join('legal_entities', 'legal_entities.id', '=', 'leave_policies.legal_entity_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('leave_policies.legal_entity_id', $allowedEntityIds))
-                ->select(['leave_policies.*', 'leave_types.name as leave_type_name', 'legal_entities.code as legal_entity_code'])
-                ->get(),
             'entitlements' => $entitlements,
+            'encashments' => $encashments,
             'leaveRequests' => $leaveRequests,
+            'teamAvailability' => $teamAvailability,
             'attendanceRecords' => $attendanceRecords,
+            'corrections' => $corrections,
             'holidays' => $holidays,
             'shifts' => $shifts,
+            'shiftAssignments' => $shiftAssignments,
             'overtimeRequests' => $overtimeRequests,
         ]);
     }
@@ -165,7 +237,7 @@ class LeaveAndAttendanceController extends Controller
         $validated = $request->validate([
             'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
             'calendar_year' => ['required', 'integer', 'min:2020', 'max:2100'],
-            'weekend_days' => ['required', 'string', 'max:40'],
+            'weekend_days' => ['required', 'string', 'max:80'],
             'holiday_date' => ['required', 'date'],
             'name' => ['required', 'string', 'max:150'],
             'holiday_type' => ['required', 'in:national,religious,company'],
@@ -183,12 +255,13 @@ class LeaveAndAttendanceController extends Controller
             ->value('id') ?? 0);
 
         if ($calendarId === 0) {
+            $daysArray = array_values(array_filter(array_map('trim', explode(',', strtolower($validated['weekend_days'])))));
             $calendarId = DB::table('holiday_calendars')->insertGetId([
                 'country_id' => $entity !== null ? $entity->country_id : 1,
                 'legal_entity_id' => $entityId,
                 'calendar_year' => $year,
                 'name' => ($entity !== null ? $entity->code : 'ENTITY')." {$year} Calendar",
-                'weekend_days' => $validated['weekend_days'],
+                'weekend_days' => (string) json_encode($daysArray),
                 'is_active' => true,
                 'created_at' => now('UTC'),
                 'updated_at' => now('UTC'),
@@ -233,7 +306,7 @@ class LeaveAndAttendanceController extends Controller
             'end_time' => $validated['end_time'],
             'break_duration_minutes' => 60,
             'grace_late_minutes' => (int) ($validated['grace_late_minutes'] ?? 15),
-            'grace_early_minutes' => 0,
+            'grace_early_minutes' => 15,
             'is_overnight' => false,
             'is_active' => true,
             'created_at' => now('UTC'),
@@ -241,6 +314,268 @@ class LeaveAndAttendanceController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Work shift created.');
+    }
+
+    public function assignShift(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'shift_id' => ['required', 'integer', 'exists:shifts,id'],
+            'effective_from' => ['required', 'date'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizePermission($user, 'leave.policy.manage', $employment->legal_entity_id);
+
+        DB::table('shift_assignments')->insert([
+            'employment_id' => $employment->id,
+            'shift_id' => (int) $validated['shift_id'],
+            'effective_from' => $validated['effective_from'],
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Shift schedule assigned to employee.');
+    }
+
+    public function storeCorrection(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'work_date' => ['required', 'date'],
+            'requested_clock_in_utc' => ['required', 'date'],
+            'requested_clock_out_utc' => ['required', 'date', 'after:requested_clock_in_utc'],
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'attendance_correction');
+
+        $recordId = DB::table('attendance_records')
+            ->where('employment_id', $employment->id)
+            ->whereDate('work_date', $validated['work_date'])
+            ->value('id');
+
+        DB::table('attendance_corrections')->insert([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => $employment->id,
+            'attendance_record_id' => $recordId,
+            'work_date' => $validated['work_date'],
+            'requested_clock_in_utc' => $validated['requested_clock_in_utc'],
+            'requested_clock_out_utc' => $validated['requested_clock_out_utc'],
+            'reason' => $validated['reason'],
+            'status' => 'pending',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Attendance correction request submitted.');
+    }
+
+    public function decideCorrection(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $corr = DB::table('attendance_corrections')->where('uuid', $uuid)->first();
+        abort_if($corr === null, 404);
+
+        $employment = Employment::findOrFail((int) $corr->employment_id);
+        $this->scopeService->authorizePermission($user, 'attendance.approve', $employment->legal_entity_id);
+
+        $validated = $request->validate([
+            'decision' => ['required', 'in:approved,rejected'],
+            'comments' => ['nullable', 'string'],
+        ]);
+
+        DB::transaction(function () use ($corr, $employment, $validated, $user): void {
+            DB::table('attendance_corrections')->where('id', $corr->id)->update([
+                'status' => $validated['decision'],
+                'updated_at' => now('UTC'),
+            ]);
+
+            DB::table('attendance_correction_approvals')->insert([
+                'attendance_correction_id' => $corr->id,
+                'approver_user_id' => $user->id,
+                'decision' => $validated['decision'],
+                'comments' => $validated['comments'] ?? null,
+                'decided_at' => now('UTC'),
+            ]);
+
+            if ($validated['decision'] === 'approved' && $corr->requested_clock_in_utc !== null && $corr->requested_clock_out_utc !== null) {
+                $inUtc = CarbonImmutable::parse((string) $corr->requested_clock_in_utc, 'UTC');
+                $outUtc = CarbonImmutable::parse((string) $corr->requested_clock_out_utc, 'UTC');
+                $worked = max(0, (int) $inUtc->diffInMinutes($outUtc) - 60);
+                $sourceId = (int) DB::table('attendance_sources')->where('code', 'manual_entry')->value('id');
+
+                AttendanceRecord::updateOrCreate(
+                    ['employment_id' => $employment->id, 'work_date' => substr((string) $corr->work_date, 0, 10)],
+                    [
+                        'attendance_source_id' => $sourceId,
+                        'clock_in_at_utc' => $inUtc,
+                        'clock_out_at_utc' => $outUtc,
+                        'work_timezone' => $employment->work_timezone,
+                        'worked_minutes' => $worked,
+                        'late_minutes' => 0,
+                        'early_departure_minutes' => 0,
+                        'status' => 'present',
+                    ]
+                );
+            }
+        });
+
+        return redirect()->back()->with('success', "Attendance correction {$validated['decision']}.");
+    }
+
+    public function carryForwardLeave(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'leave_type_id' => ['required', 'integer', 'exists:leave_types,id'],
+            'from_year' => ['required', 'integer', 'min:2020'],
+            'to_year' => ['required', 'integer', 'gt:from_year'],
+            'days' => ['required', 'numeric', 'min:0.5'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizePermission($user, 'leave.policy.manage', $employment->legal_entity_id);
+
+        /** @var LeaveEntitlement $source */
+        $source = LeaveEntitlement::where('employment_id', $employment->id)
+            ->where('leave_type_id', (int) $validated['leave_type_id'])
+            ->where('leave_year', (int) $validated['from_year'])
+            ->firstOrFail();
+
+        $days = round((float) $validated['days'], 2);
+        if ((float) $source->available_balance_days < $days) {
+            throw ValidationException::withMessages(['days' => 'Insufficient available balance to carry forward.']);
+        }
+
+        DB::transaction(function () use ($source, $employment, $validated, $days, $user): void {
+            $source->update([
+                'available_balance_days' => round((float) $source->available_balance_days - $days, 2),
+            ]);
+
+            $target = LeaveEntitlement::firstOrCreate(
+                [
+                    'employment_id' => $employment->id,
+                    'leave_type_id' => (int) $validated['leave_type_id'],
+                    'leave_year' => (int) $validated['to_year'],
+                ],
+                [
+                    'leave_policy_version_id' => $source->leave_policy_version_id,
+                    'entitled_days' => 0,
+                    'carried_forward_days' => 0,
+                    'accrued_days' => 0,
+                    'used_days' => 0,
+                    'pending_days' => 0,
+                    'encashed_days' => 0,
+                    'available_balance_days' => 0,
+                ]
+            );
+
+            $newBalance = round((float) $target->available_balance_days + $days, 2);
+            $target->update([
+                'carried_forward_days' => round((float) $target->carried_forward_days + $days, 2),
+                'available_balance_days' => $newBalance,
+            ]);
+
+            DB::table('leave_carry_forward')->insert([
+                'employment_id' => $employment->id,
+                'leave_type_id' => (int) $validated['leave_type_id'],
+                'from_year' => (int) $validated['from_year'],
+                'to_year' => (int) $validated['to_year'],
+                'carried_days' => $days,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+
+            DB::table('leave_transactions')->insert([
+                'uuid' => (string) Str::uuid(),
+                'leave_entitlement_id' => $target->id,
+                'transaction_type' => 'carry_forward',
+                'days_delta' => $days,
+                'balance_after' => $newBalance,
+                'remarks' => "Carried forward from {$validated['from_year']}",
+                'created_by_user_id' => $user->id,
+                'occurred_at' => now('UTC'),
+            ]);
+        });
+
+        return redirect()->back()->with('success', "Carried forward {$days} leave days to {$validated['to_year']}.");
+    }
+
+    public function encashLeave(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'leave_type_id' => ['required', 'integer', 'exists:leave_types,id'],
+            'leave_year' => ['required', 'integer', 'min:2020'],
+            'days' => ['required', 'numeric', 'min:0.5'],
+            'payout_amount' => ['required', 'numeric', 'min:1'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizePermission($user, 'leave.policy.manage', $employment->legal_entity_id);
+
+        /** @var LegalEntity $entity */
+        $entity = LegalEntity::findOrFail($employment->legal_entity_id);
+
+        /** @var LeaveEntitlement $entitlement */
+        $entitlement = LeaveEntitlement::where('employment_id', $employment->id)
+            ->where('leave_type_id', (int) $validated['leave_type_id'])
+            ->where('leave_year', (int) $validated['leave_year'])
+            ->firstOrFail();
+
+        $days = round((float) $validated['days'], 2);
+        if ((float) $entitlement->available_balance_days < $days) {
+            throw ValidationException::withMessages(['days' => 'Insufficient available balance for encashment.']);
+        }
+
+        DB::transaction(function () use ($entitlement, $employment, $entity, $validated, $days, $user): void {
+            $newBalance = round((float) $entitlement->available_balance_days - $days, 2);
+            $entitlement->update([
+                'encashed_days' => round((float) $entitlement->encashed_days + $days, 2),
+                'available_balance_days' => $newBalance,
+            ]);
+
+            DB::table('leave_encashments')->insert([
+                'uuid' => (string) Str::uuid(),
+                'employment_id' => $employment->id,
+                'leave_type_id' => (int) $validated['leave_type_id'],
+                'leave_year' => (int) $validated['leave_year'],
+                'encashed_days' => $days,
+                'currency_id' => $entity->base_currency_id,
+                'payout_amount' => $validated['payout_amount'],
+                'status' => 'approved',
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+
+            DB::table('leave_transactions')->insert([
+                'uuid' => (string) Str::uuid(),
+                'leave_entitlement_id' => $entitlement->id,
+                'transaction_type' => 'encashment',
+                'days_delta' => -$days,
+                'balance_after' => $newBalance,
+                'remarks' => 'Approved leave encashment payout',
+                'created_by_user_id' => $user->id,
+                'occurred_at' => now('UTC'),
+            ]);
+        });
+
+        return redirect()->back()->with('success', "Leave encashment of {$days} days approved.");
     }
 
     public function storeOvertime(Request $request): RedirectResponse
@@ -263,7 +598,7 @@ class LeaveAndAttendanceController extends Controller
             'employment_id' => $employment->id,
             'overtime_date' => $validated['overtime_date'],
             'requested_hours' => $validated['requested_hours'],
-            'reason' => $validated['reason'] ?? null,
+            'reason' => $validated['reason'] ?? 'Overtime work',
             'status' => 'pending',
             'created_at' => now('UTC'),
             'updated_at' => now('UTC'),
