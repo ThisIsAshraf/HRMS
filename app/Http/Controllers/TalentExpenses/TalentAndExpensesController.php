@@ -118,10 +118,8 @@ class TalentAndExpensesController extends Controller
         $templateId = (int) (DB::table('review_templates')->value('id') ?? 0);
         if ($templateId === 0) {
             $templateId = DB::table('review_templates')->insertGetId([
-                'organization_group_id' => $orgGroupId,
-                'code' => 'STD-ANNUAL',
                 'name' => 'Standard Annual Review',
-                'rating_scale_max' => 5,
+                'is_active' => true,
                 'created_at' => now('UTC'),
                 'updated_at' => now('UTC'),
             ]);
