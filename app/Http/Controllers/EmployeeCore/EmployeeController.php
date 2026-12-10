@@ -236,7 +236,7 @@ class EmployeeController extends Controller
             }
 
             $expiryStr = $doc->expiry_date instanceof CarbonInterface ? $doc->expiry_date->toDateString() : null;
-            $daysLeft = $expiryStr !== null ? (int) $today->diffInDays(CarbonImmutable::parse($expiryStr), false) : null;
+            $daysLeft = $expiryStr !== null ? (int) $today->diffInDays(CarbonImmutable::parse($expiryStr), false) : 9999;
 
             $documents[] = [
                 'id' => $doc->id,
@@ -247,8 +247,8 @@ class EmployeeController extends Controller
                 'current_version' => $doc->current_version_number,
                 'verification_status' => (string) (DB::table('document_verification_statuses')->where('id', $doc->verification_status_id)->value('code') ?? 'pending'),
                 'expiry_date' => $expiryStr,
-                'days_until_expiry' => $daysLeft,
-                'is_expiring_soon' => $daysLeft !== null && $daysLeft <= 60,
+                'days_until_expiry' => $expiryStr !== null ? $daysLeft : null,
+                'is_expiring_soon' => $expiryStr !== null && $daysLeft <= 60,
                 'versions' => $versions,
             ];
         }
