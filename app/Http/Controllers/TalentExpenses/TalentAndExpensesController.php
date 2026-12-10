@@ -367,4 +367,104 @@ class TalentAndExpensesController extends Controller
 
         return redirect()->back()->with('success', 'Expense claim approved and queued for payroll reimbursement.');
     }
+
+    public function storePip(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'title' => ['required', 'string', 'max:200'],
+            'improvement_areas' => ['required', 'string'],
+            'success_criteria' => ['required', 'string'],
+            'start_date' => ['required', 'date'],
+            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizePermission($user, 'performance.manage', $employment->legal_entity_id);
+
+        DB::table('performance_improvement_plans')->insert([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => $employment->id,
+            'title' => $validated['title'],
+            'improvement_areas' => $validated['improvement_areas'],
+            'success_criteria' => $validated['success_criteria'],
+            'start_date' => $validated['start_date'],
+            'end_date' => $validated['end_date'],
+            'status' => 'active',
+            'created_by_user_id' => $user->id,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Performance Improvement Plan (PIP) created.');
+    }
+
+    public function storeDevelopmentPlan(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'target_role_or_skill' => ['required', 'string', 'max:200'],
+            'action_plan' => ['required', 'string'],
+            'target_date' => ['nullable', 'date'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizePermission($user, 'performance.manage', $employment->legal_entity_id);
+
+        DB::table('employee_development_plans')->insert([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => $employment->id,
+            'target_role_or_skill' => $validated['target_role_or_skill'],
+            'action_plan' => $validated['action_plan'],
+            'target_date' => $validated['target_date'] ?? null,
+            'status' => 'in_progress',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Employee Development Plan saved.');
+    }
+
+    public function storeSkill(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'skill_code' => ['required', 'string', 'max:60'],
+            'skill_name' => ['required', 'string', 'max:150'],
+            'category' => ['nullable', 'string', 'max:100'],
+            'proficiency_level' => ['required', 'integer', 'min:1', 'max:5'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizePermission($user, 'training.manage', $employment->legal_entity_id);
+
+        DB::table('skills')->updateOrInsert(
+            ['code' => strtoupper($validated['skill_code'])],
+            [
+                'name' => $validated['skill_name'],
+                'category' => $validated['category'] ?? 'Technical',
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]
+        );
+        $skillId = (int) DB::table('skills')->where('code', strtoupper($validated['skill_code']))->value('id');
+
+        DB::table('employee_skills')->updateOrInsert(
+            ['employment_id' => $employment->id, 'skill_id' => $skillId],
+            [
+                'proficiency_level' => (int) $validated['proficiency_level'],
+                'is_verified' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]
+        );
+
+        return redirect()->back()->with('success', 'Skills matrix updated.');
+    }
 }

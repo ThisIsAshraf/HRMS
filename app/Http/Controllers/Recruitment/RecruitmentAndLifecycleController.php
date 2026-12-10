@@ -357,4 +357,122 @@ class RecruitmentAndLifecycleController extends Controller
 
         return redirect()->back()->with('success', 'Full & final settlement calculated.');
     }
+
+    public function uploadCandidateCv(Request $request, int $candidateId): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'recruitment.manage');
+
+        $request->validate([
+            'cv' => ['required', 'file', 'max:10240'],
+        ]);
+
+        /** @var \Illuminate\Http\UploadedFile $file */
+        $file = $request->file('cv');
+        $key = 'candidate-cvs/' . \Illuminate\Support\Str::uuid() . '.' . $file->getClientOriginalExtension();
+        $file->storeAs('candidate-cvs', basename($key), 'local');
+
+        DB::table('candidate_documents')->insert([
+            'candidate_id' => $candidateId,
+            'document_type' => 'cv',
+            'disk' => 'local',
+            'storage_key' => $key,
+            'original_filename' => $file->getClientOriginalName(),
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Candidate CV uploaded.');
+    }
+
+    public function assignEquipment(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'employee.update');
+
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'item_type' => ['required', 'string', 'max:60'],
+            'asset_tag_or_identifier' => ['required', 'string', 'max:120'],
+            'assigned_date' => ['required', 'date'],
+        ]);
+
+        DB::table('onboarding_equipment_assignments')->insert([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => (int) $validated['employment_id'],
+            'item_type' => $validated['item_type'],
+            'asset_tag_or_identifier' => $validated['asset_tag_or_identifier'],
+            'assigned_date' => $validated['assigned_date'],
+            'status' => 'assigned',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'IT equipment / account assigned to employee.');
+    }
+
+    public function storeResignation(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'resignation_date' => ['required', 'date'],
+            'proposed_last_working_date' => ['required', 'date', 'after_or_equal:resignation_date'],
+            'reason' => ['required', 'string'],
+        ]);
+
+        DB::table('resignation_requests')->insert([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => (int) $validated['employment_id'],
+            'resignation_date' => $validated['resignation_date'],
+            'proposed_last_working_date' => $validated['proposed_last_working_date'],
+            'reason' => $validated['reason'],
+            'status' => 'submitted',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Resignation request submitted.');
+    }
+
+    public function acceptResignation(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'employee.terminate');
+
+        DB::table('resignation_requests')->where('uuid', $uuid)->update([
+            'status' => 'accepted',
+            'decided_by_user_id' => $user->id,
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Resignation accepted and offboarding initiated.');
+    }
+
+    public function storeExitInterview(Request $request, string $offboardingUuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'employee.terminate');
+
+        $offboarding = EmployeeOffboarding::where('uuid', $offboardingUuid)->firstOrFail();
+        $validated = $request->validate([
+            'interview_date' => ['required', 'date'],
+            'summary_notes' => ['required', 'string'],
+        ]);
+
+        DB::table('exit_interviews')->insert([
+            'employee_offboarding_id' => $offboarding->id,
+            'conducted_by_user_id' => $user->id,
+            'interview_date' => $validated['interview_date'],
+            'responses' => (string) json_encode(['overall_feedback' => $validated['summary_notes']]),
+            'summary_notes' => $validated['summary_notes'],
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Exit interview recorded.');
+    }
 }

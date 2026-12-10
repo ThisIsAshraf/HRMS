@@ -148,6 +148,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/recruitment/onboarding-tasks/{taskAssignmentId}/complete', [RecruitmentAndLifecycleController::class, 'completeOnboardingTask'])->name('recruitment.onboarding.complete');
     Route::post('/recruitment/exit-clearances/{clearanceId}/clear', [RecruitmentAndLifecycleController::class, 'clearExitItem'])->name('recruitment.clearances.clear');
     Route::post('/recruitment/offboardings/{offboardingUuid}/settlement', [RecruitmentAndLifecycleController::class, 'calculateSettlement'])->name('recruitment.settlements.store');
+    Route::post('/recruitment/candidates/{candidateId}/cv', [RecruitmentAndLifecycleController::class, 'uploadCandidateCv'])->name('recruitment.candidates.cv');
+    Route::post('/recruitment/equipment', [RecruitmentAndLifecycleController::class, 'assignEquipment'])->name('recruitment.equipment.store');
+    Route::post('/recruitment/resignations', [RecruitmentAndLifecycleController::class, 'storeResignation'])->name('recruitment.resignations.store');
+    Route::post('/recruitment/resignations/{uuid}/accept', [RecruitmentAndLifecycleController::class, 'acceptResignation'])->name('recruitment.resignations.accept');
+    Route::post('/recruitment/offboardings/{offboardingUuid}/exit-interview', [RecruitmentAndLifecycleController::class, 'storeExitInterview'])->name('recruitment.exit-interview.store');
 
     // Performance Appraisals, Training Courses/Sessions/Certifications & Multi-Item Receipt Expenses
     Route::get('/talent-expenses', [TalentAndExpensesController::class, 'index'])->name('talent-expenses.index');
@@ -157,6 +162,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/talent-expenses/courses', [TalentAndExpensesController::class, 'storeCourseAndSession'])->name('talent-expenses.courses.store');
     Route::post('/talent-expenses/enrollments', [TalentAndExpensesController::class, 'enrollTraining'])->name('talent-expenses.enrollments.store');
     Route::post('/talent-expenses/certifications', [TalentAndExpensesController::class, 'storeCertification'])->name('talent-expenses.certifications.store');
+    Route::post('/talent-expenses/pips', [TalentAndExpensesController::class, 'storePip'])->name('talent-expenses.pips.store');
+    Route::post('/talent-expenses/development-plans', [TalentAndExpensesController::class, 'storeDevelopmentPlan'])->name('talent-expenses.dev-plans.store');
+    Route::post('/talent-expenses/skills', [TalentAndExpensesController::class, 'storeSkill'])->name('talent-expenses.skills.store');
     Route::post('/talent-expenses/claims', [TalentAndExpensesController::class, 'storeExpenseClaim'])->name('talent-expenses.claims.store');
     Route::post('/talent-expenses/claims/{uuid}/manager-approve', [TalentAndExpensesController::class, 'managerApproveClaim'])->name('talent-expenses.claims.manager-approve');
     Route::post('/talent-expenses/claims/{uuid}/approve', [TalentAndExpensesController::class, 'approveExpenseClaim'])->name('talent-expenses.claims.approve');
