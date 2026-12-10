@@ -16,7 +16,7 @@ const props = defineProps<{
     currencies?: Array<{ id: number; code: string; name: string; symbol: string }>;
     roles?: Array<{ id: number; code: string; name: string }>;
     apiClients: Array<{ id: number; uuid: string; name: string; key_prefix: string; scopes: string; expires_at: string | null; is_active: boolean; created_at: string }>;
-    apiLogs?: Array<{ id: number; event_type: string; auditable_type: string; occurred_at: string }>;
+    apiLogs?: Array<{ id: number; action: string; auditable_type: string; occurred_at: string }>;
     ssoProviders: Array<{ id: number; uuid: string; provider_key: string; display_name: string; client_id: string; issuer_or_tenant_url: string | null; is_active: boolean }>;
     backups: Array<{ id: number; uuid: string; backup_label: string; checksum_sha256: string; status: string; completed_at: string }>;
 }>();
@@ -718,7 +718,7 @@ const scheduleForm = useForm({
                             </CardHeader>
                             <CardContent class="space-y-1.5 text-xs">
                                 <div v-for="al in apiLogs ?? []" :key="al.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                                    <span><strong>{{ al.event_type }}</strong> · {{ al.auditable_type }}</span>
+                                    <span><strong>{{ al.action }}</strong> · {{ al.auditable_type }}</span>
                                     <span class="font-mono">{{ al.occurred_at }}</span>
                                 </div>
                                 <p v-if="(apiLogs?.length ?? 0) === 0" class="text-slate-500">No external REST API requests logged yet.</p>

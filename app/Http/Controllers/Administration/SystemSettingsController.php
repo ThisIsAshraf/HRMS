@@ -64,7 +64,7 @@ class SystemSettingsController extends Controller
             'roles' => DB::table('roles')->select(['id', 'code', 'name'])->orderBy('id')->get(),
             'apiClients' => DB::table('api_clients')->orderByDesc('id')->get(),
             'apiLogs' => DB::table('audit_logs')
-                ->where('event_type', 'like', 'api.%')
+                ->where('action', 'like', 'api.%')
                 ->orderByDesc('id')
                 ->limit(20)
                 ->get(),
@@ -382,10 +382,10 @@ class SystemSettingsController extends Controller
         $user = $request->user();
         $this->scopeService->authorizePermission($user, 'audit.view');
 
-        $logs = DB::table('audit_logs')->where('event_type', 'like', 'api.%')->orderByDesc('id')->limit(200)->get();
+        $logs = DB::table('audit_logs')->where('action', 'like', 'api.%')->orderByDesc('id')->limit(200)->get();
         $csv = "ID,Event,Auditable Type,Occurred At\n";
         foreach ($logs as $l) {
-            $csv .= "{$l->id},{$l->event_type},{$l->auditable_type},{$l->occurred_at}\n";
+            $csv .= "{$l->id},{$l->action},{$l->auditable_type},{$l->occurred_at}\n";
         }
 
         return response($csv, 200, [
