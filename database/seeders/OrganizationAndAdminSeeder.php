@@ -148,6 +148,12 @@ class OrganizationAndAdminSeeder extends Seeder
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+        } else {
+            DB::table('users')->where('id', $existingUser->id)->update([
+                'password' => Hash::make('Admin@12345!'),
+                'is_active' => true,
+                'updated_at' => $now,
+            ]);
         }
     }
 }
