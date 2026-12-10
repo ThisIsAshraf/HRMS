@@ -1,18 +1,28 @@
 <script setup lang="ts">
-import { router, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import ModuleSectionSwitcher from '@/components/ModuleSectionSwitcher.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+
+interface Paginated<T> {
+    data: T[];
+    current_page: number;
+    last_page: number;
+    total: number;
+    links: Array<{ url: string | null; label: string; active: boolean }>;
+}
 
 const props = defineProps<{
     legalEntities: Array<{ id: number; code: string; legal_name: string }>;
     branches: Array<{ id: number; legal_entity_id: number; name: string }>;
     departments: Array<{ id: number; legal_entity_id: number; name: string }>;
     jobPositions: Array<{ id: number; legal_entity_id: number; title: string }>;
-    openings: Array<{ id: number; title: string; requisition_code: string; legal_entity_code: string; status: string }>;
-    applications: Array<{ id: number; uuid: string; first_name: string; last_name: string | null; primary_email: string; opening_title: string; stage_code: string; stage_name: string }>;
+    openings: Paginated<{ id: number; title: string; requisition_code: string; legal_entity_code: string; status: string }>;
+    applications: Paginated<{ id: number; uuid: string; first_name: string; last_name: string | null; primary_email: string; opening_title: string; stage_code: string; stage_name: string }>;
     interviews: Array<{ id: number; first_name: string; last_name: string | null; opening_title: string; round_name: string; interview_mode: string; scheduled_start_utc: string; status: string }>;
     offers: Array<{ id: number; uuid: string; first_name: string; last_name: string | null; opening_title: string; offered_gross_salary: string; currency_code: string; proposed_joining_date: string; status: string }>;
     employments: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null }>;
@@ -25,19 +35,29 @@ const props = defineProps<{
     finalSettlements: Array<{ id: number; employee_number: string; first_name: string; net_settlement_amount: string; currency_code: string; status: string }>;
 }>();
 
+const activeSection = ref('openings');
+
+const sections = computed(() => [
+    { key: 'openings', label: 'Job Requisitions & Openings', count: props.openings.total },
+    { key: 'candidates', label: 'Candidate Pipeline & CV Vault', count: props.applications.total },
+    { key: 'interviews_offers', label: 'Interviews & Job Offers', count: props.interviews.length + props.offers.length },
+    { key: 'onboarding', label: 'Onboarding Checklists & IT Assets', count: props.onboardingTasks.length + props.equipmentAssignments.length },
+    { key: 'separation', label: 'Resignations, Terminations & Settlements', count: props.resignations.length + props.offboardings.length },
+]);
+
 const openingForm = useForm({
     legal_entity_id: props.legalEntities[0]?.id ?? '',
     branch_id: props.branches[0]?.id ?? '',
     department_id: props.departments[0]?.id ?? '',
     job_position_id: props.jobPositions[0]?.id ?? '',
     requisition_code: 'REQ-2026-01',
-    title: 'Senior Full-Stack Engineer',
+    title: '',
     headcount_requested: 1,
     description: 'Enterprise HRMS & multi-country payroll platform engineering.',
 });
 
 const appForm = useForm({
-    job_opening_id: props.openings[0]?.id ?? '',
+    job_opening_id: props.openings.data[0]?.id ?? '',
     first_name: '',
     last_name: '',
     primary_email: '',
@@ -45,7 +65,7 @@ const appForm = useForm({
 });
 
 const interviewForm = useForm({
-    application_id: props.applications[0]?.id ?? '',
+    application_id: props.applications.data[0]?.id ?? '',
     round_name: 'Technical Architecture Round',
     interview_mode: 'video',
     scheduled_start_utc: '2026-12-20 10:00:00',
@@ -55,7 +75,7 @@ const interviewForm = useForm({
 });
 
 const offerForm = useForm({
-    application_id: props.applications[0]?.id ?? '',
+    application_id: props.applications.data[0]?.id ?? '',
     offered_gross_salary: 95000,
     proposed_joining_date: '2027-01-01',
     offer_expiry_date: '2026-12-25',
@@ -113,53 +133,110 @@ const hireOffer = (offerUuid: string): void => {
 
 <template>
     <AppLayout>
-        <div class="space-y-6">
+        <div class="space-y-5">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Recruitment (ATS), Interviews, CV Vault, Onboarding & Separation</h1>
-                <p class="text-sm text-slate-500">Full hiring pipeline, interview scheduling, CV upload/download, offers, IT equipment, resignations, terminations, exit interviews & final settlements.</p>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Recruitment, Onboarding & Employee Separation</h1>
+                <p class="text-sm text-slate-500">Select a lifecycle stage from the dropdown to create, manage, and review paginated records.</p>
             </div>
 
-            <!-- Row 1: Requisition, Candidate & CV, Interview Scheduling -->
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                <Card>
-                    <CardHeader><CardTitle class="text-base">1. Publish Job Requisition</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-2" @submit.prevent="openingForm.post('/recruitment/openings')">
-                            <select v-model="openingForm.legal_entity_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs">
-                                <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }} - {{ le.legal_name }}</option>
-                            </select>
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="openingForm.department_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
-                                    <option v-for="d in departments" :key="d.id" :value="d.id">{{ d.name }}</option>
-                                </select>
-                                <select v-model="openingForm.job_position_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
-                                    <option v-for="p in jobPositions" :key="p.id" :value="p.id">{{ p.title }}</option>
-                                </select>
-                            </div>
-                            <Input v-model="openingForm.title" placeholder="Role Title" class="text-xs" required />
-                            <Button type="submit" size="sm">Publish Opening</Button>
-                        </form>
-                    </CardContent>
-                </Card>
+            <ModuleSectionSwitcher v-model="activeSection" title="Select Recruitment / Lifecycle Module" :sections="sections" />
 
-                <Card>
-                    <CardHeader><CardTitle class="text-base">2. Add Candidate & CV Vault</CardTitle></CardHeader>
-                    <CardContent class="space-y-3">
-                        <form class="space-y-2 border-b pb-2.5" @submit.prevent="appForm.post('/recruitment/applications', { onSuccess: () => appForm.reset('first_name', 'last_name', 'primary_email') })">
-                            <select v-model="appForm.job_opening_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs" required>
-                                <option v-for="o in openings" :key="o.id" :value="o.id">{{ o.title }} ({{ o.legal_entity_code }})</option>
-                            </select>
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="appForm.first_name" placeholder="First Name" class="text-xs" required />
-                                <Input v-model="appForm.last_name" placeholder="Last Name" class="text-xs" />
+            <!-- 1. JOB REQUISITIONS & OPENINGS -->
+            <Card v-if="activeSection === 'openings'">
+                <CardHeader>
+                    <CardTitle class="text-base">Job Requisitions & Active Openings ({{ openings.total }})</CardTitle>
+                    <CardDescription>Page {{ openings.current_page }} of {{ openings.last_page }}</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <form class="grid grid-cols-1 md:grid-cols-5 gap-2 text-xs border-b pb-4" @submit.prevent="openingForm.post('/recruitment/openings', { onSuccess: () => openingForm.reset('title') })">
+                        <select v-model="openingForm.legal_entity_id" class="rounded-md border border-slate-300 px-2 py-2">
+                            <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }} - {{ le.legal_name }}</option>
+                        </select>
+                        <select v-model="openingForm.department_id" class="rounded-md border border-slate-300 px-2 py-2">
+                            <option v-for="d in departments" :key="d.id" :value="d.id">{{ d.name }}</option>
+                        </select>
+                        <select v-model="openingForm.job_position_id" class="rounded-md border border-slate-300 px-2 py-2">
+                            <option v-for="p in jobPositions" :key="p.id" :value="p.id">{{ p.title }}</option>
+                        </select>
+                        <Input v-model="openingForm.title" placeholder="Job Opening Title" required />
+                        <Button type="submit">Publish Opening</Button>
+                    </form>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="border-b bg-slate-50 text-slate-600">
+                                <tr>
+                                    <th class="p-2.5">Requisition</th>
+                                    <th class="p-2.5">Job Title</th>
+                                    <th class="p-2.5">Entity</th>
+                                    <th class="p-2.5">Status</th>
+                                    <th class="p-2.5 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-for="o in openings.data" :key="o.id">
+                                    <td class="p-2.5 font-mono font-semibold">{{ o.requisition_code }}</td>
+                                    <td class="p-2.5">{{ o.title }}</td>
+                                    <td class="p-2.5"><Badge variant="outline">{{ o.legal_entity_code }}</Badge></td>
+                                    <td class="p-2.5"><Badge>{{ o.status }}</Badge></td>
+                                    <td class="p-2.5 text-right">
+                                        <button type="button" class="text-red-600 font-medium underline" @click="router.delete(`/recruitment/openings/${o.id}`)">Delete</button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div v-if="openings.last_page > 1" class="flex flex-wrap gap-1 pt-2 text-xs">
+                        <template v-for="(lnk, i) in openings.links" :key="i">
+                            <Link v-if="lnk.url" :href="lnk.url" class="px-2.5 py-1 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white'" v-html="lnk.label" />
+                        </template>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 2. CANDIDATES & CV VAULT -->
+            <Card v-if="activeSection === 'candidates'">
+                <CardHeader>
+                    <CardTitle class="text-base">Candidate Pipeline ({{ applications.total }}) & CV Vault ({{ candidates.length }})</CardTitle>
+                    <CardDescription>Page {{ applications.current_page }} of {{ applications.last_page }}</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <form class="grid grid-cols-1 md:grid-cols-5 gap-2 border-b pb-4" @submit.prevent="appForm.post('/recruitment/applications', { onSuccess: () => appForm.reset('first_name', 'last_name', 'primary_email') })">
+                        <select v-model="appForm.job_opening_id" class="rounded-md border border-slate-300 px-2 py-2" required>
+                            <option v-for="o in openings.data" :key="o.id" :value="o.id">{{ o.title }} ({{ o.legal_entity_code }})</option>
+                        </select>
+                        <Input v-model="appForm.first_name" placeholder="First Name" required />
+                        <Input v-model="appForm.last_name" placeholder="Last Name" />
+                        <Input v-model="appForm.primary_email" type="email" placeholder="candidate@example.com" required />
+                        <Button type="submit" :disabled="openings.data.length === 0">Add Candidate</Button>
+                    </form>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div class="space-y-2">
+                            <p class="font-semibold text-slate-800">Active Pipeline Applications</p>
+                            <div v-for="a in applications.data" :key="a.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
+                                <div>
+                                    <p class="font-semibold">{{ a.first_name }} {{ a.last_name }} · {{ a.opening_title }}</p>
+                                    <p class="text-slate-500">{{ a.primary_email }}</p>
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <Badge variant="outline">{{ a.stage_name }}</Badge>
+                                    <Button size="sm" variant="secondary" @click="router.post(`/recruitment/applications/${a.uuid}/stage`, { stage_code: 'interview' })">Move to Interview</Button>
+                                </div>
                             </div>
-                            <Input v-model="appForm.primary_email" type="email" placeholder="candidate@example.com" class="text-xs" required />
-                            <Button type="submit" size="sm" :disabled="openings.length === 0">Add Candidate</Button>
-                        </form>
-                        <div class="space-y-1 text-xs">
-                            <div v-for="cand in candidates" :key="cand.id" class="flex items-center justify-between p-1.5 rounded bg-slate-50 border">
-                                <span class="truncate">{{ cand.first_name }} {{ cand.last_name }}</span>
-                                <div class="flex items-center gap-2 shrink-0">
+                            <div v-if="applications.last_page > 1" class="flex flex-wrap gap-1 pt-2">
+                                <template v-for="(lnk, i) in applications.links" :key="i">
+                                    <Link v-if="lnk.url" :href="lnk.url" class="px-2.5 py-1 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white'" v-html="lnk.label" />
+                                </template>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2">
+                            <p class="font-semibold text-slate-800">Candidate CV & Resume Vault</p>
+                            <div v-for="cand in candidates" :key="cand.id" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
+                                <span><strong>{{ cand.first_name }} {{ cand.last_name }}</strong> ({{ cand.cv_filename ?? 'No CV uploaded' }})</span>
+                                <div class="flex items-center gap-2">
                                     <a v-if="cand.cv_filename" :href="`/recruitment/candidates/${cand.id}/cv`" class="text-blue-700 underline font-medium">Download CV</a>
                                     <label class="text-emerald-700 underline cursor-pointer font-medium">
                                         Upload CV
@@ -168,165 +245,164 @@ const hireOffer = (offerUuid: string): void => {
                                 </div>
                             </div>
                         </div>
-                    </CardContent>
-                </Card>
+                    </div>
+                </CardContent>
+            </Card>
 
-                <Card>
-                    <CardHeader><CardTitle class="text-base">3. Schedule Interview & Extend Offer</CardTitle></CardHeader>
-                    <CardContent class="space-y-3">
-                        <form class="space-y-1.5 border-b pb-2.5" @submit.prevent="interviewForm.post('/recruitment/interviews')">
-                            <select v-model="interviewForm.application_id" class="w-full rounded-md border border-slate-300 px-2 py-1 text-xs" required>
-                                <option v-for="a in applications" :key="a.id" :value="a.id">{{ a.first_name }} {{ a.last_name }} ({{ a.opening_title }})</option>
+            <!-- 3. INTERVIEWS & JOB OFFERS -->
+            <Card v-if="activeSection === 'interviews_offers'">
+                <CardHeader><CardTitle class="text-base">Interview Scheduling ({{ interviews.length }}) & Job Offers ({{ offers.length }})</CardTitle></CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 border-b pb-4">
+                        <form class="space-y-2" @submit.prevent="interviewForm.post('/recruitment/interviews')">
+                            <p class="font-semibold text-slate-700">Schedule Interview Round</p>
+                            <select v-model="interviewForm.application_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
+                                <option v-for="a in applications.data" :key="a.id" :value="a.id">{{ a.first_name }} {{ a.last_name }} ({{ a.opening_title }})</option>
                             </select>
                             <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="interviewForm.round_name" placeholder="Interview Round" class="text-xs" required />
-                                <select v-model="interviewForm.interview_mode" class="rounded-md border border-slate-300 px-2 py-1 text-xs">
+                                <Input v-model="interviewForm.round_name" placeholder="Round Name" required />
+                                <select v-model="interviewForm.interview_mode" class="rounded-md border border-slate-300 px-2 py-1.5">
                                     <option value="video">Video Call</option>
                                     <option value="in_person">In-Person</option>
                                     <option value="technical_test">Technical Assessment</option>
                                 </select>
                             </div>
-                            <Button type="submit" size="sm" variant="secondary" :disabled="applications.length === 0">Schedule Interview</Button>
+                            <Button type="submit" size="sm" :disabled="applications.data.length === 0">Schedule Interview</Button>
                         </form>
 
-                        <form class="space-y-1.5" @submit.prevent="offerForm.post('/recruitment/offers')">
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="offerForm.offered_gross_salary" type="number" placeholder="Gross Offer" class="text-xs" required />
-                                <Input v-model="offerForm.proposed_joining_date" type="date" class="text-xs" required />
-                            </div>
-                            <Button type="submit" size="sm" :disabled="applications.length === 0">Extend Offer</Button>
-                        </form>
-                    </CardContent>
-                </Card>
-            </div>
-
-            <!-- Row 2: IT Equipment, Resignations, Terminations, Exit Interviews & Final Settlement -->
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
-                <Card>
-                    <CardHeader><CardTitle class="text-base">IT Equipment & Account Assignment</CardTitle></CardHeader>
-                    <CardContent class="space-y-2.5">
-                        <form class="space-y-1.5 border-b pb-2.5" @submit.prevent="equipForm.post('/recruitment/equipment')">
-                            <select v-model="equipForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
-                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                        <form class="space-y-2" @submit.prevent="offerForm.post('/recruitment/offers')">
+                            <p class="font-semibold text-slate-700">Extend Formal Offer Letter</p>
+                            <select v-model="offerForm.application_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
+                                <option v-for="a in applications.data" :key="a.id" :value="a.id">{{ a.first_name }} {{ a.last_name }} ({{ a.opening_title }})</option>
                             </select>
                             <div class="grid grid-cols-2 gap-2">
-                                <select v-model="equipForm.item_type" class="rounded-md border border-slate-300 px-2 py-1.5">
-                                    <option value="laptop">Laptop / MacBook</option>
-                                    <option value="sso_account">Corporate SSO / Email</option>
-                                    <option value="access_card">Office Access Badge</option>
-                                </select>
-                                <Input v-model="equipForm.asset_tag_or_identifier" placeholder="Asset Tag" required />
+                                <Input v-model="offerForm.offered_gross_salary" type="number" placeholder="Gross Salary" required />
+                                <Input v-model="offerForm.proposed_joining_date" type="date" required />
                             </div>
-                            <Button type="submit" size="sm">Assign Equipment</Button>
+                            <Button type="submit" size="sm" variant="secondary" :disabled="applications.data.length === 0">Extend Offer</Button>
                         </form>
-                        <div v-for="eq in equipmentAssignments" :key="eq.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                            <span><strong>{{ eq.first_name }}</strong>: {{ eq.item_type }} ({{ eq.asset_tag_or_identifier }})</span>
-                            <Badge variant="outline">{{ eq.status }}</Badge>
-                        </div>
-                    </CardContent>
-                </Card>
+                    </div>
 
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Resignations & Direct Termination</CardTitle></CardHeader>
-                    <CardContent class="space-y-2.5">
-                        <form class="space-y-1.5 border-b pb-2.5" @submit.prevent="resignForm.post('/recruitment/resignations', { onSuccess: () => resignForm.reset('reason') })">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="resignForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5" required>
-                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
-                                </select>
-                                <Input v-model="resignForm.proposed_last_working_date" type="date" required />
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div class="space-y-1.5">
+                            <p class="font-semibold text-slate-800">Scheduled Interviews</p>
+                            <div v-for="iv in interviews" :key="iv.id" class="p-2 rounded bg-blue-50/60 border flex justify-between">
+                                <span><strong>{{ iv.first_name }}</strong> · {{ iv.round_name }} ({{ iv.interview_mode }})</span>
+                                <Badge variant="secondary">{{ iv.status }}</Badge>
                             </div>
-                            <Input v-model="resignForm.reason" placeholder="Resignation reason..." required />
+                        </div>
+                        <div class="space-y-1.5">
+                            <p class="font-semibold text-slate-800">Formal Job Offers</p>
+                            <div v-for="of in offers" :key="of.uuid" class="p-2.5 rounded bg-emerald-50/60 border flex items-center justify-between">
+                                <span><strong>{{ of.first_name }} {{ of.last_name }}</strong> · {{ of.currency_code }} {{ of.offered_gross_salary }}</span>
+                                <Button v-if="of.status !== 'accepted'" size="sm" @click="hireOffer(of.uuid)">Accept & Hire</Button>
+                                <Badge v-else>Hired</Badge>
+                            </div>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 4. ONBOARDING & IT EQUIPMENT -->
+            <Card v-if="activeSection === 'onboarding'">
+                <CardHeader><CardTitle class="text-base">Onboarding Checklists ({{ onboardingTasks.length }}) & IT Equipment Assignment ({{ equipmentAssignments.length }})</CardTitle></CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <form class="grid grid-cols-1 md:grid-cols-4 gap-2 border-b pb-4" @submit.prevent="equipForm.post('/recruitment/equipment')">
+                        <select v-model="equipForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5" required>
+                            <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                        </select>
+                        <select v-model="equipForm.item_type" class="rounded-md border border-slate-300 px-2 py-1.5">
+                            <option value="laptop">Laptop / MacBook</option>
+                            <option value="sso_account">Corporate SSO / Email</option>
+                            <option value="access_card">Office Access Badge</option>
+                        </select>
+                        <Input v-model="equipForm.asset_tag_or_identifier" placeholder="Asset Tag / Account ID" required />
+                        <Button type="submit">Assign Equipment</Button>
+                    </form>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div class="space-y-1.5">
+                            <p class="font-semibold text-slate-800">Onboarding Tasks</p>
+                            <div v-for="t in onboardingTasks" :key="t.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                                <span>{{ t.first_name }} ({{ t.employee_number }}): <strong>{{ t.task_title }}</strong></span>
+                                <Button v-if="t.status !== 'completed'" size="sm" variant="outline" @click="router.post(`/recruitment/onboarding-tasks/${t.id}/complete`)">Complete</Button>
+                                <Badge v-else>Done</Badge>
+                            </div>
+                        </div>
+                        <div class="space-y-1.5">
+                            <p class="font-semibold text-slate-800">Assigned Equipment & Accounts</p>
+                            <div v-for="eq in equipmentAssignments" :key="eq.id" class="p-2 rounded bg-slate-50 border flex justify-between">
+                                <span><strong>{{ eq.first_name }}</strong>: {{ eq.item_type }} ({{ eq.asset_tag_or_identifier }})</span>
+                                <Badge variant="outline">{{ eq.status }}</Badge>
+                            </div>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 5. RESIGNATIONS, TERMINATIONS, EXIT INTERVIEWS & SETTLEMENTS -->
+            <Card v-if="activeSection === 'separation'">
+                <CardHeader><CardTitle class="text-base">Resignations, Terminations, Exit Clearances & Final Settlements</CardTitle></CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 border-b pb-4">
+                        <form class="space-y-2" @submit.prevent="resignForm.post('/recruitment/resignations', { onSuccess: () => resignForm.reset('reason') })">
+                            <p class="font-semibold text-slate-700">1. Resignation Request</p>
+                            <select v-model="resignForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
+                            <Input v-model="resignForm.proposed_last_working_date" type="date" required />
+                            <Input v-model="resignForm.reason" placeholder="Reason..." required />
                             <Button type="submit" size="sm" variant="outline">Submit Resignation</Button>
                         </form>
 
-                        <form class="space-y-1.5" @submit.prevent="terminationForm.post('/recruitment/terminations')">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="terminationForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5" required>
-                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
-                                </select>
-                                <Input v-model="terminationForm.last_working_date" type="date" required />
-                            </div>
+                        <form class="space-y-2" @submit.prevent="terminationForm.post('/recruitment/terminations')">
+                            <p class="font-semibold text-slate-700">2. Process Termination</p>
+                            <select v-model="terminationForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
+                            <Input v-model="terminationForm.last_working_date" type="date" required />
                             <Input v-model="terminationForm.remarks" placeholder="Termination remarks" />
-                            <Button type="submit" size="sm" variant="destructive">Initiate Termination & Offboarding</Button>
+                            <Button type="submit" size="sm" variant="destructive">Initiate Termination</Button>
                         </form>
-                    </CardContent>
-                </Card>
 
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Exit Interviews & Final Settlement</CardTitle></CardHeader>
-                    <CardContent class="space-y-2.5">
-                        <form v-if="offboardings.length > 0" class="space-y-1.5 border-b pb-2.5" @submit.prevent="router.post(`/recruitment/offboardings/${exitInterviewForm.offboarding_uuid}/exit-interview`, { interview_date: exitInterviewForm.interview_date, summary_notes: exitInterviewForm.summary_notes })">
-                            <select v-model="exitInterviewForm.offboarding_uuid" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                        <form v-if="offboardings.length > 0" class="space-y-2" @submit.prevent="router.post(`/recruitment/offboardings/${settlementForm.offboarding_uuid}/settlement`, { unpaid_salary_amount: settlementForm.unpaid_salary_amount, leave_encashment_amount: settlementForm.leave_encashment_amount, severance_or_gratuity_amount: settlementForm.severance_or_gratuity_amount, deductions_amount: settlementForm.deductions_amount })">
+                            <p class="font-semibold text-slate-700">3. Final Settlement & Exit Interview</p>
+                            <select v-model="settlementForm.offboarding_uuid" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
                                 <option v-for="ob in offboardings" :key="ob.uuid" :value="ob.uuid">{{ ob.employee_number }} - {{ ob.first_name }}</option>
                             </select>
-                            <Input v-model="exitInterviewForm.summary_notes" placeholder="Exit interview summary notes..." required />
-                            <Button type="submit" size="sm" variant="secondary">Record Exit Interview</Button>
-                        </form>
-
-                        <form v-if="offboardings.length > 0" class="space-y-1.5" @submit.prevent="router.post(`/recruitment/offboardings/${settlementForm.offboarding_uuid}/settlement`, { unpaid_salary_amount: settlementForm.unpaid_salary_amount, leave_encashment_amount: settlementForm.leave_encashment_amount, severance_or_gratuity_amount: settlementForm.severance_or_gratuity_amount, deductions_amount: settlementForm.deductions_amount })">
                             <div class="grid grid-cols-2 gap-1.5">
                                 <Input v-model="settlementForm.unpaid_salary_amount" type="number" placeholder="Unpaid Salary" required />
-                                <Input v-model="settlementForm.leave_encashment_amount" type="number" placeholder="Leave Encashment" required />
+                                <Input v-model="settlementForm.leave_encashment_amount" type="number" placeholder="Leave Encash" required />
                             </div>
-                            <Button type="submit" size="sm">Calculate Final Settlement</Button>
+                            <Button type="submit" size="sm">Calculate Settlement</Button>
                         </form>
-                        <div v-for="fs in finalSettlements" :key="fs.id" class="p-2 rounded bg-emerald-50 border flex justify-between">
-                            <span><strong>{{ fs.first_name }}</strong> ({{ fs.employee_number }})</span>
-                            <span class="font-mono font-bold">{{ fs.currency_code }} {{ fs.net_settlement_amount }}</span>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
+                    </div>
 
-            <!-- Row 3: Pipeline, Interviews, Offers & Clearances -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Pipeline, Scheduled Interviews ({{ interviews.length }}) & Offers</CardTitle></CardHeader>
-                    <CardContent class="space-y-2">
-                        <div v-for="a in applications" :key="a.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
-                            <div>
-                                <p class="font-semibold">{{ a.first_name }} {{ a.last_name }} · {{ a.opening_title }}</p>
-                                <p class="text-slate-500">{{ a.primary_email }}</p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div class="space-y-1.5">
+                            <p class="font-semibold text-slate-800">Resignations & Final Settlements</p>
+                            <div v-for="res in resignations" :key="res.uuid" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                                <span><strong>{{ res.first_name }}</strong> (LWD: {{ res.proposed_last_working_date }})</span>
+                                <Button v-if="res.status === 'submitted'" size="sm" @click="router.post(`/recruitment/resignations/${res.uuid}/accept`)">Accept</Button>
+                                <Badge v-else>{{ res.status }}</Badge>
                             </div>
-                            <div class="flex items-center gap-1.5">
-                                <Badge variant="outline">{{ a.stage_name }}</Badge>
-                                <Button size="sm" variant="secondary" @click="router.post(`/recruitment/applications/${a.uuid}/stage`, { stage_code: 'interview' })">Interview</Button>
+                            <div v-for="fs in finalSettlements" :key="fs.id" class="p-2 rounded bg-emerald-50 border flex justify-between">
+                                <span>Settlement: <strong>{{ fs.first_name }}</strong></span>
+                                <span class="font-mono font-bold">{{ fs.currency_code }} {{ fs.net_settlement_amount }}</span>
                             </div>
                         </div>
-                        <div v-for="iv in interviews" :key="iv.id" class="p-2 rounded bg-blue-50/60 border flex justify-between">
-                            <span>Interview: <strong>{{ iv.first_name }}</strong> · {{ iv.round_name }} ({{ iv.interview_mode }})</span>
-                            <Badge variant="secondary">{{ iv.status }}</Badge>
-                        </div>
-                        <div v-for="of in offers" :key="of.uuid" class="p-2.5 rounded bg-emerald-50/60 border flex items-center justify-between">
-                            <span><strong>{{ of.first_name }} {{ of.last_name }}</strong> · {{ of.currency_code }} {{ of.offered_gross_salary }}</span>
-                            <Button v-if="of.status !== 'accepted'" size="sm" @click="hireOffer(of.uuid)">Accept & Hire</Button>
-                            <Badge v-else>Hired</Badge>
-                        </div>
-                    </CardContent>
-                </Card>
 
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Onboarding Tasks, Resignations & Exit Clearances</CardTitle></CardHeader>
-                    <CardContent class="space-y-2">
-                        <div v-for="res in resignations" :key="res.uuid" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
-                            <span>Resignation: <strong>{{ res.first_name }}</strong> (LWD: {{ res.proposed_last_working_date }})</span>
-                            <Button v-if="res.status === 'submitted'" size="sm" @click="router.post(`/recruitment/resignations/${res.uuid}/accept`)">Accept</Button>
-                            <Badge v-else>{{ res.status }}</Badge>
+                        <div class="space-y-1.5">
+                            <p class="font-semibold text-slate-800">Department Exit Clearances</p>
+                            <div v-for="ec in exitClearances" :key="ec.id" class="p-2 rounded bg-amber-50/50 border flex justify-between items-center">
+                                <span>{{ ec.first_name }} · {{ ec.department_or_area }}: {{ ec.clearance_item }}</span>
+                                <Button v-if="ec.status !== 'cleared'" size="sm" variant="outline" @click="router.post(`/recruitment/exit-clearances/${ec.id}/clear`)">Sign Off</Button>
+                                <Badge v-else>Cleared</Badge>
+                            </div>
                         </div>
-                        <div v-for="t in onboardingTasks" :key="t.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
-                            <span>{{ t.first_name }} ({{ t.employee_number }}): <strong>{{ t.task_title }}</strong></span>
-                            <Button v-if="t.status !== 'completed'" size="sm" variant="outline" @click="router.post(`/recruitment/onboarding-tasks/${t.id}/complete`)">Complete</Button>
-                            <Badge v-else>Done</Badge>
-                        </div>
-                        <div v-for="ec in exitClearances" :key="ec.id" class="p-2 rounded bg-amber-50/50 border flex justify-between items-center">
-                            <span>{{ ec.first_name }} · {{ ec.department_or_area }}: {{ ec.clearance_item }}</span>
-                            <Button v-if="ec.status !== 'cleared'" size="sm" variant="outline" @click="router.post(`/recruitment/exit-clearances/${ec.id}/clear`)">Sign Off</Button>
-                            <Badge v-else>Cleared</Badge>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
+                    </div>
+                </CardContent>
+            </Card>
         </div>
     </AppLayout>
 </template>

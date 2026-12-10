@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\LeaveAttendance;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Attendance\Models\AttendanceRecord;
 use App\Domains\Attendance\Services\AttendanceManagementService;
 use App\Domains\EmployeeCore\Models\Employment;
@@ -30,6 +31,7 @@ class LeaveAndAttendanceController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly SystemSettingsService $settingsService,
         private readonly LeaveManagementService $leaveService,
         private readonly AttendanceManagementService $attendanceService,
     ) {}
@@ -70,8 +72,8 @@ class LeaveAndAttendanceController extends Controller
                 'leave_types.name as leave_type_name',
             ])
             ->orderByDesc('leave_requests.id')
-            ->limit(25)
-            ->get();
+            ->paginate($this->settingsService->perPage(), ['*'], 'leave_page')
+            ->withQueryString();
 
         $teamAvailability = DB::table('leave_requests')
             ->join('employments', 'employments.id', '=', 'leave_requests.employment_id')
@@ -220,8 +222,8 @@ class LeaveAndAttendanceController extends Controller
                 'persons.last_name',
             ])
             ->orderByDesc('timesheets.id')
-            ->limit(25)
-            ->get();
+            ->paginate($this->settingsService->perPage(), ['*'], 'timesheets_page')
+            ->withQueryString();
 
         return Inertia::render('LeaveAttendance/Index', [
             'timesheets' => $timesheets,
@@ -802,5 +804,23 @@ class LeaveAndAttendanceController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Timesheet approved.');
+    }
+
+    public function destroyShift(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'leave.policy.manage');
+        DB::table('shifts')->where('id', $id)->delete();
+        return redirect()->back()->with('success', 'Shift deleted.');
+    }
+
+    public function destroyHoliday(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'leave.policy.manage');
+        DB::table('public_holidays')->where('id', $id)->delete();
+        return redirect()->back()->with('success', 'Public holiday deleted.');
     }
 }

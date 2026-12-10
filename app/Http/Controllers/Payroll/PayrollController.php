@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Payroll;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Compensation\Models\EmployeeCompensation;
 use App\Domains\Compensation\Models\SalaryStructure;
 use App\Domains\EmployeeCore\Models\Employment;
@@ -27,6 +28,7 @@ class PayrollController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly SystemSettingsService $settingsService,
         private readonly PayrollProcessingService $payrollService,
     ) {}
 
@@ -83,8 +85,8 @@ class PayrollController extends Controller
                     'currencies.code as currency_code',
                 ])
                 ->orderByDesc('employee_compensations.id')
-                ->limit(30)
-                ->get(),
+                ->paginate($this->settingsService->perPage(), ['*'], 'comp_page')
+                ->withQueryString(),
             'periods' => DB::table('payroll_periods')
                 ->join('legal_entities', 'legal_entities.id', '=', 'payroll_periods.legal_entity_id')
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('payroll_periods.legal_entity_id', $allowedEntityIds))
@@ -135,8 +137,8 @@ class PayrollController extends Controller
                     'currencies.code as currency_code',
                 ])
                 ->orderByDesc('payslips.id')
-                ->limit(30)
-                ->get(),
+                ->paginate($this->settingsService->perPage(), ['*'], 'payslips_page')
+                ->withQueryString(),
             'paymentBatches' => DB::table('payroll_payment_batches')
                 ->join('payroll_runs', 'payroll_runs.id', '=', 'payroll_payment_batches.payroll_run_id')
                 ->join('currencies', 'currencies.id', '=', 'payroll_payment_batches.currency_id')

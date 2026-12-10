@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import ModuleSectionSwitcher from '@/components/ModuleSectionSwitcher.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,6 +30,21 @@ const props = defineProps<{
     jobGrades: Array<{ id: number; code: string; name: string; rank_order: number }>;
     positions: Paginated<{ id: number; legal_entity_id: number; department_id: number | null; code: string; title: string; budgeted_headcount: number; legal_entity_code: string; department_name: string | null; grade_code: string | null }>;
 }>();
+
+const activeSection = ref('departments');
+
+const sections = computed(() => [
+    { key: 'departments', label: 'Departments', count: props.departments.total },
+    { key: 'branches', label: 'Branches & Locations', count: props.branches.total },
+    { key: 'entities', label: 'Legal Entities / Subsidiaries', count: props.legalEntities.length },
+    { key: 'teams', label: 'Teams & Squads', count: props.teams.length },
+    { key: 'positions', label: 'Job Positions & Grades', count: props.positions.total },
+    { key: 'projects', label: 'Cost Centres & Projects', count: props.projects.length },
+]);
+
+const editingEntityId = ref<number | null>(null);
+const editEntityName = ref('');
+const editEntityTz = ref('');
 
 const editingBranchId = ref<number | null>(null);
 const editBranchCode = ref('');
@@ -72,356 +88,341 @@ const posForm = useForm({
     title: '',
     budgeted_headcount: 1,
 });
-
-const startEditBranch = (b: { id: number; code: string; name: string }): void => {
-    editingBranchId.value = b.id;
-    editBranchCode.value = b.code;
-    editBranchName.value = b.name;
-};
-
-const saveBranch = (id: number): void => {
-    router.patch(`/organization/branches/${id}`, { code: editBranchCode.value, name: editBranchName.value }, {
-        onSuccess: () => { editingBranchId.value = null; },
-    });
-};
-
-const startEditDept = (d: { id: number; code: string; name: string }): void => {
-    editingDeptId.value = d.id;
-    editDeptCode.value = d.code;
-    editDeptName.value = d.name;
-};
-
-const saveDept = (id: number): void => {
-    router.patch(`/organization/departments/${id}`, { code: editDeptCode.value, name: editDeptName.value }, {
-        onSuccess: () => { editingDeptId.value = null; },
-    });
-};
-
-const startEditPos = (p: { id: number; code: string; title: string }): void => {
-    editingPosId.value = p.id;
-    editPosCode.value = p.code;
-    editPosTitle.value = p.title;
-};
-
-const savePos = (id: number): void => {
-    router.patch(`/organization/job-positions/${id}`, { code: editPosCode.value, title: editPosTitle.value }, {
-        onSuccess: () => { editingPosId.value = null; },
-    });
-};
 </script>
 
 <template>
     <AppLayout>
-        <div class="space-y-6">
+        <div class="space-y-5">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Organization Hierarchy, Cost Centres & Projects (Full CRUD & Pagination)</h1>
-                <p class="text-sm text-slate-500">Create, edit/modify, and delete branches, departments, teams, cost centres, projects, job grades, and positions.</p>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Organization Hierarchy, Cost Centres & Projects</h1>
+                <p class="text-sm text-slate-500">Select any organizational unit from the dropdown below to create, modify, delete, and browse paginated records.</p>
             </div>
 
-            
-            <!-- Create Legal Entity / Subsidiary -->
-            <Card>
-                <CardHeader><CardTitle class="text-base">Register New Country Legal Entity / Subsidiary</CardTitle></CardHeader>
-                <CardContent>
-                    <form class="grid grid-cols-1 md:grid-cols-6 gap-2 text-xs" @submit.prevent="leForm.post('/organization/legal-entities', { onSuccess: () => leForm.reset('code', 'legal_name', 'registration_number') })">
-                        <select v-model="leForm.country_id" class="rounded-md border border-slate-300 px-2 py-1.5">
+            <ModuleSectionSwitcher v-model="activeSection" title="Select Organization Module" :sections="sections" />
+
+            <!-- 1. DEPARTMENTS -->
+            <Card v-if="activeSection === 'departments'">
+                <CardHeader>
+                    <CardTitle class="text-base">Departments ({{ departments.total }})</CardTitle>
+                    <CardDescription>Page {{ departments.current_page }} of {{ departments.last_page }} · Create a department and manage all existing departments below.</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <form class="grid grid-cols-1 md:grid-cols-4 gap-2.5 border-b pb-4" @submit.prevent="deptForm.post('/organization/departments', { onSuccess: () => deptForm.reset('code', 'name') })">
+                        <select v-model="deptForm.legal_entity_id" class="rounded-md border border-slate-300 px-3 py-2 text-sm">
+                            <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }} - {{ le.legal_name }}</option>
+                        </select>
+                        <Input v-model="deptForm.code" placeholder="Code (e.g. ENG)" required />
+                        <Input v-model="deptForm.name" placeholder="Department Name (e.g. Engineering)" required />
+                        <Button type="submit">Create Department</Button>
+                    </form>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="border-b bg-slate-50 text-slate-600">
+                                <tr>
+                                    <th class="p-2.5">Code</th>
+                                    <th class="p-2.5">Department Name</th>
+                                    <th class="p-2.5">Legal Entity</th>
+                                    <th class="p-2.5 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-for="d in departments.data" :key="d.id">
+                                    <td class="p-2.5 font-mono font-semibold">
+                                        <Input v-if="editingDeptId === d.id" v-model="editDeptCode" class="h-7 text-xs" />
+                                        <span v-else>{{ d.code }}</span>
+                                    </td>
+                                    <td class="p-2.5">
+                                        <Input v-if="editingDeptId === d.id" v-model="editDeptName" class="h-7 text-xs" />
+                                        <span v-else>{{ d.name }}</span>
+                                    </td>
+                                    <td class="p-2.5"><Badge variant="outline">{{ d.legal_entity_code }}</Badge></td>
+                                    <td class="p-2.5 text-right space-x-2">
+                                        <template v-if="editingDeptId === d.id">
+                                            <Button size="sm" @click="router.patch(`/organization/departments/${d.id}`, { code: editDeptCode, name: editDeptName }, { onSuccess: () => { editingDeptId = null; } })">Save</Button>
+                                            <Button size="sm" variant="ghost" @click="editingDeptId = null">Cancel</Button>
+                                        </template>
+                                        <template v-else>
+                                            <button type="button" class="text-emerald-700 font-medium underline" @click="() => { editingDeptId = d.id; editDeptCode = d.code; editDeptName = d.name; }">Edit</button>
+                                            <button type="button" class="text-red-600 font-medium underline" @click="router.delete(`/organization/departments/${d.id}`)">Delete</button>
+                                        </template>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div v-if="departments.last_page > 1" class="flex flex-wrap gap-1 pt-2 text-xs">
+                        <template v-for="(lnk, i) in departments.links" :key="i">
+                            <Link v-if="lnk.url" :href="lnk.url" class="px-2.5 py-1 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white'" v-html="lnk.label" />
+                        </template>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 2. BRANCHES -->
+            <Card v-if="activeSection === 'branches'">
+                <CardHeader>
+                    <CardTitle class="text-base">Branches & Locations ({{ branches.total }})</CardTitle>
+                    <CardDescription>Page {{ branches.current_page }} of {{ branches.last_page }}</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <form class="grid grid-cols-1 md:grid-cols-4 gap-2.5 border-b pb-4" @submit.prevent="branchForm.post('/organization/branches', { onSuccess: () => branchForm.reset('code', 'name') })">
+                        <select v-model="branchForm.legal_entity_id" class="rounded-md border border-slate-300 px-3 py-2 text-sm">
+                            <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }} - {{ le.legal_name }}</option>
+                        </select>
+                        <Input v-model="branchForm.code" placeholder="Branch Code (e.g. BR-NYC)" required />
+                        <Input v-model="branchForm.name" placeholder="Branch Name (e.g. New York HQ)" required />
+                        <Button type="submit">Create Branch</Button>
+                    </form>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="border-b bg-slate-50 text-slate-600">
+                                <tr>
+                                    <th class="p-2.5">Code</th>
+                                    <th class="p-2.5">Branch Name</th>
+                                    <th class="p-2.5">Legal Entity</th>
+                                    <th class="p-2.5">Timezone</th>
+                                    <th class="p-2.5 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-for="b in branches.data" :key="b.id">
+                                    <td class="p-2.5 font-mono font-semibold">
+                                        <Input v-if="editingBranchId === b.id" v-model="editBranchCode" class="h-7 text-xs" />
+                                        <span v-else>{{ b.code }}</span>
+                                    </td>
+                                    <td class="p-2.5">
+                                        <Input v-if="editingBranchId === b.id" v-model="editBranchName" class="h-7 text-xs" />
+                                        <span v-else>{{ b.name }}</span>
+                                    </td>
+                                    <td class="p-2.5"><Badge variant="outline">{{ b.legal_entity_code }}</Badge></td>
+                                    <td class="p-2.5 font-mono">{{ b.timezone }}</td>
+                                    <td class="p-2.5 text-right space-x-2">
+                                        <template v-if="editingBranchId === b.id">
+                                            <Button size="sm" @click="router.patch(`/organization/branches/${b.id}`, { code: editBranchCode, name: editBranchName }, { onSuccess: () => { editingBranchId = null; } })">Save</Button>
+                                            <Button size="sm" variant="ghost" @click="editingBranchId = null">Cancel</Button>
+                                        </template>
+                                        <template v-else>
+                                            <button type="button" class="text-emerald-700 font-medium underline" @click="() => { editingBranchId = b.id; editBranchCode = b.code; editBranchName = b.name; }">Edit</button>
+                                            <button type="button" class="text-red-600 font-medium underline" @click="router.delete(`/organization/branches/${b.id}`)">Delete</button>
+                                        </template>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div v-if="branches.last_page > 1" class="flex flex-wrap gap-1 pt-2 text-xs">
+                        <template v-for="(lnk, i) in branches.links" :key="i">
+                            <Link v-if="lnk.url" :href="lnk.url" class="px-2.5 py-1 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white'" v-html="lnk.label" />
+                        </template>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 3. LEGAL ENTITIES -->
+            <Card v-if="activeSection === 'entities'">
+                <CardHeader>
+                    <CardTitle class="text-base">Country Legal Entities & Subsidiaries ({{ legalEntities.length }})</CardTitle>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <form class="grid grid-cols-1 md:grid-cols-6 gap-2 text-xs border-b pb-4" @submit.prevent="leForm.post('/organization/legal-entities', { onSuccess: () => leForm.reset('code', 'legal_name', 'registration_number') })">
+                        <select v-model="leForm.country_id" class="rounded-md border border-slate-300 px-2 py-2">
                             <option v-for="c in countries ?? []" :key="c.id" :value="c.id">{{ c.name }}</option>
                         </select>
-                        <select v-model="leForm.base_currency_id" class="rounded-md border border-slate-300 px-2 py-1.5">
+                        <select v-model="leForm.base_currency_id" class="rounded-md border border-slate-300 px-2 py-2">
                             <option v-for="cur in currencies ?? []" :key="cur.id" :value="cur.id">{{ cur.code }}</option>
                         </select>
                         <Input v-model="leForm.code" placeholder="LE-DE-01" required />
                         <Input v-model="leForm.legal_name" placeholder="Noor Staffing GmbH" required />
                         <Input v-model="leForm.timezone" placeholder="Europe/Berlin" required />
-                        <Button type="submit" size="sm">Create Legal Entity</Button>
+                        <Button type="submit">Create Entity</Button>
                     </form>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div v-for="le in legalEntities" :key="le.id" class="p-3.5 rounded-lg border bg-slate-50 flex items-center justify-between gap-2">
+                            <div v-if="editingEntityId === le.id" class="flex-1 space-y-1.5">
+                                <Input v-model="editEntityName" class="h-7 text-xs" />
+                                <Input v-model="editEntityTz" class="h-7 text-xs" />
+                                <div class="flex gap-1.5">
+                                    <Button size="sm" @click="router.patch(`/organization/legal-entities/${le.id}`, { legal_name: editEntityName, timezone: editEntityTz }, { onSuccess: () => { editingEntityId = null; } })">Save</Button>
+                                    <Button size="sm" variant="ghost" @click="editingEntityId = null">Cancel</Button>
+                                </div>
+                            </div>
+                            <template v-else>
+                                <div>
+                                    <p class="font-bold text-sm text-slate-900">{{ le.legal_name }}</p>
+                                    <p class="text-slate-500">{{ le.code }} · {{ le.country_name }} · {{ le.currency_code }} ({{ le.timezone }})</p>
+                                </div>
+                                <button type="button" class="text-emerald-700 font-medium underline" @click="() => { editingEntityId = le.id; editEntityName = le.legal_name; editEntityTz = le.timezone; }">Edit</button>
+                            </template>
+                        </div>
+                    </div>
                 </CardContent>
             </Card>
 
-            <!-- Row 1: Branches, Departments, Teams -->
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Add Branch</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="branchForm.post('/organization/branches', { onSuccess: () => branchForm.reset('code', 'name') })">
-                            <select v-model="branchForm.legal_entity_id" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                                <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }} - {{ le.legal_name }}</option>
-                            </select>
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="branchForm.code" placeholder="BR-CTG" required />
-                                <Input v-model="branchForm.name" placeholder="Chattogram Hub" required />
-                            </div>
-                            <Button type="submit" size="sm">Create Branch</Button>
-                        </form>
-                    </CardContent>
-                </Card>
+            <!-- 4. TEAMS & SQUADS -->
+            <Card v-if="activeSection === 'teams'">
+                <CardHeader><CardTitle class="text-base">Teams & Squads ({{ teams.length }})</CardTitle></CardHeader>
+                <CardContent class="space-y-4">
+                    <form class="grid grid-cols-1 md:grid-cols-4 gap-2.5 border-b pb-4" @submit.prevent="teamForm.post('/organization/teams', { onSuccess: () => teamForm.reset('code', 'name') })">
+                        <select v-model="teamForm.department_id" class="rounded-md border border-slate-300 px-3 py-2 text-sm" required>
+                            <option v-for="d in departments.data" :key="d.id" :value="d.id">{{ d.legal_entity_code }} · {{ d.name }}</option>
+                        </select>
+                        <Input v-model="teamForm.code" placeholder="TM-CORE" required />
+                        <Input v-model="teamForm.name" placeholder="Core Platform Squad" required />
+                        <Button type="submit" :disabled="departments.data.length === 0">Create Team</Button>
+                    </form>
 
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Add Department</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="deptForm.post('/organization/departments', { onSuccess: () => deptForm.reset('code', 'name') })">
-                            <select v-model="deptForm.legal_entity_id" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                                <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }} - {{ le.legal_name }}</option>
-                            </select>
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="deptForm.code" placeholder="ENG" required />
-                                <Input v-model="deptForm.name" placeholder="Engineering" required />
-                            </div>
-                            <Button type="submit" size="sm">Create Department</Button>
-                        </form>
-                    </CardContent>
-                </Card>
+                    <div class="space-y-2 text-xs">
+                        <div v-for="t in teams" :key="t.id" class="p-2.5 rounded bg-slate-50 border flex justify-between items-center">
+                            <span><strong>{{ t.code }}</strong> · {{ t.name }} <span class="text-slate-500">({{ t.department_name }})</span></span>
+                            <button type="button" class="text-red-600 font-medium underline" @click="router.delete(`/organization/teams/${t.id}`)">Delete</button>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
 
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Add Squad / Team</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="teamForm.post('/organization/teams', { onSuccess: () => teamForm.reset('code', 'name') })">
-                            <select v-model="teamForm.department_id" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" required>
-                                <option v-for="d in departments.data" :key="d.id" :value="d.id">{{ d.legal_entity_code }} · {{ d.name }}</option>
-                            </select>
+            <!-- 5. JOB POSITIONS & GRADES -->
+            <Card v-if="activeSection === 'positions'">
+                <CardHeader>
+                    <CardTitle class="text-base">Job Positions ({{ positions.total }}) & Job Grades ({{ jobGrades.length }})</CardTitle>
+                    <CardDescription>Page {{ positions.current_page }} of {{ positions.last_page }}</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 border-b pb-4">
+                        <form class="space-y-2" @submit.prevent="posForm.post('/organization/job-positions', { onSuccess: () => posForm.reset('code', 'title') })">
+                            <p class="text-xs font-semibold text-slate-700">Create Job Position</p>
                             <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="teamForm.code" placeholder="TM-CORE" required />
-                                <Input v-model="teamForm.name" placeholder="Core Platform Squad" required />
-                            </div>
-                            <Button type="submit" size="sm" :disabled="departments.data.length === 0">Create Team</Button>
-                        </form>
-                    </CardContent>
-                </Card>
-            </div>
-
-            <!-- Row 2: Cost Centres, Projects & Project Assignments -->
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Add Cost Centre</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="ccForm.post('/organization/cost-centres', { onSuccess: () => ccForm.reset('code', 'name') })">
-                            <select v-model="ccForm.legal_entity_id" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                                <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }} - {{ le.legal_name }}</option>
-                            </select>
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="ccForm.code" placeholder="CC-400" required />
-                                <Input v-model="ccForm.name" placeholder="R&D Cost Centre" required />
-                            </div>
-                            <Button type="submit" size="sm">Create Cost Centre</Button>
-                        </form>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Create Client / Internal Project</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="projectForm.post('/organization/projects', { onSuccess: () => projectForm.reset('code', 'name') })">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="projectForm.legal_entity_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
+                                <select v-model="posForm.legal_entity_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
                                     <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }}</option>
                                 </select>
-                                <select v-model="projectForm.cost_centre_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
-                                    <option value="">No Cost Centre</option>
-                                    <option v-for="cc in costCentres" :key="cc.id" :value="cc.id">{{ cc.code }}</option>
-                                </select>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="projectForm.code" placeholder="PRJ-ERP" class="text-xs" required />
-                                <Input v-model="projectForm.name" placeholder="Global ERP Rollout" class="text-xs" required />
-                            </div>
-                            <Button type="submit" size="sm">Create Project</Button>
-                        </form>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Assign Employee to Project</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="assignProjectForm.post('/organization/projects/assign')">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="assignProjectForm.project_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs" required>
-                                    <option v-for="pr in projects" :key="pr.id" :value="pr.id">{{ pr.code }} - {{ pr.name }}</option>
-                                </select>
-                                <select v-model="assignProjectForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs" required>
-                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
-                                </select>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="assignProjectForm.role_name" placeholder="Project Role" class="text-xs" required />
-                                <Input v-model="assignProjectForm.allocation_percentage" type="number" min="5" max="100" class="text-xs" required />
-                            </div>
-                            <Button type="submit" size="sm" :disabled="projects.length === 0 || employments.length === 0">Assign to Project</Button>
-                        </form>
-                    </CardContent>
-                </Card>
-            </div>
-
-            <!-- Row 3: Job Grades & Job Positions -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Add Job Grade / Band</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="gradeForm.post('/organization/job-grades', { onSuccess: () => gradeForm.reset('code', 'name') })">
-                            <div class="grid grid-cols-3 gap-2">
-                                <Input v-model="gradeForm.code" placeholder="L5" required />
-                                <Input v-model="gradeForm.name" placeholder="Senior Band" required />
-                                <Input v-model="gradeForm.rank_order" type="number" min="1" required />
-                            </div>
-                            <Button type="submit" size="sm">Save Grade</Button>
-                        </form>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Add Job Position</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="posForm.post('/organization/job-positions', { onSuccess: () => posForm.reset('code', 'title') })">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="posForm.legal_entity_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                                    <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }}</option>
-                                </select>
-                                <select v-model="posForm.department_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                                <select v-model="posForm.department_id" class="rounded-md border border-slate-300 px-2 py-1.5 text-xs">
                                     <option value="">No Dept</option>
                                     <option v-for="d in departments.data" :key="d.id" :value="d.id">{{ d.name }}</option>
                                 </select>
                             </div>
                             <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="posForm.code" placeholder="POS-SWE-01" required />
-                                <Input v-model="posForm.title" placeholder="Senior Engineer" required />
+                                <Input v-model="posForm.code" placeholder="POS-SWE-01" class="text-xs" required />
+                                <Input v-model="posForm.title" placeholder="Senior Engineer" class="text-xs" required />
                             </div>
                             <Button type="submit" size="sm">Create Position</Button>
                         </form>
-                    </CardContent>
-                </Card>
-            </div>
 
-            <!-- Paginated CRUD Tables for Branches, Departments & Positions -->
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
-                <Card>
-                    <CardHeader>
-                        <CardTitle class="text-base">Branches ({{ branches.total }})</CardTitle>
-                        <CardDescription>Page {{ branches.current_page }} of {{ branches.last_page }}</CardDescription>
-                    </CardHeader>
-                    <CardContent class="space-y-2">
-                        <div v-for="b in branches.data" :key="b.id" class="p-2 rounded bg-slate-50 border">
-                            <div v-if="editingBranchId === b.id" class="space-y-1.5">
-                                <Input v-model="editBranchCode" class="h-7 text-xs" />
-                                <Input v-model="editBranchName" class="h-7 text-xs" />
-                                <div class="flex gap-1">
-                                    <Button size="sm" @click="saveBranch(b.id)">Save</Button>
-                                    <Button size="sm" variant="ghost" @click="editingBranchId = null">Cancel</Button>
-                                </div>
+                        <form class="space-y-2" @submit.prevent="gradeForm.post('/organization/job-grades', { onSuccess: () => gradeForm.reset('code', 'name') })">
+                            <p class="text-xs font-semibold text-slate-700">Create Job Grade / Band</p>
+                            <div class="grid grid-cols-3 gap-2">
+                                <Input v-model="gradeForm.code" placeholder="L5" class="text-xs" required />
+                                <Input v-model="gradeForm.name" placeholder="Senior Band" class="text-xs" required />
+                                <Input v-model="gradeForm.rank_order" type="number" min="1" class="text-xs" required />
                             </div>
-                            <div v-else class="flex items-center justify-between">
-                                <span><strong>{{ b.code }}</strong> · {{ b.name }} ({{ b.legal_entity_code }})</span>
-                                <div class="space-x-1.5">
-                                    <button type="button" class="text-emerald-700 underline" @click="startEditBranch(b)">Edit</button>
-                                    <button type="button" class="text-red-600 underline" @click="router.delete(`/organization/branches/${b.id}`)">Delete</button>
-                                </div>
-                            </div>
-                        </div>
-                        <div v-if="branches.last_page > 1" class="flex flex-wrap gap-1 pt-2">
-                            <template v-for="(lnk, i) in branches.links" :key="i">
-                                <Link v-if="lnk.url" :href="lnk.url" class="px-2 py-0.5 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : ''" v-html="lnk.label" />
-                            </template>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader>
-                        <CardTitle class="text-base">Departments ({{ departments.total }})</CardTitle>
-                        <CardDescription>Page {{ departments.current_page }} of {{ departments.last_page }}</CardDescription>
-                    </CardHeader>
-                    <CardContent class="space-y-2">
-                        <div v-for="d in departments.data" :key="d.id" class="p-2 rounded bg-slate-50 border">
-                            <div v-if="editingDeptId === d.id" class="space-y-1.5">
-                                <Input v-model="editDeptCode" class="h-7 text-xs" />
-                                <Input v-model="editDeptName" class="h-7 text-xs" />
-                                <div class="flex gap-1">
-                                    <Button size="sm" @click="saveDept(d.id)">Save</Button>
-                                    <Button size="sm" variant="ghost" @click="editingDeptId = null">Cancel</Button>
-                                </div>
-                            </div>
-                            <div v-else class="flex items-center justify-between">
-                                <span><strong>{{ d.code }}</strong> · {{ d.name }} ({{ d.legal_entity_code }})</span>
-                                <div class="space-x-1.5">
-                                    <button type="button" class="text-emerald-700 underline" @click="startEditDept(d)">Edit</button>
-                                    <button type="button" class="text-red-600 underline" @click="router.delete(`/organization/departments/${d.id}`)">Delete</button>
-                                </div>
-                            </div>
-                        </div>
-                        <div v-if="departments.last_page > 1" class="flex flex-wrap gap-1 pt-2">
-                            <template v-for="(lnk, i) in departments.links" :key="i">
-                                <Link v-if="lnk.url" :href="lnk.url" class="px-2 py-0.5 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : ''" v-html="lnk.label" />
-                            </template>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader>
-                        <CardTitle class="text-base">Job Positions ({{ positions.total }})</CardTitle>
-                        <CardDescription>Page {{ positions.current_page }} of {{ positions.last_page }}</CardDescription>
-                    </CardHeader>
-                    <CardContent class="space-y-2">
-                        <div v-for="p in positions.data" :key="p.id" class="p-2 rounded bg-slate-50 border">
-                            <div v-if="editingPosId === p.id" class="space-y-1.5">
-                                <Input v-model="editPosCode" class="h-7 text-xs" />
-                                <Input v-model="editPosTitle" class="h-7 text-xs" />
-                                <div class="flex gap-1">
-                                    <Button size="sm" @click="savePos(p.id)">Save</Button>
-                                    <Button size="sm" variant="ghost" @click="editingPosId = null">Cancel</Button>
-                                </div>
-                            </div>
-                            <div v-else class="flex items-center justify-between">
-                                <span><strong>{{ p.code }}</strong> · {{ p.title }} ({{ p.legal_entity_code }})</span>
-                                <div class="space-x-1.5">
-                                    <button type="button" class="text-emerald-700 underline" @click="startEditPos(p)">Edit</button>
-                                    <button type="button" class="text-red-600 underline" @click="router.delete(`/organization/job-positions/${p.id}`)">Delete</button>
-                                </div>
-                            </div>
-                        </div>
-                        <div v-if="positions.last_page > 1" class="flex flex-wrap gap-1 pt-2">
-                            <template v-for="(lnk, i) in positions.links" :key="i">
-                                <Link v-if="lnk.url" :href="lnk.url" class="px-2 py-0.5 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : ''" v-html="lnk.label" />
-                            </template>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
-
-            <!-- Interactive Organization Tree & Active Project Roster -->
-            <Card>
-                <CardHeader>
-                    <CardTitle class="text-base">Multi-Country Organizational Tree ({{ legalEntities.length }} Legal Entities) & Active Projects ({{ projects.length }})</CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-4 text-xs">
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div v-for="le in legalEntities" :key="le.id" class="p-4 rounded-lg border bg-white space-y-2">
-                            <div class="flex items-center justify-between border-b pb-2">
-                                <div>
-                                    <p class="font-bold text-sm text-slate-900">{{ le.legal_name }}</p>
-                                    <p class="text-slate-500">{{ le.code }} · {{ le.country_name }} · {{ le.currency_code }} ({{ le.timezone }})</p>
-                                </div>
-                                <Badge>Active</Badge>
-                            </div>
-                            <div>
-                                <p class="font-semibold text-slate-700">Teams & Cost Centres:</p>
-                                <div class="flex flex-wrap gap-1.5 mt-1">
-                                    <Badge v-for="t in teams" :key="t.id" variant="outline">
-                                        {{ t.name }}
-                                        <button type="button" class="ml-1 text-red-600" @click="router.delete(`/organization/teams/${t.id}`)">×</button>
-                                    </Badge>
-                                    <Badge v-for="cc in costCentres.filter(x => x.legal_entity_id === le.id)" :key="cc.id" variant="secondary">
-                                        {{ cc.code }}: {{ cc.name }}
-                                        <button type="button" class="ml-1 text-red-600" @click="router.delete(`/organization/cost-centres/${cc.id}`)">×</button>
-                                    </Badge>
-                                </div>
-                            </div>
-                        </div>
+                            <Button type="submit" size="sm" variant="secondary">Save Grade</Button>
+                        </form>
                     </div>
 
-                    <div v-if="projects.length > 0" class="border-t pt-3 space-y-1.5">
-                        <p class="font-semibold text-slate-800">Active Projects</p>
-                        <div v-for="pr in projects" :key="pr.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
-                            <span><strong>{{ pr.code }}</strong> — {{ pr.name }} ({{ pr.legal_entity_code }})</span>
-                            <button type="button" class="text-red-600 underline" @click="router.delete(`/organization/projects/${pr.id}`)">Delete Project</button>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="border-b bg-slate-50 text-slate-600">
+                                <tr>
+                                    <th class="p-2.5">Code</th>
+                                    <th class="p-2.5">Position Title</th>
+                                    <th class="p-2.5">Entity</th>
+                                    <th class="p-2.5">Department</th>
+                                    <th class="p-2.5 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-for="p in positions.data" :key="p.id">
+                                    <td class="p-2.5 font-mono font-semibold">
+                                        <Input v-if="editingPosId === p.id" v-model="editPosCode" class="h-7 text-xs" />
+                                        <span v-else>{{ p.code }}</span>
+                                    </td>
+                                    <td class="p-2.5">
+                                        <Input v-if="editingPosId === p.id" v-model="editPosTitle" class="h-7 text-xs" />
+                                        <span v-else>{{ p.title }}</span>
+                                    </td>
+                                    <td class="p-2.5"><Badge variant="outline">{{ p.legal_entity_code }}</Badge></td>
+                                    <td class="p-2.5">{{ p.department_name ?? '—' }}</td>
+                                    <td class="p-2.5 text-right space-x-2">
+                                        <template v-if="editingPosId === p.id">
+                                            <Button size="sm" @click="router.patch(`/organization/job-positions/${p.id}`, { code: editPosCode, title: editPosTitle }, { onSuccess: () => { editingPosId = null; } })">Save</Button>
+                                            <Button size="sm" variant="ghost" @click="editingPosId = null">Cancel</Button>
+                                        </template>
+                                        <template v-else>
+                                            <button type="button" class="text-emerald-700 font-medium underline" @click="() => { editingPosId = p.id; editPosCode = p.code; editPosTitle = p.title; }">Edit</button>
+                                            <button type="button" class="text-red-600 font-medium underline" @click="router.delete(`/organization/job-positions/${p.id}`)">Delete</button>
+                                        </template>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div v-if="positions.last_page > 1" class="flex flex-wrap gap-1 pt-2 text-xs">
+                        <template v-for="(lnk, i) in positions.links" :key="i">
+                            <Link v-if="lnk.url" :href="lnk.url" class="px-2.5 py-1 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white'" v-html="lnk.label" />
+                        </template>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 6. COST CENTRES & PROJECTS -->
+            <Card v-if="activeSection === 'projects'">
+                <CardHeader><CardTitle class="text-base">Cost Centres ({{ costCentres.length }}), Projects ({{ projects.length }}) & Employee Allocations</CardTitle></CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 border-b pb-4">
+                        <form class="space-y-2" @submit.prevent="ccForm.post('/organization/cost-centres', { onSuccess: () => ccForm.reset('code', 'name') })">
+                            <p class="font-semibold text-slate-700">1. Add Cost Centre</p>
+                            <select v-model="ccForm.legal_entity_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                                <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }}</option>
+                            </select>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <Input v-model="ccForm.code" placeholder="CC-400" required />
+                                <Input v-model="ccForm.name" placeholder="R&D Cost Centre" required />
+                            </div>
+                            <Button type="submit" size="sm">Create Cost Centre</Button>
+                        </form>
+
+                        <form class="space-y-2" @submit.prevent="projectForm.post('/organization/projects', { onSuccess: () => projectForm.reset('code', 'name') })">
+                            <p class="font-semibold text-slate-700">2. Create Project</p>
+                            <select v-model="projectForm.legal_entity_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                                <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }}</option>
+                            </select>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <Input v-model="projectForm.code" placeholder="PRJ-ERP" required />
+                                <Input v-model="projectForm.name" placeholder="Global ERP Rollout" required />
+                            </div>
+                            <Button type="submit" size="sm">Create Project</Button>
+                        </form>
+
+                        <form class="space-y-2" @submit.prevent="assignProjectForm.post('/organization/projects/assign')">
+                            <p class="font-semibold text-slate-700">3. Assign Employee to Project</p>
+                            <select v-model="assignProjectForm.project_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
+                                <option v-for="pr in projects" :key="pr.id" :value="pr.id">{{ pr.code }} - {{ pr.name }}</option>
+                            </select>
+                            <select v-model="assignProjectForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
+                            <Button type="submit" size="sm" :disabled="projects.length === 0 || employments.length === 0">Assign</Button>
+                        </form>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div class="space-y-1.5">
+                            <p class="font-semibold text-slate-800">Active Projects</p>
+                            <div v-for="pr in projects" :key="pr.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                                <span><strong>{{ pr.code }}</strong> — {{ pr.name }} ({{ pr.legal_entity_code }})</span>
+                                <button type="button" class="text-red-600 underline" @click="router.delete(`/organization/projects/${pr.id}`)">Delete</button>
+                            </div>
+                        </div>
+                        <div class="space-y-1.5">
+                            <p class="font-semibold text-slate-800">Cost Centres</p>
+                            <div v-for="cc in costCentres" :key="cc.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                                <span><strong>{{ cc.code }}</strong> — {{ cc.name }} ({{ cc.legal_entity_code }})</span>
+                                <button type="button" class="text-red-600 underline" @click="router.delete(`/organization/cost-centres/${cc.id}`)">Delete</button>
+                            </div>
                         </div>
                     </div>
                 </CardContent>

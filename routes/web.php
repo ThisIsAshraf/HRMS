@@ -153,6 +153,8 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/leave-attendance', [LeaveAndAttendanceController::class, 'index'])->name('leave-attendance.index');
     Route::post('/leave-attendance/holidays', [LeaveAndAttendanceController::class, 'storeHoliday'])->name('leave.holidays.store');
     Route::post('/leave-attendance/shifts', [LeaveAndAttendanceController::class, 'storeShift'])->name('attendance.shifts.store');
+    Route::delete('/leave-attendance/shifts/{id}', [LeaveAndAttendanceController::class, 'destroyShift'])->name('attendance.shifts.destroy');
+    Route::delete('/leave-attendance/holidays/{id}', [LeaveAndAttendanceController::class, 'destroyHoliday'])->name('leave.holidays.destroy');
     Route::post('/leave-attendance/shift-assignments', [LeaveAndAttendanceController::class, 'assignShift'])->name('attendance.shifts.assign');
     Route::post('/leave-attendance/corrections', [LeaveAndAttendanceController::class, 'storeCorrection'])->name('attendance.corrections.store');
     Route::post('/leave-attendance/corrections/{uuid}/decide', [LeaveAndAttendanceController::class, 'decideCorrection'])->name('attendance.corrections.decide');
@@ -180,6 +182,7 @@ Route::middleware('auth')->group(function (): void {
     // Recruitment (ATS), Interviews, Offers, Onboarding & Offboarding
     Route::get('/recruitment', [RecruitmentAndLifecycleController::class, 'index'])->name('recruitment.index');
     Route::post('/recruitment/openings', [RecruitmentAndLifecycleController::class, 'storeOpening'])->name('recruitment.openings.store');
+    Route::delete('/recruitment/openings/{id}', [RecruitmentAndLifecycleController::class, 'destroyOpening'])->name('recruitment.openings.destroy');
     Route::post('/recruitment/applications', [RecruitmentAndLifecycleController::class, 'storeApplication'])->name('recruitment.applications.store');
     Route::post('/recruitment/applications/{uuid}/stage', [RecruitmentAndLifecycleController::class, 'advanceStage'])->name('recruitment.applications.stage');
     Route::post('/recruitment/interviews', [RecruitmentAndLifecycleController::class, 'scheduleInterview'])->name('recruitment.interviews.store');
@@ -202,6 +205,13 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/talent-expenses/reviews/{uuid}/rate', [TalentAndExpensesController::class, 'submitReviewRating'])->name('talent-expenses.reviews.rate');
     Route::post('/talent-expenses/goals', [TalentAndExpensesController::class, 'storeGoal'])->name('talent-expenses.goals.store');
     Route::post('/talent-expenses/courses', [TalentAndExpensesController::class, 'storeCourseAndSession'])->name('talent-expenses.courses.store');
+    Route::patch('/talent-expenses/courses/{id}', [TalentAndExpensesController::class, 'updateCourse'])->name('talent-expenses.courses.update');
+    Route::delete('/talent-expenses/courses/{id}', [TalentAndExpensesController::class, 'destroyCourse'])->name('talent-expenses.courses.destroy');
+    Route::delete('/talent-expenses/goals/{id}', [TalentAndExpensesController::class, 'destroyGoal'])->name('talent-expenses.goals.destroy');
+    Route::delete('/talent-expenses/pips/{uuid}', [TalentAndExpensesController::class, 'destroyPip'])->name('talent-expenses.pips.destroy');
+    Route::delete('/talent-expenses/development-plans/{uuid}', [TalentAndExpensesController::class, 'destroyDevelopmentPlan'])->name('talent-expenses.dev-plans.destroy');
+    Route::delete('/talent-expenses/skills/{id}', [TalentAndExpensesController::class, 'destroySkill'])->name('talent-expenses.skills.destroy');
+    Route::delete('/talent-expenses/certifications/{id}', [TalentAndExpensesController::class, 'destroyCertification'])->name('talent-expenses.certifications.destroy');
     Route::post('/talent-expenses/enrollments', [TalentAndExpensesController::class, 'enrollTraining'])->name('talent-expenses.enrollments.store');
     Route::post('/talent-expenses/certifications', [TalentAndExpensesController::class, 'storeCertification'])->name('talent-expenses.certifications.store');
     Route::post('/talent-expenses/pips', [TalentAndExpensesController::class, 'storePip'])->name('talent-expenses.pips.store');

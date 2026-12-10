@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { router, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import ModuleSectionSwitcher from '@/components/ModuleSectionSwitcher.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+
+interface Paginated<T> {
+    data: T[];
+    current_page: number;
+    last_page: number;
+    total: number;
+    links: Array<{ url: string | null; label: string; active: boolean }>;
+}
 
 const props = defineProps<{
     employments: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null }>;
@@ -16,11 +25,26 @@ const props = defineProps<{
     pips: Array<{ id: number; uuid: string; employee_number: string; first_name: string; title: string; start_date: string; end_date: string; status: string }>;
     devPlans: Array<{ id: number; uuid: string; employee_number: string; first_name: string; target_role_or_skill: string; status: string }>;
     employeeSkills: Array<{ id: number; employee_number: string; first_name: string; skill_code: string; skill_name: string; category: string; proficiency_level: number }>;
-    courses: Array<{ id: number; code: string; title: string; duration_hours: string }>;
+    courses: Paginated<{ id: number; code: string; title: string; duration_hours: string; is_mandatory: boolean }>;
     sessions: Array<{ id: number; course_title: string; start_utc: string }>;
     certifications: Array<{ id: number; employee_number: string; first_name: string; certification_name: string; issuing_authority: string; expiry_date: string | null }>;
-    claims: Array<{ id: number; uuid: string; claim_number: string; employee_number: string; first_name: string; title: string; total_claimed_amount: string; total_approved_amount: string | null; currency_code: string; status: string }>;
+    claims: Paginated<{ id: number; uuid: string; claim_number: string; employee_number: string; first_name: string; title: string; total_claimed_amount: string; total_approved_amount: string | null; currency_code: string; status: string }>;
 }>();
+
+const activeSection = ref('training');
+
+const sections = computed(() => [
+    { key: 'training', label: 'Training Courses & Enrolments', count: props.courses.total },
+    { key: 'certifications', label: 'Certifications & Skills Matrix', count: props.certifications.length + props.employeeSkills.length },
+    { key: 'appraisals', label: 'Appraisal Cycles & Ratings', count: props.reviews.length },
+    { key: 'kpis_pips', label: 'KPIs, PIPs & Development Plans', count: props.goals.length + props.pips.length },
+    { key: 'expenses', label: 'Expense Claims & Reimbursements', count: props.claims.total },
+]);
+
+const editingCourseId = ref<number | null>(null);
+const editCourseCode = ref('');
+const editCourseTitle = ref('');
+const editCourseHours = ref('4');
 
 const reviewRatings = ref<Record<string, { self: number; manager: number }>>(
     Object.fromEntries(props.reviews.map((r) => [r.uuid, { self: 4.5, manager: 4.5 }]))
@@ -50,8 +74,8 @@ const skillForm = useForm({
     proficiency_level: 5,
 });
 const courseForm = useForm({
-    code: 'SEC-101',
-    title: 'ISO-27001 & Data Privacy Compliance',
+    code: '',
+    title: '',
     duration_hours: 4,
     is_mandatory: true,
     start_utc: '2026-12-18 10:00:00',
@@ -63,8 +87,8 @@ const enrollForm = useForm({
 });
 const certForm = useForm({
     employment_id: props.employments[0]?.id ?? '',
-    certification_name: 'AWS Solutions Architect',
-    issuing_authority: 'Amazon Web Services',
+    certification_name: '',
+    issuing_authority: '',
     issued_date: '2026-06-01',
     expiry_date: '2027-06-01',
 });
@@ -85,177 +109,255 @@ const claimForm = useForm<{
     expense_date: '2026-12-10',
     description: 'Flight & Airport Transfer',
     claimed_amount: 320,
-    second_description: 'Client Dinner',
-    second_amount: 85,
+    second_description: '',
+    second_amount: 0,
     receipt: null,
 });
 </script>
 
 <template>
     <AppLayout>
-        <div class="space-y-6">
+        <div class="space-y-5">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Performance, PIPs, Development Plans, Skills Matrix, Training & Expenses</h1>
-                <p class="text-sm text-slate-500">Appraisals, KPIs, PIPs, Development Plans, Skills Matrix, Course Enrolments, Certifications, Receipt Uploads & Reimbursements.</p>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Performance, Training & Expenses Management</h1>
+                <p class="text-sm text-slate-500">Use the dropdown selector to switch cleanly between Training, Certifications/Skills, Appraisals, KPIs/PIPs, and Expenses.</p>
             </div>
 
-            <!-- Row 1: Appraisals, PIPs & Development Plans -->
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
-                <Card>
-                    <CardHeader><CardTitle class="text-base">1. Performance Cycle & KPIs</CardTitle></CardHeader>
-                    <CardContent class="space-y-2.5">
-                        <form class="space-y-1.5 border-b pb-2.5" @submit.prevent="cycleForm.post('/talent-expenses/review-cycles')">
-                            <Input v-model="cycleForm.name" placeholder="Appraisal Cycle Name" required />
-                            <Button type="submit" size="sm">Launch Appraisal Cycle</Button>
+            <ModuleSectionSwitcher v-model="activeSection" title="Select Talent / Training / Expense Module" :sections="sections" />
+
+            <!-- 1. TRAINING COURSES & ENROLMENTS -->
+            <Card v-if="activeSection === 'training'">
+                <CardHeader>
+                    <CardTitle class="text-base">Training Programmes & Course Enrolment ({{ courses.total }})</CardTitle>
+                    <CardDescription>Page {{ courses.current_page }} of {{ courses.last_page }} · Newly published courses appear immediately in the table below.</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 border-b pb-4">
+                        <form class="space-y-2" @submit.prevent="courseForm.post('/talent-expenses/courses', { onSuccess: () => courseForm.reset('code', 'title') })">
+                            <p class="text-xs font-semibold text-slate-700">1. Publish New Training Course & Session</p>
+                            <div class="grid grid-cols-3 gap-2">
+                                <Input v-model="courseForm.code" placeholder="Code (SEC-101)" required />
+                                <Input v-model="courseForm.title" placeholder="Course Title" class="col-span-2" required />
+                            </div>
+                            <div class="grid grid-cols-3 gap-2">
+                                <Input v-model="courseForm.duration_hours" type="number" step="0.5" placeholder="Hours" required />
+                                <Input v-model="courseForm.start_utc" placeholder="YYYY-MM-DD HH:MM:SS" required />
+                                <Button type="submit">Publish Course</Button>
+                            </div>
                         </form>
-                        <form class="space-y-1.5" @submit.prevent="goalForm.post('/talent-expenses/goals')">
-                            <select v-model="goalForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+
+                        <form class="space-y-2" @submit.prevent="enrollForm.post('/talent-expenses/enrollments')">
+                            <p class="text-xs font-semibold text-slate-700">2. Enroll Employee in Training Session</p>
+                            <select v-model="enrollForm.training_session_id" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" required>
+                                <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.course_title }}</option>
+                            </select>
+                            <div class="flex gap-2">
+                                <select v-model="enrollForm.employment_id" class="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm" required>
+                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                                </select>
+                                <Button type="submit" variant="secondary" :disabled="sessions.length === 0">Enroll</Button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="border-b bg-slate-50 text-slate-600">
+                                <tr>
+                                    <th class="p-2.5">Course Code</th>
+                                    <th class="p-2.5">Title</th>
+                                    <th class="p-2.5">Duration (Hrs)</th>
+                                    <th class="p-2.5 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-for="c in courses.data" :key="c.id">
+                                    <td class="p-2.5 font-mono font-semibold">
+                                        <Input v-if="editingCourseId === c.id" v-model="editCourseCode" class="h-7 text-xs" />
+                                        <span v-else>{{ c.code }}</span>
+                                    </td>
+                                    <td class="p-2.5">
+                                        <Input v-if="editingCourseId === c.id" v-model="editCourseTitle" class="h-7 text-xs" />
+                                        <span v-else>{{ c.title }}</span>
+                                    </td>
+                                    <td class="p-2.5">
+                                        <Input v-if="editingCourseId === c.id" v-model="editCourseHours" type="number" step="0.5" class="h-7 w-20 text-xs" />
+                                        <span v-else>{{ c.duration_hours }}h</span>
+                                    </td>
+                                    <td class="p-2.5 text-right space-x-2">
+                                        <template v-if="editingCourseId === c.id">
+                                            <Button size="sm" @click="router.patch(`/talent-expenses/courses/${c.id}`, { code: editCourseCode, title: editCourseTitle, duration_hours: editCourseHours }, { onSuccess: () => { editingCourseId = null; } })">Save</Button>
+                                            <Button size="sm" variant="ghost" @click="editingCourseId = null">Cancel</Button>
+                                        </template>
+                                        <template v-else>
+                                            <button type="button" class="text-emerald-700 font-medium underline" @click="() => { editingCourseId = c.id; editCourseCode = c.code; editCourseTitle = c.title; editCourseHours = String(c.duration_hours); }">Edit</button>
+                                            <button type="button" class="text-red-600 font-medium underline" @click="router.delete(`/talent-expenses/courses/${c.id}`)">Delete</button>
+                                        </template>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div v-if="courses.last_page > 1" class="flex flex-wrap gap-1 pt-2 text-xs">
+                        <template v-for="(lnk, i) in courses.links" :key="i">
+                            <Link v-if="lnk.url" :href="lnk.url" class="px-2.5 py-1 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white'" v-html="lnk.label" />
+                        </template>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 2. CERTIFICATIONS & SKILLS MATRIX -->
+            <Card v-if="activeSection === 'certifications'">
+                <CardHeader><CardTitle class="text-base">Employee Certifications ({{ certifications.length }}) & Skills Matrix ({{ employeeSkills.length }})</CardTitle></CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 border-b pb-4">
+                        <form class="space-y-2" @submit.prevent="certForm.post('/talent-expenses/certifications', { onSuccess: () => certForm.reset('certification_name', 'issuing_authority') })">
+                            <p class="font-semibold text-slate-700">Log Employee Certification</p>
+                            <select v-model="certForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
                                 <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
                             </select>
-                            <Input v-model="goalForm.title" placeholder="KPI Goal Title" required />
-                            <Button type="submit" size="sm" variant="secondary">Assign KPI Goal</Button>
+                            <div class="grid grid-cols-2 gap-2">
+                                <Input v-model="certForm.certification_name" placeholder="AWS Solutions Architect" required />
+                                <Input v-model="certForm.issuing_authority" placeholder="Issuing Authority" required />
+                            </div>
+                            <Button type="submit" size="sm">Log Certification</Button>
                         </form>
-                    </CardContent>
-                </Card>
 
-                <Card>
-                    <CardHeader><CardTitle class="text-base">2. Performance Improvement Plan (PIP)</CardTitle></CardHeader>
-                    <CardContent>
-                        <form class="space-y-1.5" @submit.prevent="pipForm.post('/talent-expenses/pips')">
-                            <select v-model="pipForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                        <form class="space-y-2" @submit.prevent="skillForm.post('/talent-expenses/skills')">
+                            <p class="font-semibold text-slate-700">Log Skills Matrix Proficiency (1–5)</p>
+                            <select v-model="skillForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
                                 <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
                             </select>
-                            <Input v-model="pipForm.title" placeholder="PIP Title" required />
-                            <Input v-model="pipForm.improvement_areas" placeholder="Improvement Areas" required />
-                            <Input v-model="pipForm.success_criteria" placeholder="Success Criteria" required />
-                            <Button type="submit" size="sm" variant="destructive">Create Active PIP</Button>
-                        </form>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader><CardTitle class="text-base">3. Development Plan & Skills Matrix</CardTitle></CardHeader>
-                    <CardContent class="space-y-2.5">
-                        <form class="space-y-1.5 border-b pb-2.5" @submit.prevent="devPlanForm.post('/talent-expenses/development-plans')">
-                            <Input v-model="devPlanForm.target_role_or_skill" placeholder="Target Role / Growth Path" required />
-                            <Input v-model="devPlanForm.action_plan" placeholder="Action Plan" required />
-                            <Button type="submit" size="sm">Save Development Plan</Button>
-                        </form>
-                        <form class="space-y-1.5" @submit.prevent="skillForm.post('/talent-expenses/skills')">
                             <div class="grid grid-cols-3 gap-1.5">
-                                <Input v-model="skillForm.skill_code" placeholder="Code" required />
+                                <Input v-model="skillForm.skill_code" placeholder="LARAVEL" required />
                                 <Input v-model="skillForm.skill_name" placeholder="Skill Name" required />
                                 <Input v-model="skillForm.proficiency_level" type="number" min="1" max="5" required />
                             </div>
-                            <Button type="submit" size="sm" variant="secondary">Log Skill Level (1-5)</Button>
+                            <Button type="submit" size="sm" variant="secondary">Save Skill Level</Button>
                         </form>
-                    </CardContent>
-                </Card>
-            </div>
+                    </div>
 
-            
-            <!-- Appraisal Reviews & Self / Manager Ratings -->
-            <Card v-if="reviews.length > 0">
-                <CardHeader><CardTitle class="text-base">Appraisal Reviews & Self / Manager Rating Evaluation ({{ reviews.length }})</CardTitle></CardHeader>
-                <CardContent class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-                    <div v-for="rev in reviews" :key="rev.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between gap-2">
-                        <div>
-                            <p class="font-semibold">{{ rev.first_name }} ({{ rev.employee_number }}) · {{ rev.cycle_name }}</p>
-                            <p class="text-slate-500">Status: {{ rev.status }} · Final Score: <strong>{{ rev.final_rating ?? 'Pending' }}</strong></p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div class="space-y-1.5">
+                            <p class="font-semibold text-slate-800">Recorded Certifications</p>
+                            <div v-for="cert in certifications" :key="cert.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                                <span><strong>{{ cert.first_name }}</strong>: {{ cert.certification_name }} ({{ cert.issuing_authority }})</span>
+                                <button type="button" class="text-red-600 underline" @click="router.delete(`/talent-expenses/certifications/${cert.id}`)">Delete</button>
+                            </div>
                         </div>
-                        <div class="flex items-center gap-1.5">
-                            <input
-                                v-if="reviewRatings[rev.uuid]"
-                                v-model.number="reviewRatings[rev.uuid].self"
-                                type="number"
-                                step="0.1"
-                                min="1"
-                                max="5"
-                                class="w-14 rounded border px-1.5 py-1"
-                                title="Self Rating"
-                            />
-                            <input
-                                v-if="reviewRatings[rev.uuid]"
-                                v-model.number="reviewRatings[rev.uuid].manager"
-                                type="number"
-                                step="0.1"
-                                min="1"
-                                max="5"
-                                class="w-14 rounded border px-1.5 py-1"
-                                title="Manager Rating"
-                            />
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                @click="router.post(`/talent-expenses/reviews/${rev.uuid}/rate`, { self_rating: reviewRatings[rev.uuid]?.self ?? 4.5, manager_rating: reviewRatings[rev.uuid]?.manager ?? 4.5 })"
-                            >
-                                Submit Rating
-                            </Button>
+                        <div class="space-y-1.5">
+                            <p class="font-semibold text-slate-800">Verified Employee Skills</p>
+                            <div v-for="sk in employeeSkills" :key="sk.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                                <span><strong>{{ sk.first_name }}</strong> · {{ sk.skill_name }} (Lvl {{ sk.proficiency_level }}/5)</span>
+                                <button type="button" class="text-red-600 underline" @click="router.delete(`/talent-expenses/skills/${sk.id}`)">Delete</button>
+                            </div>
                         </div>
                     </div>
                 </CardContent>
             </Card>
 
-            <!-- Row 2: Training LMS (Courses + Enrolment + Certifications) & Two-Tier Receipt Expenses -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Training Programmes, Course Enrolment & Certifications ({{ certifications.length }})</CardTitle></CardHeader>
-                    <CardContent class="space-y-3">
-                        <div class="grid grid-cols-2 gap-3 border-b pb-3">
-                            <form class="space-y-1.5" @submit.prevent="courseForm.post('/talent-expenses/courses')">
-                                <Input v-model="courseForm.code" placeholder="Course Code" required />
-                                <Input v-model="courseForm.title" placeholder="Course Title" required />
-                                <Button type="submit" size="sm">Publish Course</Button>
-                            </form>
-                            <form class="space-y-1.5" @submit.prevent="enrollForm.post('/talent-expenses/enrollments')">
-                                <select v-model="enrollForm.training_session_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
-                                    <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.course_title }}</option>
-                                </select>
-                                <select v-model="enrollForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
-                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
-                                </select>
-                                <Button type="submit" size="sm" variant="secondary" :disabled="sessions.length === 0">Enroll Employee</Button>
-                            </form>
-                        </div>
+            <!-- 3. APPRAISAL CYCLES & RATINGS -->
+            <Card v-if="activeSection === 'appraisals'">
+                <CardHeader><CardTitle class="text-base">Performance Appraisal Cycles & Evaluations ({{ reviews.length }})</CardTitle></CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <form class="flex flex-col sm:flex-row gap-2 border-b pb-4" @submit.prevent="cycleForm.post('/talent-expenses/review-cycles')">
+                        <Input v-model="cycleForm.name" placeholder="Appraisal Cycle Name" required />
+                        <Input v-model="cycleForm.period_start_date" type="date" required />
+                        <Input v-model="cycleForm.period_end_date" type="date" required />
+                        <Button type="submit">Launch Appraisal Cycle</Button>
+                    </form>
 
-                        <form class="grid grid-cols-3 gap-1.5 border-b pb-3" @submit.prevent="certForm.post('/talent-expenses/certifications')">
-                            <Input v-model="certForm.certification_name" placeholder="Certification Name" required />
-                            <Input v-model="certForm.issuing_authority" placeholder="Authority" required />
-                            <Button type="submit" size="sm" variant="outline">Log Cert</Button>
+                    <div class="space-y-2">
+                        <div v-for="rev in reviews" :key="rev.uuid" class="p-2.5 rounded bg-slate-50 border flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <p class="font-semibold">{{ rev.first_name }} ({{ rev.employee_number }}) · {{ rev.cycle_name }}</p>
+                                <p class="text-slate-500">Status: {{ rev.status }} · Final Score: <strong>{{ rev.final_rating ?? 'Pending' }}</strong></p>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <input v-if="reviewRatings[rev.uuid]" v-model.number="reviewRatings[rev.uuid].self" type="number" step="0.1" min="1" max="5" class="w-14 rounded border px-1.5 py-1" />
+                                <input v-if="reviewRatings[rev.uuid]" v-model.number="reviewRatings[rev.uuid].manager" type="number" step="0.1" min="1" max="5" class="w-14 rounded border px-1.5 py-1" />
+                                <Button size="sm" variant="outline" @click="router.post(`/talent-expenses/reviews/${rev.uuid}/rate`, { self_rating: reviewRatings[rev.uuid]?.self ?? 4.5, manager_rating: reviewRatings[rev.uuid]?.manager ?? 4.5 })">
+                                    Submit Rating
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 4. KPIS, PIPS & DEVELOPMENT PLANS -->
+            <Card v-if="activeSection === 'kpis_pips'">
+                <CardHeader><CardTitle class="text-base">KPI Goals ({{ goals.length }}), PIPs ({{ pips.length }}) & Development Plans ({{ devPlans.length }})</CardTitle></CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 border-b pb-4">
+                        <form class="space-y-2" @submit.prevent="goalForm.post('/talent-expenses/goals')">
+                            <p class="font-semibold text-slate-700">Assign KPI Goal</p>
+                            <select v-model="goalForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
+                            <Input v-model="goalForm.title" placeholder="KPI Goal Title" required />
+                            <Button type="submit" size="sm">Assign KPI</Button>
                         </form>
 
-                        <div v-for="cert in certifications" :key="cert.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                            <span><strong>{{ cert.first_name }}</strong>: {{ cert.certification_name }} ({{ cert.issuing_authority }})</span>
-                            <Badge variant="outline">Exp: {{ cert.expiry_date ?? 'None' }}</Badge>
-                        </div>
-                        <div v-for="sk in employeeSkills" :key="sk.id" class="p-2 rounded bg-slate-50 border flex justify-between">
-                            <span><strong>{{ sk.first_name }}</strong> · {{ sk.skill_name }} ({{ sk.category }})</span>
-                            <Badge>Level {{ sk.proficiency_level }}/5</Badge>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Expense Claims, Receipt Upload & Reimbursements ({{ claims.length }})</CardTitle></CardHeader>
-                    <CardContent class="space-y-3">
-                        <form class="space-y-1.5 border-b pb-3" @submit.prevent="claimForm.post('/talent-expenses/claims', { forceFormData: true })">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select v-model="claimForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5">
-                                    <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
-                                </select>
-                                <Input v-model="claimForm.title" placeholder="Claim Title" required />
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input v-model="claimForm.description" placeholder="Line 1 Item" required />
-                                <Input v-model="claimForm.claimed_amount" type="number" step="0.01" required />
-                            </div>
-                            <div class="flex items-center justify-between gap-2">
-                                <input type="file" @change="(e: Event) => { claimForm.receipt = (e.target as HTMLInputElement).files?.[0] ?? null; }" />
-                                <Button type="submit" size="sm">Submit Claim & Receipt</Button>
-                            </div>
+                        <form class="space-y-2" @submit.prevent="pipForm.post('/talent-expenses/pips')">
+                            <p class="font-semibold text-slate-700">Create PIP</p>
+                            <select v-model="pipForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
+                            <Input v-model="pipForm.title" placeholder="PIP Title" required />
+                            <Button type="submit" size="sm" variant="destructive">Create PIP</Button>
                         </form>
 
-                        <div v-for="c in claims" :key="c.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
+                        <form class="space-y-2" @submit.prevent="devPlanForm.post('/talent-expenses/development-plans')">
+                            <p class="font-semibold text-slate-700">Development Plan</p>
+                            <select v-model="devPlanForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
+                            <Input v-model="devPlanForm.target_role_or_skill" placeholder="Target Role / Skill" required />
+                            <Button type="submit" size="sm" variant="secondary">Save Plan</Button>
+                        </form>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <div v-for="g in goals" :key="g.id" class="p-2 rounded bg-slate-50 border flex justify-between items-center">
+                            <span>KPI: <strong>{{ g.first_name }}</strong> — {{ g.title }} ({{ g.weight_percentage }}%)</span>
+                            <button type="button" class="text-red-600 underline" @click="router.delete(`/talent-expenses/goals/${g.id}`)">Delete</button>
+                        </div>
+                        <div v-for="pip in pips" :key="pip.uuid" class="p-2 rounded bg-red-50/50 border flex justify-between items-center">
+                            <span>PIP: <strong>{{ pip.first_name }}</strong> — {{ pip.title }}</span>
+                            <button type="button" class="text-red-600 underline" @click="router.delete(`/talent-expenses/pips/${pip.uuid}`)">Delete</button>
+                        </div>
+                        <div v-for="dp in devPlans" :key="dp.uuid" class="p-2 rounded bg-emerald-50/50 border flex justify-between items-center">
+                            <span>Dev Plan: <strong>{{ dp.first_name }}</strong> → {{ dp.target_role_or_skill }}</span>
+                            <button type="button" class="text-red-600 underline" @click="router.delete(`/talent-expenses/development-plans/${dp.uuid}`)">Delete</button>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 5. EXPENSE CLAIMS & REIMBURSEMENTS -->
+            <Card v-if="activeSection === 'expenses'">
+                <CardHeader>
+                    <CardTitle class="text-base">Expense Claims, Receipt Uploads & Reimbursements ({{ claims.total }})</CardTitle>
+                    <CardDescription>Page {{ claims.current_page }} of {{ claims.last_page }}</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <form class="grid grid-cols-1 md:grid-cols-5 gap-2 border-b pb-4" @submit.prevent="claimForm.post('/talent-expenses/claims', { forceFormData: true })">
+                        <select v-model="claimForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5">
+                            <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                        </select>
+                        <Input v-model="claimForm.title" placeholder="Claim Title" required />
+                        <Input v-model="claimForm.description" placeholder="Expense Item" required />
+                        <Input v-model="claimForm.claimed_amount" type="number" step="0.01" required />
+                        <div class="flex items-center gap-2">
+                            <input type="file" class="w-32 text-[11px]" @change="(e: Event) => { claimForm.receipt = (e.target as HTMLInputElement).files?.[0] ?? null; }" />
+                            <Button type="submit" size="sm">Submit</Button>
+                        </div>
+                    </form>
+
+                    <div class="space-y-2">
+                        <div v-for="c in claims.data" :key="c.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
                             <div>
                                 <p class="font-semibold">{{ c.claim_number }} · {{ c.title }} ({{ c.first_name }})</p>
                                 <p class="text-slate-600">Claimed: <strong>{{ c.currency_code }} {{ c.total_claimed_amount }}</strong> · Approved: {{ c.total_approved_amount ?? 'Pending' }}</p>
@@ -266,9 +368,15 @@ const claimForm = useForm<{
                                 <Button v-if="c.status === 'submitted' || c.status === 'manager_approved'" size="sm" @click="router.post(`/talent-expenses/claims/${c.uuid}/approve`)">Finance Approve</Button>
                             </div>
                         </div>
-                    </CardContent>
-                </Card>
-            </div>
+                    </div>
+
+                    <div v-if="claims.last_page > 1" class="flex flex-wrap gap-1 pt-2">
+                        <template v-for="(lnk, i) in claims.links" :key="i">
+                            <Link v-if="lnk.url" :href="lnk.url" class="px-2.5 py-1 rounded border" :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white'" v-html="lnk.label" />
+                        </template>
+                    </div>
+                </CardContent>
+            </Card>
         </div>
     </AppLayout>
 </template>

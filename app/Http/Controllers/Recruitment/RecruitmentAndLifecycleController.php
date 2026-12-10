@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Recruitment;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use App\Domains\OnboardingOffboarding\Models\EmployeeOffboarding;
 use App\Domains\OnboardingOffboarding\Models\ExitClearance;
@@ -28,6 +29,7 @@ class RecruitmentAndLifecycleController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly SystemSettingsService $settingsService,
         private readonly RecruitmentService $recruitmentService,
         private readonly OnboardingOffboardingService $lifecycleBoardService,
     ) {}
@@ -63,7 +65,8 @@ class RecruitmentAndLifecycleController extends Controller
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
                 ->select(['job_openings.*', 'job_requisitions.requisition_code', 'legal_entities.code as legal_entity_code'])
                 ->orderByDesc('job_openings.id')
-                ->get(),
+                ->paginate($this->settingsService->perPage(), ['*'], 'openings_page')
+                ->withQueryString(),
             'applications' => DB::table('applications')
                 ->join('candidates', 'candidates.id', '=', 'applications.candidate_id')
                 ->join('job_openings', 'job_openings.id', '=', 'applications.job_opening_id')
@@ -80,7 +83,8 @@ class RecruitmentAndLifecycleController extends Controller
                     'application_stages.name as stage_name',
                 ])
                 ->orderByDesc('applications.id')
-                ->get(),
+                ->paginate($this->settingsService->perPage(), ['*'], 'apps_page')
+                ->withQueryString(),
             'interviews' => DB::table('interviews')
                 ->join('applications', 'applications.id', '=', 'interviews.application_id')
                 ->join('candidates', 'candidates.id', '=', 'applications.candidate_id')
@@ -554,5 +558,14 @@ class RecruitmentAndLifecycleController extends Controller
         $this->lifecycleBoardService->startOffboardingWithClearances($employment, $term);
 
         return redirect()->back()->with('success', 'Employee termination processed and offboarding clearance checklist generated.');
+    }
+
+    public function destroyOpening(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'recruitment.manage');
+        DB::table('job_openings')->where('id', $id)->delete();
+        return redirect()->back()->with('success', 'Job opening removed.');
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\TalentExpenses;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\Expenses\Models\ExpenseClaim;
 use App\Domains\Expenses\Services\ExpenseManagementService;
@@ -29,6 +30,7 @@ class TalentAndExpensesController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly SystemSettingsService $settingsService,
         private readonly PerformanceManagementService $performanceService,
         private readonly TrainingManagementService $trainingService,
         private readonly ExpenseManagementService $expenseService,
@@ -71,7 +73,7 @@ class TalentAndExpensesController extends Controller
                 ->select(['performance_goals.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
                 ->orderByDesc('performance_goals.id')
                 ->get(),
-            'courses' => DB::table('training_courses')->where('is_active', true)->orderByDesc('id')->get(),
+            'courses' => DB::table('training_courses')->where('is_active', true)->orderByDesc('id')->paginate($this->settingsService->perPage(), ['*'], 'courses_page')->withQueryString(),
             'sessions' => DB::table('training_sessions')
                 ->join('training_courses', 'training_courses.id', '=', 'training_sessions.training_course_id')
                 ->select(['training_sessions.*', 'training_courses.title as course_title'])
@@ -113,7 +115,8 @@ class TalentAndExpensesController extends Controller
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['expense_claims.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name', 'currencies.code as currency_code'])
                 ->orderByDesc('expense_claims.id')
-                ->get(),
+                ->paginate($this->settingsService->perPage(), ['*'], 'claims_page')
+                ->withQueryString(),
         ]);
     }
 
@@ -488,5 +491,78 @@ class TalentAndExpensesController extends Controller
         );
 
         return redirect()->back()->with('success', 'Skills matrix updated.');
+    }
+
+    public function updateCourse(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'training.manage');
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:50'],
+            'title' => ['required', 'string', 'max:200'],
+            'duration_hours' => ['required', 'numeric', 'min:0.5'],
+        ]);
+        DB::table('training_courses')->where('id', $id)->update([
+            'code' => $validated['code'],
+            'title' => $validated['title'],
+            'duration_hours' => $validated['duration_hours'],
+            'updated_at' => now('UTC'),
+        ]);
+        return redirect()->back()->with('success', 'Training course updated.');
+    }
+
+    public function destroyCourse(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'training.manage');
+        DB::table('training_courses')->where('id', $id)->update(['is_active' => false, 'updated_at' => now('UTC')]);
+        return redirect()->back()->with('success', 'Training course archived.');
+    }
+
+    public function destroyGoal(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'performance.manage');
+        DB::table('performance_goals')->where('id', $id)->delete();
+        return redirect()->back()->with('success', 'KPI goal deleted.');
+    }
+
+    public function destroyPip(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'performance.manage');
+        DB::table('performance_improvement_plans')->where('uuid', $uuid)->delete();
+        return redirect()->back()->with('success', 'PIP deleted.');
+    }
+
+    public function destroyDevelopmentPlan(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'performance.manage');
+        DB::table('employee_development_plans')->where('uuid', $uuid)->delete();
+        return redirect()->back()->with('success', 'Development plan deleted.');
+    }
+
+    public function destroySkill(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'training.manage');
+        DB::table('employee_skills')->where('id', $id)->delete();
+        return redirect()->back()->with('success', 'Skill entry removed.');
+    }
+
+    public function destroyCertification(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'training.manage');
+        DB::table('employee_certifications')->where('id', $id)->delete();
+        return redirect()->back()->with('success', 'Certification deleted.');
     }
 }
