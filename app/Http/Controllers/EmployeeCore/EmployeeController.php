@@ -7,7 +7,6 @@ namespace App\Http\Controllers\EmployeeCore;
 use App\Domains\Administration\Services\CustomFieldService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
-use App\Domains\Banking\Services\BankingManagementService;
 use App\Domains\Compensation\Models\EmployeeCompensation;
 use App\Domains\Compensation\Models\SalaryStructure;
 use App\Domains\Administration\Services\SecurityAuditService;
@@ -37,7 +36,6 @@ class EmployeeController extends Controller
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly EmployeeLifecycleService $lifecycleService,
-        private readonly BankingManagementService $bankingService,
         private readonly SecurityAuditService $securityAudit,
         private readonly CustomFieldService $customFieldService,
         private readonly SystemSettingsService $settingsService,
@@ -187,8 +185,24 @@ class EmployeeController extends Controller
                 $pos = DB::table('job_positions')->where('legal_entity_id', $entity->id)->where('code', $data['position_code'] ?? '')->first()
                     ?? DB::table('job_positions')->where('legal_entity_id', $entity->id)->first();
 
-                if ($branch === null || $dept === null || $pos === null) {
+                if ($branch === null || $dept === null) {
                     continue;
+                }
+
+                if ($pos === null) {
+                    $posCode = ($data['position_code'] ?? '') !== '' ? $data['position_code'] : 'GEN-STAFF';
+                    $posId = DB::table('job_positions')->insertGetId([
+                        'uuid' => (string) \Illuminate\Support\Str::uuid(),
+                        'legal_entity_id' => (int) $entity->id,
+                        'department_id' => (int) $dept->id,
+                        'code' => $posCode,
+                        'title' => $posCode,
+                        'headcount_limit' => 50,
+                        'status' => 'active',
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+                    $pos = (object) ['id' => $posId];
                 }
 
                 $employment = $this->lifecycleService->hireEmployee([
