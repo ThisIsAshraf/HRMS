@@ -39,15 +39,64 @@ class ReportingController extends Controller
         }
 
         $filterEntityId = $request->query('legal_entity_id') ? (int) $request->query('legal_entity_id') : null;
+        $branchFilter = (string) $request->query('branch', '');
+        $deptFilter = (string) $request->query('department', '');
+        $statusFilter = (string) $request->query('status', '');
+        $dateFrom = (string) $request->query('date_from', '');
+        $dateTo = (string) $request->query('date_to', '');
         $search = (string) $request->query('search', '');
         $colsParam = (string) $request->query('columns', '');
         $selectedColumns = $colsParam !== '' ? array_values(array_filter(explode(',', $colsParam))) : null;
 
-        $allUnfiltered = $this->reportingService->runDataset($user, $dataset, $filterEntityId, $search, null);
+        $allUnfiltered = $this->reportingService->runDataset($user, $dataset, $filterEntityId, '', null);
         $availableColumns = $allUnfiltered !== [] ? array_keys($allUnfiltered[0]) : [];
-        $filteredRows = $this->reportingService->runDataset($user, $dataset, $filterEntityId, $search, $selectedColumns);
+        $filteredRows = $this->reportingService->runDataset($user, $dataset, $filterEntityId, $search, null);
 
-        $perPage = $this->settingsService->perPage();
+        // Apply extra granular filters (branch, department, status, date range) in-memory cleanly across all 10 datasets
+        $filteredRows = array_values(array_filter($filteredRows, static function (array $row) use ($branchFilter, $deptFilter, $statusFilter, $dateFrom, $dateTo): bool {
+            $flat = strtolower(implode(' ', array_map(static fn ($v): string => (string) ($v ?? ''), $row)));
+            if ($branchFilter !== '' && ! str_contains($flat, strtolower($branchFilter))) {
+                return false;
+            }
+            if ($deptFilter !== '' && ! str_contains($flat, strtolower($deptFilter))) {
+                return false;
+            }
+            if ($statusFilter !== '' && ! str_contains($flat, strtolower($statusFilter))) {
+                return false;
+            }
+            if ($dateFrom !== '' || $dateTo !== '') {
+                foreach ($row as $k => $v) {
+                    if (is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}/', $v) === 1) {
+                        $d = substr($v, 0, 10);
+                        if ($dateFrom !== '' && $d < $dateFrom) {
+                            return false;
+                        }
+                        if ($dateTo !== '' && $d > $dateTo) {
+                            return false;
+                        }
+                        break;
+                    }
+                }
+            }
+
+            return true;
+        }));
+
+        if ($selectedColumns !== null && $selectedColumns !== []) {
+            $filteredRows = array_map(static function (array $row) use ($selectedColumns): array {
+                $out = [];
+                foreach ($selectedColumns as $col) {
+                    if (array_key_exists($col, $row)) {
+                        $out[$col] = $row[$col];
+                    }
+                }
+
+                return $out !== [] ? $out : $row;
+            }, $filteredRows);
+        }
+
+        $requestedPerPage = (int) $request->query('per_page', $this->settingsService->perPage());
+        $perPage = max(5, min(100, $requestedPerPage));
         $page = max(1, (int) $request->query('page', 1));
         $total = count($filteredRows);
         $slice = array_slice($filteredRows, ($page - 1) * $perPage, $perPage);
@@ -61,8 +110,8 @@ class ReportingController extends Controller
             ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
             ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->whereNull('employments.deleted_at')
-            ->select(['countries.name as country_name', 'legal_entities.code as entity_code', DB::raw('COUNT(employments.id) as headcount')])
-            ->groupBy('countries.name', 'legal_entities.code')
+            ->select(['countries.name as country_name', 'legal_entities.code as entity_code', 'legal_entities.legal_name', DB::raw('COUNT(employments.id) as headcount')])
+            ->groupBy('countries.name', 'legal_entities.code', 'legal_entities.legal_name')
             ->get();
 
         $departmentBreakdown = DB::table('employee_assignments')
@@ -71,8 +120,8 @@ class ReportingController extends Controller
             ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->where('employee_assignments.is_primary', true)
             ->whereNull('employee_assignments.effective_to')
-            ->select(['departments.name as department_name', DB::raw('COUNT(employee_assignments.id) as staff_count')])
-            ->groupBy('departments.name')
+            ->select(['departments.code as department_code', 'departments.name as department_name', DB::raw('COUNT(employee_assignments.id) as staff_count')])
+            ->groupBy('departments.code', 'departments.name')
             ->get();
 
         $demographics = DB::table('persons')
@@ -88,31 +137,61 @@ class ReportingController extends Controller
             ->groupBy('application_stages.name')
             ->get();
 
-        $turnoverSummary = [
-            'active_count' => DB::table('employments')
-                ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-                ->whereIn('employment_statuses.code', ['active', 'probation'])
-                ->count(),
-            'separated_count' => DB::table('employments')
-                ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-                ->whereIn('employment_statuses.code', ['terminated', 'resigned'])
-                ->count(),
-        ];
+        $activeCount = DB::table('employments')
+            ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->where('employment_statuses.code', 'active')
+            ->count();
+
+        $probationCount = DB::table('employments')
+            ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->where('employment_statuses.code', 'probation')
+            ->count();
+
+        $separatedCount = DB::table('employments')
+            ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->whereIn('employment_statuses.code', ['terminated', 'resigned'])
+            ->count();
+
+        $monthlyPayrollTotal = (float) DB::table('employee_compensations')
+            ->join('employments', 'employments.id', '=', 'employee_compensations.employment_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->where('employee_compensations.status', 'active')
+            ->sum('employee_compensations.gross_salary_amount');
+
+        $cfg = $this->settingsService->allSettings();
 
         return Inertia::render('Reporting/Index', [
             'activeDataset' => $dataset,
             'datasetsMap' => ReportingService::DATASETS,
             'availableColumns' => $availableColumns,
             'selectedColumns' => $selectedColumns ?? $availableColumns,
+            'perPage' => $perPage,
+            'baseCurrency' => (string) ($cfg['base_reporting_currency'] ?? 'USD'),
             'filters' => [
                 'legal_entity_id' => $filterEntityId ?? '',
+                'branch' => $branchFilter,
+                'department' => $deptFilter,
+                'status' => $statusFilter,
+                'date_from' => $dateFrom,
+                'date_to' => $dateTo,
                 'search' => $search,
             ],
             'legalEntities' => DB::table('legal_entities')
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('id', $allowedEntityIds))
                 ->select(['id', 'code', 'legal_name'])
+                ->get(),
+            'branches' => DB::table('branches')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+                ->whereNull('deleted_at')
+                ->select(['id', 'code', 'name'])
+                ->get(),
+            'departments' => DB::table('departments')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+                ->whereNull('deleted_at')
+                ->select(['id', 'code', 'name'])
                 ->get(),
             'paginatedRows' => $paginator,
             'savedReports' => DB::table('saved_reports')->orderByDesc('id')->get(),
@@ -120,7 +199,13 @@ class ReportingController extends Controller
             'departmentBreakdown' => $departmentBreakdown,
             'demographics' => $demographics,
             'recruitmentAnalytics' => $recruitmentAnalytics,
-            'turnoverSummary' => $turnoverSummary,
+            'kpis' => [
+                'total_workforce' => $activeCount + $probationCount + $separatedCount,
+                'active_count' => $activeCount,
+                'probation_count' => $probationCount,
+                'separated_count' => $separatedCount,
+                'monthly_payroll_total' => number_format($monthlyPayrollTotal, 2),
+            ],
         ]);
     }
 
