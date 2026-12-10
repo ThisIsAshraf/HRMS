@@ -155,5 +155,24 @@ class OrganizationAndAdminSeeder extends Seeder
                 'updated_at' => $now,
             ]);
         }
-    }
+    
+            $usaEntityId = (int) DB::table('legal_entities')->where('code', 'LE-US-01')->value('id');
+            $bdEntityId = (int) DB::table('legal_entities')->where('code', 'LE-BD-01')->value('id');
+            if ($usaEntityId > 0) {
+                DB::table('departments')->updateOrInsert(
+                    ['legal_entity_id' => $usaEntityId, 'code' => 'ENG'],
+                    ['uuid' => (string) \Illuminate\Support\Str::uuid(), 'name' => 'Engineering & Platform', 'status' => 'active', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]
+                );
+                DB::table('departments')->updateOrInsert(
+                    ['legal_entity_id' => $usaEntityId, 'code' => 'HR'],
+                    ['uuid' => (string) \Illuminate\Support\Str::uuid(), 'name' => 'People & Talent Operations', 'status' => 'active', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]
+                );
+            }
+            if ($bdEntityId > 0) {
+                DB::table('departments')->updateOrInsert(
+                    ['legal_entity_id' => $bdEntityId, 'code' => 'OPS'],
+                    ['uuid' => (string) \Illuminate\Support\Str::uuid(), 'name' => 'Global Delivery Operations', 'status' => 'active', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]
+                );
+            }
+}
 }

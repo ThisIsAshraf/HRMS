@@ -162,7 +162,7 @@ const logout = (): void => {
             </div>
         </aside>
 
-        <div class="flex-1 flex flex-col min-w-0">
+        <div class="flex-1 min-w-0 flex flex-col min-w-0">
             <header class="h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between">
                 <div class="text-sm text-slate-500">
                     Active Portal:
@@ -181,7 +181,7 @@ const logout = (): void => {
                 {{ cfg.ess_banner_text }}
             </div>
 
-            <main class="flex-1 p-6">
+            <main class="flex-1 min-w-0 p-6">
                 <div
                     v-if="page.props.flash.success"
                     class="mb-4 rounded-md bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800"
