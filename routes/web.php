@@ -13,6 +13,7 @@ use App\Http\Controllers\EmployeeCore\EmployeeController;
 use App\Http\Controllers\LeaveAttendance\LeaveAndAttendanceController;
 use App\Http\Controllers\Organization\OrganizationController;
 use App\Http\Controllers\Payroll\PayrollController;
+use App\Http\Controllers\Recruitment\RecruitmentAndLifecycleController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect()->route('dashboard'));
@@ -85,4 +86,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/payroll/compensations', [PayrollController::class, 'storeCompensation'])->name('payroll.compensations.store');
     Route::post('/payroll/runs', [PayrollController::class, 'storePeriodAndRun'])->name('payroll.runs.store');
     Route::post('/payroll/runs/{uuid}/approve', [PayrollController::class, 'approveRun'])->name('payroll.runs.approve');
+
+    // Recruitment (ATS), Onboarding & Offboarding
+    Route::get('/recruitment', [RecruitmentAndLifecycleController::class, 'index'])->name('recruitment.index');
+    Route::post('/recruitment/openings', [RecruitmentAndLifecycleController::class, 'storeOpening'])->name('recruitment.openings.store');
+    Route::post('/recruitment/applications', [RecruitmentAndLifecycleController::class, 'storeApplication'])->name('recruitment.applications.store');
+    Route::post('/recruitment/applications/{uuid}/stage', [RecruitmentAndLifecycleController::class, 'advanceStage'])->name('recruitment.applications.stage');
+    Route::post('/recruitment/offers/{offerUuid}/hire', [RecruitmentAndLifecycleController::class, 'hireFromOffer'])->name('recruitment.offers.hire');
 });
