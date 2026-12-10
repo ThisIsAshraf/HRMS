@@ -8,9 +8,7 @@ import {
     Landmark,
     Wallet,
     CalendarCheck,
-    Clock,
     Briefcase,
-    Award,
     GraduationCap,
     Receipt,
     BarChart3,
@@ -19,6 +17,8 @@ import {
     Globe,
     UserCheck,
     LayoutDashboard,
+    Sliders,
+    FileSearch,
 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -34,37 +34,36 @@ const navItems = computed(() => {
     if (activePortal.value === 'ess') {
         return [
             { label: 'My Workspace', href: '/dashboard', icon: LayoutDashboard },
-            { label: 'My Profile & Docs', href: '/employees', icon: FileText },
-            { label: 'Leave & Attendance', href: '/dashboard', icon: CalendarCheck },
-            { label: 'Payslips & Tax', href: '/dashboard', icon: Wallet },
-            { label: 'Bank Details', href: '/dashboard', icon: Landmark },
-            { label: 'Expense Claims', href: '/dashboard', icon: Receipt },
+            { label: 'My Profile, Docs & Bank', href: '/employees', icon: FileText },
+            { label: 'Leave & Attendance', href: '/leave-attendance', icon: CalendarCheck },
+            { label: 'Payslips & Compensation', href: '/payroll', icon: Wallet },
+            { label: 'Goals & Expense Claims', href: '/talent-expenses', icon: Receipt },
+            { label: 'Two-Factor Security', href: '/auth/mfa/setup', icon: ShieldCheck },
         ];
     }
 
     if (activePortal.value === 'manager') {
         return [
-            { label: 'Team Overview', href: '/employees', icon: Users },
-            { label: 'Approvals Inbox', href: '/dashboard', icon: UserCheck },
-            { label: 'Team Leave Calendar', href: '/dashboard', icon: CalendarCheck },
-            { label: 'Attendance & Overtime', href: '/dashboard', icon: Clock },
-            { label: 'Performance Reviews', href: '/dashboard', icon: Award },
+            { label: 'Team Directory', href: '/employees', icon: Users },
+            { label: 'Leave & Attendance Approvals', href: '/leave-attendance', icon: UserCheck },
+            { label: 'Hiring Pipeline', href: '/recruitment', icon: Briefcase },
+            { label: 'KPIs & Expense Approvals', href: '/talent-expenses', icon: GraduationCap },
+            { label: 'Team Reports', href: '/reports', icon: BarChart3 },
         ];
     }
 
     return [
         { label: 'Command Dashboard', href: '/dashboard', icon: LayoutDashboard },
         { label: 'Organization & Entities', href: '/organization', icon: Building2 },
-        { label: 'Employee Directory', href: '/employees', icon: Users },
-        { label: 'Documents & Visas', href: '/employees', icon: FileText },
-        { label: 'Banking & Payments', href: '/employees', icon: Landmark },
-        { label: 'Payroll & Statutory', href: '/dashboard', icon: Wallet },
-        { label: 'Leave & Attendance', href: '/dashboard', icon: CalendarCheck },
-        { label: 'Recruitment & Onboarding', href: '/dashboard', icon: Briefcase },
-        { label: 'Performance & Training', href: '/dashboard', icon: GraduationCap },
-        { label: 'Expenses', href: '/dashboard', icon: Receipt },
-        { label: 'Reports & Analytics', href: '/dashboard', icon: BarChart3 },
-        { label: 'Security, MFA & Audit', href: '/auth/mfa/setup', icon: ShieldCheck },
+        { label: 'Employees, Docs & Banking', href: '/employees', icon: Users },
+        { label: 'Leave & Attendance', href: '/leave-attendance', icon: CalendarCheck },
+        { label: 'Compensation & Payroll', href: '/payroll', icon: Wallet },
+        { label: 'Recruitment & Lifecycle', href: '/recruitment', icon: Briefcase },
+        { label: 'Performance, Training & Expenses', href: '/talent-expenses', icon: GraduationCap },
+        { label: 'Reports & CSV Exports', href: '/reports', icon: BarChart3 },
+        { label: 'Workflows & Custom Fields', href: '/administration/config', icon: Sliders },
+        { label: 'Immutable Security & Audit', href: '/administration/audit', icon: FileSearch },
+        { label: 'TOTP MFA Setup', href: '/auth/mfa/setup', icon: ShieldCheck },
     ];
 });
 

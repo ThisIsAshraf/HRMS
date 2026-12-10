@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Administration\AuditController;
 use App\Http\Controllers\Administration\WorkflowAndConfigController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\MfaController;
@@ -14,6 +15,7 @@ use App\Http\Controllers\LeaveAttendance\LeaveAndAttendanceController;
 use App\Http\Controllers\Organization\OrganizationController;
 use App\Http\Controllers\Payroll\PayrollController;
 use App\Http\Controllers\Recruitment\RecruitmentAndLifecycleController;
+use App\Http\Controllers\Reporting\ReportingController;
 use App\Http\Controllers\TalentExpenses\TalentAndExpensesController;
 use Illuminate\Support\Facades\Route;
 
@@ -70,10 +72,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{employmentUuid}/bank-accounts', [BankingController::class, 'store'])->name('banking.store');
     Route::post('/bank-accounts/{accountUuid}/verify', [BankingController::class, 'verify'])->name('banking.verify');
 
-    // Dynamic Workflows & Custom Fields Configuration
+    // Dynamic Workflows, Custom Fields & Audit Viewer
     Route::get('/administration/config', [WorkflowAndConfigController::class, 'index'])->name('administration.config.index');
     Route::post('/administration/workflows', [WorkflowAndConfigController::class, 'storeWorkflow'])->name('administration.workflows.store');
     Route::post('/administration/custom-fields', [WorkflowAndConfigController::class, 'storeCustomField'])->name('administration.custom-fields.store');
+    Route::get('/administration/audit', [AuditController::class, 'index'])->name('administration.audit.index');
 
     // Leave & Attendance
     Route::get('/leave-attendance', [LeaveAndAttendanceController::class, 'index'])->name('leave-attendance.index');
@@ -101,4 +104,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/talent-expenses/certifications', [TalentAndExpensesController::class, 'storeCertification'])->name('talent-expenses.certifications.store');
     Route::post('/talent-expenses/claims', [TalentAndExpensesController::class, 'storeExpenseClaim'])->name('talent-expenses.claims.store');
     Route::post('/talent-expenses/claims/{uuid}/approve', [TalentAndExpensesController::class, 'approveExpenseClaim'])->name('talent-expenses.claims.approve');
+
+    // Reporting & Analytics
+    Route::get('/reports', [ReportingController::class, 'index'])->name('reports.index');
+    Route::get('/reports/export/{dataset}', [ReportingController::class, 'export'])->name('reports.export');
+    Route::post('/reports/templates', [ReportingController::class, 'storeTemplate'])->name('reports.templates.store');
 });
