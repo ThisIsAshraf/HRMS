@@ -129,7 +129,7 @@ class TalentAndExpensesController extends Controller
         foreach ($employments as $emp) {
             PerformanceReview::firstOrCreate(
                 ['review_cycle_id' => $cycle->id, 'employment_id' => $emp->id],
-                ['review_template_id' => $templateId, 'status' => 'pending']
+                ['review_template_id' => $templateId, 'status' => 'not_started']
             );
         }
 
