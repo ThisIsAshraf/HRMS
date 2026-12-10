@@ -79,7 +79,9 @@ const props = defineProps<{
     jobPositions: Array<{ id: number; title: string }>;
 }>();
 
-const activeTab = ref<'overview' | 'personal' | 'documents' | 'contracts' | 'banking' | 'custom'>('overview');
+const initialTab = new URLSearchParams(window.location.search).get('tab');
+const validTabs = ['overview', 'personal', 'documents', 'contracts', 'banking', 'custom'] as const;
+const activeTab = ref<(typeof validTabs)[number]>(validTabs.includes(initialTab as (typeof validTabs)[number]) ? (initialTab as (typeof validTabs)[number]) : 'overview');
 const statusCode = ref(props.employment.status.code);
 
 const personalForm = useForm({

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Link, useForm } from '@inertiajs/vue3';
-import { ArrowLeft } from '@lucide/vue';
+import { ArrowLeft, Plus, Trash2, FileCheck2 } from '@lucide/vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import FileDropzone from '@/components/FileDropzone.vue';
 import { Button } from '@/components/ui/button';
@@ -9,16 +9,33 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
+interface OnboardingDocItem {
+    document_type_id: number | string;
+    title: string;
+    document_number: string;
+    expiry_date: string;
+    file: File | null;
+}
+
 const props = defineProps<{
     legalEntities: Array<{ id: number; code: string; legal_name: string }>;
     branches: Array<{ id: number; legal_entity_id: number; name: string }>;
     departments: Array<{ id: number; legal_entity_id: number; name: string }>;
     jobPositions: Array<{ id: number; legal_entity_id: number; title: string }>;
     employmentTypes: Array<{ id: number; name: string }>;
+    documentTypes?: Array<{ id: number; code: string; name: string; has_expiry: boolean }>;
     countries: Array<{ id: number; name: string }>;
     availableManagers: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null }>;
     existingPersons: Array<{ id: number; first_name: string; last_name: string | null }>;
 }>();
+
+const defaultResumeTypeId = props.documentTypes?.find((d) => d.code.toLowerCase().includes('cv') || d.code.toLowerCase().includes('resume'))?.id
+    ?? props.documentTypes?.[0]?.id
+    ?? '';
+
+const defaultIdTypeId = props.documentTypes?.find((d) => d.code.toLowerCase().includes('passport') || d.code.toLowerCase().includes('nid'))?.id
+    ?? props.documentTypes?.[1]?.id
+    ?? defaultResumeTypeId;
 
 const form = useForm<{
     person_id: number | string;
@@ -50,6 +67,7 @@ const form = useForm<{
     hire_date: string;
     probation_days: number;
     photo: File | null;
+    documents: OnboardingDocItem[];
 }>({
     person_id: '',
     first_name: '',
@@ -80,7 +98,25 @@ const form = useForm<{
     hire_date: new Date().toISOString().slice(0, 10),
     probation_days: 90,
     photo: null,
+    documents: [
+        { document_type_id: defaultResumeTypeId, title: 'Curriculum Vitae / Resume', document_number: '', expiry_date: '', file: null },
+        { document_type_id: defaultIdTypeId, title: 'National ID / Passport', document_number: '', expiry_date: '', file: null },
+    ],
 });
+
+const addDocumentSlot = (): void => {
+    form.documents.push({
+        document_type_id: props.documentTypes?.[0]?.id ?? '',
+        title: '',
+        document_number: '',
+        expiry_date: '',
+        file: null,
+    });
+};
+
+const removeDocumentSlot = (idx: number): void => {
+    form.documents.splice(idx, 1);
+};
 
 const filteredBranches = computed(() => props.branches.filter((b) => b.legal_entity_id === Number(form.legal_entity_id)));
 const filteredDepts = computed(() => props.departments.filter((d) => d.legal_entity_id === Number(form.legal_entity_id)));
@@ -97,7 +133,7 @@ const submit = (): void => {
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h1 class="text-2xl font-bold tracking-tight text-slate-900">Hire / Onboard Employee (Full 360° Record)</h1>
-                    <p class="text-sm text-slate-500">Create a global person identity, profile photo, contacts, address, emergency contact, dependent, and country employment assignment.</p>
+                    <p class="text-sm text-slate-500">Create global identity, profile photo, Resume/CV & compliance documents, address, emergency contact, dependent, and country assignment.</p>
                 </div>
                 <div class="flex items-center gap-2">
                     <Link href="/employees">
@@ -273,6 +309,71 @@ const submit = (): void => {
                     </CardContent>
                 </Card>
             </div>
+
+            <!-- Card 5: Full-Width Resume / CV & Onboarding Document Vault -->
+            <Card>
+                <CardHeader class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div>
+                        <CardTitle class="text-base flex items-center gap-2">
+                            <FileCheck2 class="w-4 h-4 text-emerald-600" />
+                            5. Resume / CV & Onboarding Documents (Encrypted Vault Upload)
+                        </CardTitle>
+                        <CardDescription>Attach the candidate's Resume / CV, National ID / Passport, Offer Letter, Degree Certificates, or Work Visa directly into their encrypted 360° vault.</CardDescription>
+                    </div>
+                    <Button type="button" size="sm" variant="outline" @click="addDocumentSlot">
+                        <Plus class="w-4 h-4 mr-1.5" />
+                        Add Another Document
+                    </Button>
+                </CardHeader>
+                <CardContent class="space-y-4 text-xs">
+                    <div
+                        v-for="(doc, idx) in form.documents"
+                        :key="idx"
+                        class="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
+                    >
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-slate-800">Document #{{ idx + 1 }}</span>
+                            <button
+                                v-if="form.documents.length > 1"
+                                type="button"
+                                class="inline-flex items-center gap-1 text-red-600 hover:underline font-medium"
+                                @click="removeDocumentSlot(idx)"
+                            >
+                                <Trash2 class="w-3.5 h-3.5" /> Remove
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                            <div>
+                                <Label class="text-[11px]">Document Category</Label>
+                                <select v-model="doc.document_type_id" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs">
+                                    <option v-for="dt in documentTypes ?? []" :key="dt.id" :value="dt.id">{{ dt.name }}</option>
+                                </select>
+                            </div>
+                            <div>
+                                <Label class="text-[11px]">Document Title</Label>
+                                <Input v-model="doc.title" placeholder="e.g. Resume / Offer Letter" class="mt-1 h-8 text-xs bg-white" />
+                            </div>
+                            <div>
+                                <Label class="text-[11px]">Document / ID Number (Optional)</Label>
+                                <Input v-model="doc.document_number" placeholder="Passport / NID / Ref #" class="mt-1 h-8 text-xs bg-white" />
+                            </div>
+                            <div>
+                                <Label class="text-[11px]">Expiry Date (If Applicable)</Label>
+                                <Input v-model="doc.expiry_date" type="date" class="mt-1 h-8 text-xs bg-white" />
+                            </div>
+                        </div>
+
+                        <FileDropzone
+                            v-model="doc.file"
+                            accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                            :label="`Attach ${doc.title || 'Document'} (PDF, DOCX, PNG, JPG)`"
+                            hint="Stored in encrypted private vault with SHA-256 checksum & version history"
+                            compact
+                        />
+                    </div>
+                </CardContent>
+            </Card>
 
             <div class="flex justify-end gap-2">
                 <Link href="/employees"><Button type="button" variant="outline">Cancel</Button></Link>

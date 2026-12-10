@@ -6,13 +6,14 @@ namespace App\Http\Controllers\EmployeeCore;
 
 use App\Domains\Administration\Services\CustomFieldService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SecurityAuditService;
 use App\Domains\Administration\Services\SystemSettingsService;
+use App\Domains\Banking\Models\EmployeeBankAccount;
 use App\Domains\Compensation\Models\EmployeeCompensation;
 use App\Domains\Compensation\Models\SalaryStructure;
-use App\Domains\Administration\Services\SecurityAuditService;
-use App\Domains\Banking\Models\EmployeeBankAccount;
 use App\Domains\Documents\Models\DocumentVersion;
 use App\Domains\Documents\Models\EmployeeDocument;
+use App\Domains\Documents\Services\DocumentManagementService;
 use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
 use App\Domains\Identity\Models\Person;
@@ -39,6 +40,7 @@ class EmployeeController extends Controller
         private readonly SecurityAuditService $securityAudit,
         private readonly CustomFieldService $customFieldService,
         private readonly SystemSettingsService $settingsService,
+        private readonly DocumentManagementService $documentService,
     ) {}
 
     public function index(Request $request): Response
@@ -49,6 +51,7 @@ class EmployeeController extends Controller
 
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
         $search = trim((string) $request->query('search', ''));
+        $perPage = max(5, min(100, (int) $request->query('per_page', $this->settingsService->perPage())));
 
         $employees = DB::table('employments')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -81,6 +84,8 @@ class EmployeeController extends Controller
                 'persons.first_name',
                 'persons.last_name',
                 'persons.preferred_name',
+                DB::raw('CASE WHEN persons.profile_photo_path IS NOT NULL AND persons.profile_photo_path != "" THEN 1 ELSE 0 END as has_photo'),
+                DB::raw('(SELECT COUNT(*) FROM employee_documents WHERE employee_documents.employment_id = employments.id AND employee_documents.deleted_at IS NULL) as documents_count'),
                 'legal_entities.code as legal_entity_code',
                 'legal_entities.legal_name as legal_entity_name',
                 'countries.iso2 as country_iso2',
@@ -93,18 +98,19 @@ class EmployeeController extends Controller
                 'job_positions.title as position_title',
             ])
             ->orderByDesc('employments.id')
-            ->paginate($this->settingsService->perPage())
+            ->paginate($perPage)
             ->withQueryString();
 
         return Inertia::render('Employees/Index', [
             'employments' => $employees,
+            'perPage' => $perPage,
             'filters' => [
                 'search' => $search,
             ],
         ]);
     }
 
-    public function downloadBulkTemplate(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
+    public function downloadBulkTemplate(Request $request): StreamedResponse
     {
         /** @var User $user */
         $user = $request->user();
@@ -151,6 +157,7 @@ class EmployeeController extends Controller
         $headers = fgetcsv($handle);
         if (! is_array($headers)) {
             fclose($handle);
+
             return redirect()->back()->with('error', 'CSV file is empty.');
         }
         $headers = array_map(static fn ($h): string => trim((string) $h), $headers);
@@ -188,7 +195,7 @@ class EmployeeController extends Controller
                 if ($branch === null) {
                     $brCode = ($data['branch_code'] ?? '') !== '' ? $data['branch_code'] : 'HQ-01';
                     $brId = DB::table('branches')->insertGetId([
-                        'uuid' => (string) \Illuminate\Support\Str::uuid(),
+                        'uuid' => (string) Str::uuid(),
                         'legal_entity_id' => (int) $entity->id,
                         'country_id' => (int) $entity->country_id,
                         'code' => $brCode,
@@ -204,7 +211,7 @@ class EmployeeController extends Controller
                 if ($dept === null) {
                     $deptCode = ($data['department_code'] ?? '') !== '' ? $data['department_code'] : 'GEN';
                     $deptId = DB::table('departments')->insertGetId([
-                        'uuid' => (string) \Illuminate\Support\Str::uuid(),
+                        'uuid' => (string) Str::uuid(),
                         'legal_entity_id' => (int) $entity->id,
                         'branch_id' => (int) $branch->id,
                         'code' => $deptCode,
@@ -219,7 +226,7 @@ class EmployeeController extends Controller
                 if ($pos === null) {
                     $posCode = ($data['position_code'] ?? '') !== '' ? $data['position_code'] : 'GEN-STAFF';
                     $posId = DB::table('job_positions')->insertGetId([
-                        'uuid' => (string) \Illuminate\Support\Str::uuid(),
+                        'uuid' => (string) Str::uuid(),
                         'legal_entity_id' => (int) $entity->id,
                         'department_id' => (int) $dept->id,
                         'code' => $posCode,
@@ -315,7 +322,6 @@ class EmployeeController extends Controller
         return redirect()->route('employees.index')->with('success', "Employee {$employment->employee_number} archived/deleted.");
     }
 
-
     public function deleteSubRecord(Request $request, string $uuid, string $type, int $id): RedirectResponse
     {
         /** @var User $user */
@@ -360,6 +366,7 @@ class EmployeeController extends Controller
                 ->select(['id', 'legal_entity_id', 'department_id', 'code', 'title'])
                 ->get(),
             'employmentTypes' => DB::table('employment_types')->select(['id', 'code', 'name'])->get(),
+            'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name', 'has_expiry'])->orderBy('id')->get(),
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->get(),
             'availableManagers' => DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -408,6 +415,12 @@ class EmployeeController extends Controller
             'manager_employment_id' => ['nullable', 'integer', 'exists:employments,id'],
             'create_user_account' => ['boolean'],
             'photo' => ['nullable', 'image', 'max:4096'],
+            'documents' => ['nullable', 'array'],
+            'documents.*.document_type_id' => ['nullable', 'integer', 'exists:document_types,id'],
+            'documents.*.title' => ['nullable', 'string', 'max:200'],
+            'documents.*.document_number' => ['nullable', 'string', 'max:100'],
+            'documents.*.expiry_date' => ['nullable', 'date'],
+            'documents.*.file' => ['nullable', 'file', 'max:10240'],
         ]);
 
         $this->scopeService->authorizePermission($user, 'employee.create', (int) $validated['legal_entity_id']);
@@ -425,6 +438,34 @@ class EmployeeController extends Controller
             $key = 'avatars/'.$employment->uuid.'.'.$photo->getClientOriginalExtension();
             $photo->storeAs('avatars', basename($key), 'local');
             DB::table('persons')->where('id', $employment->person_id)->update(['profile_photo_path' => $key]);
+        }
+
+        // Store any Resume / CV, Passport, NID, Offer Letter, or Supporting Documents uploaded during onboarding
+        $uploadedDocsCount = 0;
+        $rawDocs = $request->input('documents', []);
+        if (is_array($rawDocs)) {
+            foreach ($rawDocs as $idx => $docMeta) {
+                $docFile = $request->file("documents.{$idx}.file");
+                if (! ($docFile instanceof UploadedFile) || ! is_array($docMeta)) {
+                    continue;
+                }
+                $docTypeId = (int) ($docMeta['document_type_id'] ?? 0);
+                if ($docTypeId === 0) {
+                    $docTypeId = (int) (DB::table('document_types')->value('id') ?? 1);
+                }
+                $docTitle = trim((string) ($docMeta['title'] ?? ''));
+                if ($docTitle === '') {
+                    $docTitle = pathinfo($docFile->getClientOriginalName(), PATHINFO_FILENAME);
+                }
+
+                $this->documentService->uploadDocument($employment, $docFile, [
+                    'document_type_id' => $docTypeId,
+                    'title' => $docTitle,
+                    'document_number' => $docMeta['document_number'] ?? null,
+                    'expiry_date' => $docMeta['expiry_date'] ?? null,
+                ], $user->id);
+                $uploadedDocsCount++;
+            }
         }
 
         if (! empty($validated['personal_phone'])) {
@@ -479,9 +520,11 @@ class EmployeeController extends Controller
             ]);
         }
 
+        $docMsg = $uploadedDocsCount > 0 ? " with {$uploadedDocsCount} encrypted document(s)" : '';
+
         return redirect()
             ->route('employees.show', $employment->uuid)
-            ->with('success', "Employee {$employment->employee_number} onboarded with full 360° profile.");
+            ->with('success', "Employee {$employment->employee_number} onboarded{$docMsg}.");
     }
 
     public function show(Request $request, string $uuid): Response
@@ -633,7 +676,7 @@ class EmployeeController extends Controller
 
         $photoPath = DB::table('persons')->where('id', $employment->person_id)->value('profile_photo_path');
 
-                $banks = DB::table('banks')
+        $banks = DB::table('banks')
             ->join('countries', 'countries.id', '=', 'banks.country_id')
             ->select(['banks.id', 'banks.name', 'banks.code', 'countries.iso2 as country_iso2'])
             ->orderBy('banks.name')

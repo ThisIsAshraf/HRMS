@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
-import { Plus, Search, Download, Upload } from '@lucide/vue';
+import { Plus, Search, Download, Upload, FileText, Eye, Trash2 } from '@lucide/vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import FileDropzone from '@/components/FileDropzone.vue';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,8 @@ const props = defineProps<{
             hire_date: string;
             first_name: string;
             last_name: string | null;
+            has_photo?: number | boolean;
+            documents_count?: number;
             legal_entity_code: string;
             legal_entity_name: string;
             country_name: string;
@@ -32,17 +34,19 @@ const props = defineProps<{
         total: number;
         links: Array<{ url: string | null; label: string; active: boolean }>;
     };
+    perPage?: number;
     filters: { search: string };
 }>();
 
 const search = ref(props.filters.search ?? '');
+const rowsPerPage = ref<number>(props.perPage ?? 15);
 
 const bulkForm = useForm<{ file: File | null }>({
     file: null,
 });
 
 const runSearch = (): void => {
-    router.get('/employees', { search: search.value }, { preserveState: true, replace: true });
+    router.get('/employees', { search: search.value, per_page: rowsPerPage.value }, { preserveState: true, replace: true });
 };
 
 const submitBulk = (): void => {
@@ -66,7 +70,7 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h1 class="text-2xl font-bold tracking-tight text-slate-900">Employee Directory & Bulk Onboarding</h1>
-                    <p class="text-sm text-slate-500">Scoped legal-entity employments, bulk CSV import, 360° management, and lifecycle actions.</p>
+                    <p class="text-sm text-slate-500">Scoped legal-entity employments, photo & document vault overview, bulk CSV import, and 360° lifecycle CRUD.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     <a href="/employees/bulk-template">
@@ -110,12 +114,24 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                 </CardContent>
             </Card>
 
-            <!-- Paginated Employee Directory -->
+            <!-- Paginated Employee Directory with Photos, Documents & Full CRUD -->
             <Card>
                 <CardHeader class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div>
-                        <CardTitle class="text-base">Employments ({{ employments.total }} total)</CardTitle>
-                        <p class="text-xs text-slate-500">Page {{ employments.current_page }} of {{ employments.last_page }}</p>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div>
+                            <CardTitle class="text-base">Employments ({{ employments.total }} total)</CardTitle>
+                            <p class="text-xs text-slate-500">Page {{ employments.current_page }} of {{ employments.last_page }}</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-xs text-slate-600">
+                            <span>Show:</span>
+                            <select v-model="rowsPerPage" class="rounded border border-slate-300 px-2 py-1 text-xs" @change="runSearch">
+                                <option :value="10">10 rows</option>
+                                <option :value="15">15 rows</option>
+                                <option :value="25">25 rows</option>
+                                <option :value="50">50 rows</option>
+                                <option :value="100">100 rows</option>
+                            </select>
+                        </div>
                     </div>
                     <form class="flex items-center gap-2" @submit.prevent="runSearch">
                         <Input v-model="search" placeholder="Search name or employee #..." class="w-60" />
@@ -127,42 +143,81 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                 <CardContent class="space-y-4">
                     <div class="overflow-x-auto">
                         <table class="w-full text-sm text-left">
-                            <thead class="border-b text-xs uppercase text-slate-500">
+                            <thead class="border-b text-xs uppercase text-slate-500 bg-slate-50">
                                 <tr>
+                                    <th class="py-3 px-3">Employee & Photo</th>
                                     <th class="py-3 px-3">Emp #</th>
-                                    <th class="py-3 px-3">Employee Name</th>
                                     <th class="py-3 px-3">Legal Entity / Country</th>
-                                    <th class="py-3 px-3">Branch & Dept</th>
-                                    <th class="py-3 px-3">Position</th>
+                                    <th class="py-3 px-3">Branch, Dept & Role</th>
+                                    <th class="py-3 px-3">Documents</th>
                                     <th class="py-3 px-3">Status</th>
                                     <th class="py-3 px-3 text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y">
                                 <tr v-for="emp in employments.data" :key="emp.id" class="hover:bg-slate-50">
-                                    <td class="py-3 px-3 font-mono text-xs">{{ emp.employee_number }}</td>
-                                    <td class="py-3 px-3 font-medium">{{ emp.first_name }} {{ emp.last_name }}</td>
                                     <td class="py-3 px-3">
-                                        <div>{{ emp.legal_entity_name }}</div>
-                                        <div class="text-xs text-slate-500">{{ emp.country_name }}</div>
+                                        <Link :href="`/employees/${emp.uuid}`" class="flex items-center gap-3 group">
+                                            <img
+                                                v-if="emp.has_photo"
+                                                :src="`/employees/${emp.uuid}/photo`"
+                                                :alt="emp.first_name"
+                                                class="h-10 w-10 rounded-full object-cover border border-slate-200 shrink-0"
+                                            />
+                                            <div
+                                                v-else
+                                                class="h-10 w-10 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-bold shrink-0"
+                                            >
+                                                {{ emp.first_name[0] }}{{ emp.last_name?.[0] ?? '' }}
+                                            </div>
+                                            <div>
+                                                <p class="font-semibold text-slate-900 group-hover:text-blue-700 group-hover:underline">
+                                                    {{ emp.first_name }} {{ emp.last_name }}
+                                                </p>
+                                                <p class="text-[11px] text-slate-500">Hired: {{ emp.hire_date }}</p>
+                                            </div>
+                                        </Link>
+                                    </td>
+                                    <td class="py-3 px-3 font-mono text-xs font-semibold">{{ emp.employee_number }}</td>
+                                    <td class="py-3 px-3 text-xs">
+                                        <div class="font-medium">{{ emp.legal_entity_name }}</div>
+                                        <div class="text-slate-500">{{ emp.country_name }} ({{ emp.legal_entity_code }})</div>
                                     </td>
                                     <td class="py-3 px-3 text-xs">
-                                        <div>{{ emp.branch_name ?? '—' }}</div>
-                                        <div class="text-slate-500">{{ emp.department_name ?? '—' }}</div>
+                                        <div class="font-medium text-slate-800">{{ emp.position_title ?? '—' }}</div>
+                                        <div class="text-slate-500">{{ emp.branch_name ?? '—' }} · {{ emp.department_name ?? '—' }}</div>
                                     </td>
-                                    <td class="py-3 px-3">{{ emp.position_title ?? '—' }}</td>
+                                    <td class="py-3 px-3">
+                                        <Link
+                                            :href="`/employees/${emp.uuid}?tab=documents`"
+                                            class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                                        >
+                                            <FileText class="w-3.5 h-3.5 text-emerald-600" />
+                                            {{ emp.documents_count ?? 0 }} Docs
+                                        </Link>
+                                    </td>
                                     <td class="py-3 px-3">
                                         <Badge :variant="emp.status_code === 'active' ? 'default' : 'secondary'">
                                             {{ emp.status_name }}
                                         </Badge>
                                     </td>
-                                    <td class="py-3 px-3 text-right space-x-2 whitespace-nowrap">
-                                        <Link :href="`/employees/${emp.uuid}`" class="text-emerald-600 hover:underline font-medium">
-                                            Edit / 360°
-                                        </Link>
-                                        <button type="button" class="text-red-600 hover:underline text-xs" @click="deleteEmployee(emp.uuid, emp.employee_number)">
-                                            Delete
-                                        </button>
+                                    <td class="py-3 px-3 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1.5">
+                                            <Link :href="`/employees/${emp.uuid}`">
+                                                <Button size="sm" variant="outline">
+                                                    <Eye class="w-3.5 h-3.5 mr-1" />
+                                                    360° View / Edit
+                                                </Button>
+                                            </Link>
+                                            <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                class="text-red-600 hover:text-red-700 hover:bg-red-50"
+                                                @click="deleteEmployee(emp.uuid, emp.employee_number)"
+                                            >
+                                                <Trash2 class="w-3.5 h-3.5" />
+                                            </Button>
+                                        </div>
                                     </td>
                                 </tr>
                                 <tr v-if="employments.data.length === 0">
@@ -174,16 +229,19 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                         </table>
                     </div>
 
-                    <div v-if="employments.last_page > 1" class="flex flex-wrap gap-1 pt-2">
-                        <template v-for="(lnk, idx) in employments.links" :key="idx">
-                            <Link
-                                v-if="lnk.url"
-                                :href="lnk.url"
-                                class="px-2.5 py-1 rounded border text-xs"
-                                :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 hover:bg-slate-100'"
-                                v-html="lnk.label"
-                            />
-                        </template>
+                    <div v-if="employments.last_page > 1" class="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs">
+                        <span class="text-slate-500">Showing page {{ employments.current_page }} of {{ employments.last_page }} ({{ employments.total }} total employees)</span>
+                        <div class="flex flex-wrap gap-1">
+                            <template v-for="(lnk, idx) in employments.links" :key="idx">
+                                <Link
+                                    v-if="lnk.url"
+                                    :href="lnk.url"
+                                    class="px-2.5 py-1 rounded border"
+                                    :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 hover:bg-slate-100'"
+                                    v-html="lnk.label"
+                                />
+                            </template>
+                        </div>
                     </div>
                 </CardContent>
             </Card>
