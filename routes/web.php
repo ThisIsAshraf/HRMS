@@ -122,6 +122,11 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/administration/users', [UserAccessController::class, 'index'])->name('administration.users.index');
     Route::post('/administration/users', [UserAccessController::class, 'storeUser'])->name('administration.users.store');
     Route::post('/administration/users/{userId}/scopes', [UserAccessController::class, 'assignScope'])->name('administration.users.scopes.store');
+    Route::patch('/administration/users/{userId}/access', [UserAccessController::class, 'updateUserAccess'])->name('administration.users.access');
+    Route::patch('/administration/users/{userId}/password', [UserAccessController::class, 'resetUserPassword'])->name('administration.users.password');
+    Route::post('/administration/users/{userId}/toggle', [UserAccessController::class, 'toggleUserStatus'])->name('administration.users.toggle');
+    Route::post('/administration/roles', [UserAccessController::class, 'storeRole'])->name('administration.roles.store');
+    Route::post('/administration/roles/{roleId}/permissions', [UserAccessController::class, 'syncRolePermissions'])->name('administration.roles.permissions');
 
     Route::get('/administration/config', [WorkflowAndConfigController::class, 'index'])->name('administration.config.index');
     Route::post('/administration/workflows', [WorkflowAndConfigController::class, 'storeWorkflow'])->name('administration.workflows.store');

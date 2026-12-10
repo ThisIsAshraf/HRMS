@@ -41,6 +41,7 @@ class UserAccessController extends Controller
                     ->where('user_scope_assignments.user_id', $u->id)
                     ->select([
                         'user_scope_assignments.id',
+                        'roles.id as role_id',
                         'roles.name as role_name',
                         'user_scope_assignments.scope_type',
                         'user_scope_assignments.scope_id',
@@ -48,6 +49,11 @@ class UserAccessController extends Controller
                         'user_scope_assignments.include_children',
                     ])
                     ->get();
+
+                $authMode = (string) (DB::table('system_settings')
+                    ->where('group', 'user_auth')
+                    ->where('key', "user_{$u->id}_signin")
+                    ->value('value') ?? 'password_sso');
 
                 return [
                     'id' => $u->id,
@@ -57,13 +63,42 @@ class UserAccessController extends Controller
                     'timezone' => $u->timezone,
                     'is_active' => (bool) $u->is_active,
                     'mfa_enabled' => (bool) $u->mfa_enabled,
+                    'signin_mode' => $authMode,
                     'scopes' => $scopes,
+                ];
+            });
+
+        $permissions = DB::table('permissions')
+            ->select(['id', 'code', 'module', 'name', 'description'])
+            ->orderBy('module')
+            ->orderBy('id')
+            ->get();
+
+        $roles = DB::table('roles')
+            ->select(['id', 'code', 'name', 'description', 'is_system'])
+            ->orderBy('id')
+            ->get()
+            ->map(static function ($r): array {
+                $permIds = DB::table('role_permissions')
+                    ->where('role_id', $r->id)
+                    ->pluck('permission_id')
+                    ->map(static fn ($id): int => (int) $id)
+                    ->all();
+
+                return [
+                    'id' => $r->id,
+                    'code' => $r->code,
+                    'name' => $r->name,
+                    'description' => $r->description,
+                    'is_system' => (bool) ($r->is_system ?? true),
+                    'permission_ids' => $permIds,
                 ];
             });
 
         return Inertia::render('Administration/UsersAndScopes', [
             'users' => $users,
-            'roles' => DB::table('roles')->select(['id', 'code', 'name', 'description'])->orderBy('id')->get(),
+            'roles' => $roles,
+            'permissions' => $permissions,
             'legalEntities' => DB::table('legal_entities')->select(['id', 'code', 'legal_name', 'timezone'])->orderBy('id')->get(),
             'branches' => DB::table('branches')->select(['id', 'code', 'name'])->orderBy('id')->get(),
             'departments' => DB::table('departments')->select(['id', 'code', 'name'])->orderBy('id')->get(),
@@ -85,6 +120,7 @@ class UserAccessController extends Controller
             'scope_type' => ['required', 'in:global,organization_group,company,legal_entity,branch,department'],
             'scope_id' => ['nullable', 'integer'],
             'include_children' => ['boolean'],
+            'signin_mode' => ['nullable', 'in:password_sso,password_only,sso_only'],
         ]);
 
         DB::transaction(function () use ($validated): void {
@@ -122,9 +158,98 @@ class UserAccessController extends Controller
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+
+            DB::table('system_settings')->updateOrInsert(
+                ['group' => 'user_auth', 'key' => "user_{$user->id}_signin"],
+                ['value' => $validated['signin_mode'] ?? 'password_sso', 'value_type' => 'string', 'is_encrypted' => false, 'created_at' => $now, 'updated_at' => $now]
+            );
         });
 
-        return redirect()->back()->with('success', 'User provisioned with Argon2id password and organizational scope.');
+        return redirect()->back()->with('success', 'User account created and enabled.');
+    }
+
+    public function updateUserAccess(Request $request, int $userId): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $this->scopeService->authorizePermission($actor, 'rbac.manage');
+
+        $validated = $request->validate([
+            'role_id' => ['required', 'integer', 'exists:roles,id'],
+            'scope_type' => ['required', 'in:global,legal_entity'],
+            'scope_id' => ['nullable', 'integer'],
+            'signin_mode' => ['required', 'in:password_sso,password_only,sso_only'],
+            'timezone' => ['required', 'string', 'max:64'],
+        ]);
+
+        $now = now('UTC');
+        $roleId = (int) $validated['role_id'];
+
+        DB::table('users')->where('id', $userId)->update([
+            'timezone' => $validated['timezone'],
+            'updated_at' => $now,
+        ]);
+
+        DB::table('user_roles')->where('user_id', $userId)->delete();
+        DB::table('user_roles')->insert([
+            'user_id' => $userId,
+            'role_id' => $roleId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        DB::table('user_scope_assignments')->where('user_id', $userId)->delete();
+        DB::table('user_scope_assignments')->insert([
+            'user_id' => $userId,
+            'role_id' => $roleId,
+            'scope_type' => $validated['scope_type'],
+            'scope_id' => $validated['scope_type'] === 'global' ? null : ($validated['scope_id'] ?? null),
+            'include_children' => true,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        DB::table('system_settings')->updateOrInsert(
+            ['group' => 'user_auth', 'key' => "user_{$userId}_signin"],
+            ['value' => $validated['signin_mode'], 'value_type' => 'string', 'is_encrypted' => false, 'created_at' => $now, 'updated_at' => $now]
+        );
+
+        return redirect()->back()->with('success', 'User access, role, and sign-in policy updated.');
+    }
+
+    public function resetUserPassword(Request $request, int $userId): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $this->scopeService->authorizePermission($actor, 'rbac.manage');
+
+        $validated = $request->validate([
+            'new_password' => ['required', 'string', 'min:10'],
+        ]);
+
+        DB::table('users')->where('id', $userId)->update([
+            'password' => Hash::make($validated['new_password']),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'User password updated.');
+    }
+
+    public function toggleUserStatus(Request $request, int $userId): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $this->scopeService->authorizePermission($actor, 'rbac.manage');
+
+        $target = DB::table('users')->where('id', $userId)->first();
+        abort_if($target === null, 404);
+
+        DB::table('users')->where('id', $userId)->update([
+            'is_active' => ! (bool) $target->is_active,
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'User account status updated.');
     }
 
     public function assignScope(Request $request, int $userId): RedirectResponse
@@ -159,5 +284,62 @@ class UserAccessController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Additional role & scope bound to user.');
+    }
+
+    public function storeRole(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $this->scopeService->authorizePermission($actor, 'rbac.manage');
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $code = Str::slug($validated['name'], '_');
+        DB::table('roles')->updateOrInsert(
+            ['code' => $code],
+            [
+                'uuid' => (string) Str::uuid(),
+                'name' => $validated['name'],
+                'description' => $validated['description'] ?? 'Custom RBAC Role',
+                'is_system' => false,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]
+        );
+
+        return redirect()->back()->with('success', "Role '{$validated['name']}' created.");
+    }
+
+    public function syncRolePermissions(Request $request, int $roleId): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $this->scopeService->authorizePermission($actor, 'rbac.manage');
+
+        $validated = $request->validate([
+            'permission_ids' => ['array'],
+            'permission_ids.*' => ['integer', 'exists:permissions,id'],
+        ]);
+
+        $now = now('UTC');
+        DB::table('role_permissions')->where('role_id', $roleId)->delete();
+
+        $rows = [];
+        foreach ($validated['permission_ids'] ?? [] as $permId) {
+            $rows[] = [
+                'role_id' => $roleId,
+                'permission_id' => (int) $permId,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+        if ($rows !== []) {
+            DB::table('role_permissions')->insert($rows);
+        }
+
+        return redirect()->back()->with('success', 'Role permissions matrix updated.');
     }
 }
