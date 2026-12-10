@@ -14,12 +14,14 @@ use App\Domains\Payroll\Models\PayrollPeriod;
 use App\Domains\Payroll\Models\PayrollRun;
 use App\Domains\Payroll\Services\PayrollProcessingService;
 use App\Http\Controllers\Controller;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PayrollController extends Controller
 {
@@ -48,6 +50,21 @@ class PayrollController extends Controller
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNull('employments.deleted_at')
                 ->select(['employments.id', 'employments.employee_number', 'employments.legal_entity_id', 'persons.first_name', 'persons.last_name', 'legal_entities.code as legal_entity_code'])
+                ->get(),
+            'compensations' => DB::table('employee_compensations')
+                ->join('employments', 'employments.id', '=', 'employee_compensations.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('currencies', 'currencies.id', '=', 'employee_compensations.currency_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employee_compensations.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'employee_compensations.*',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'currencies.code as currency_code',
+                ])
+                ->orderByDesc('employee_compensations.id')
+                ->limit(30)
                 ->get(),
             'periods' => DB::table('payroll_periods')
                 ->join('legal_entities', 'legal_entities.id', '=', 'payroll_periods.legal_entity_id')
@@ -134,29 +151,39 @@ class PayrollController extends Controller
         $entity = LegalEntity::findOrFail($employment->legal_entity_id);
         $monthlyFreqId = (int) DB::table('pay_frequencies')->where('code', 'monthly')->value('id');
 
-        $structure = SalaryStructure::firstOrCreate(
-            ['legal_entity_id' => $entity->id, 'code' => "STD-{$entity->code}"],
-            [
+        DB::transaction(function () use ($employment, $entity, $monthlyFreqId, $validated): void {
+            $prevDay = CarbonImmutable::parse((string) $validated['effective_from'])->subDay()->toDateString();
+            EmployeeCompensation::where('employment_id', $employment->id)
+                ->where('status', 'active')
+                ->update([
+                    'effective_to' => $prevDay,
+                    'status' => 'superseded',
+                ]);
+
+            $structure = SalaryStructure::firstOrCreate(
+                ['legal_entity_id' => $entity->id, 'code' => "STD-{$entity->code}"],
+                [
+                    'pay_frequency_id' => $monthlyFreqId,
+                    'currency_id' => $entity->base_currency_id,
+                    'name' => "{$entity->legal_name} Standard Monthly Structure",
+                    'is_active' => true,
+                ]
+            );
+
+            EmployeeCompensation::create([
+                'employment_id' => $employment->id,
+                'legal_entity_id' => $entity->id,
+                'salary_structure_id' => $structure->id,
                 'pay_frequency_id' => $monthlyFreqId,
                 'currency_id' => $entity->base_currency_id,
-                'name' => "{$entity->legal_name} Standard Monthly Structure",
-                'is_active' => true,
-            ]
-        );
+                'basic_salary_amount' => $validated['basic_salary_amount'],
+                'gross_salary_amount' => $validated['gross_salary_amount'],
+                'effective_from' => $validated['effective_from'],
+                'status' => 'active',
+            ]);
+        });
 
-        EmployeeCompensation::create([
-            'employment_id' => $employment->id,
-            'legal_entity_id' => $entity->id,
-            'salary_structure_id' => $structure->id,
-            'pay_frequency_id' => $monthlyFreqId,
-            'currency_id' => $entity->base_currency_id,
-            'basic_salary_amount' => $validated['basic_salary_amount'],
-            'gross_salary_amount' => $validated['gross_salary_amount'],
-            'effective_from' => $validated['effective_from'],
-            'status' => 'active',
-        ]);
-
-        return redirect()->back()->with('success', 'Employee compensation package activated.');
+        return redirect()->back()->with('success', 'Employee salary revision saved and previous package archived.');
     }
 
     public function storeAdjustment(Request $request): RedirectResponse
@@ -279,6 +306,52 @@ class PayrollController extends Controller
         );
 
         return redirect()->back()->with('success', "Payroll run {$run->run_number} finalized, payslips published, and payment batch initiated.");
+    }
+
+    public function exportRunCsv(Request $request, string $uuid): StreamedResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $run = PayrollRun::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'compensation.view', $run->legal_entity_id);
+
+        $rows = DB::table('payroll_run_employees')
+            ->join('employments', 'employments.id', '=', 'payroll_run_employees.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('payroll_items', 'payroll_items.payroll_run_employee_id', '=', 'payroll_run_employees.id')
+            ->where('payroll_run_employees.payroll_run_id', $run->id)
+            ->select([
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+                'payroll_items.basic_amount',
+                'payroll_items.total_earnings_amount',
+                'payroll_items.tax_amount',
+                'payroll_items.statutory_employee_amount',
+                'payroll_items.net_pay_amount',
+            ])
+            ->get();
+
+        return response()->streamDownload(function () use ($rows): void {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+            fputcsv($out, ['Employee ID', 'First Name', 'Last Name', 'Basic', 'Gross Earnings', 'Income Tax', 'Statutory Deductions', 'Net Pay']);
+            foreach ($rows as $r) {
+                fputcsv($out, [
+                    $r->employee_number,
+                    $r->first_name,
+                    $r->last_name,
+                    $r->basic_amount,
+                    $r->total_earnings_amount,
+                    $r->tax_amount,
+                    $r->statutory_employee_amount,
+                    $r->net_pay_amount,
+                ]);
+            }
+            fclose($out);
+        }, "{$run->run_number}_register.csv", ['Content-Type' => 'text/csv']);
     }
 
     public function showPayslip(Request $request, string $uuid): Response

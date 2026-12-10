@@ -4,12 +4,13 @@ import AppLayout from '@/Layouts/AppLayout.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 
 const props = defineProps<{
     legalEntities: Array<{ id: number; code: string; legal_name: string; currency_code: string }>;
     employments: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null; legal_entity_code: string }>;
+    compensations: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null; basic_salary_amount: string; gross_salary_amount: string; effective_from: string; effective_to: string | null; status: string; currency_code: string }>;
     periods: Array<{ id: number; code: string; name: string; legal_entity_code: string }>;
     runs: Array<{ id: number; uuid: string; run_number: string; legal_entity_code: string; period_name: string; currency_code: string; status: string; total_gross_amount: string; total_net_amount: string }>;
     adjustments: Array<{ id: number; employee_number: string; first_name: string; amount: string; description: string; currency_code: string }>;
@@ -45,13 +46,13 @@ const runForm = useForm({
     <AppLayout>
         <div class="space-y-6">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Multi-Country Compensation, Payroll & Payslips</h1>
-                <p class="text-sm text-slate-500">Isolated local-currency payroll engines, ad-hoc adjustments, bank payment batches, and printable payslips.</p>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Multi-Country Compensation, Salary Revisions, Payroll & Payslips</h1>
+                <p class="text-sm text-slate-500">Effective-dated salary revisions, isolated statutory payroll engines, ad-hoc adjustments, CSV exports, and payslips.</p>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <Card>
-                    <CardHeader><CardTitle class="text-base">1. Activate Salary Package</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">1. Activate / Revise Salary Package</CardTitle></CardHeader>
                     <CardContent>
                         <form class="space-y-2.5" @submit.prevent="compForm.post('/payroll/compensations')">
                             <select v-model="compForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
@@ -62,7 +63,7 @@ const runForm = useForm({
                                 <div><Label>Gross</Label><Input v-model="compForm.gross_salary_amount" type="number" step="0.01" required /></div>
                             </div>
                             <Input v-model="compForm.effective_from" type="date" required />
-                            <Button type="submit" size="sm">Save Salary</Button>
+                            <Button type="submit" size="sm">Save Salary Revision</Button>
                         </form>
                     </CardContent>
                 </Card>
@@ -103,19 +104,31 @@ const runForm = useForm({
                 </Card>
             </div>
 
-            <!-- Payroll Runs, Payment Batches & Published Payslips -->
+            <!-- Salary Revision History -->
+            <Card>
+                <CardHeader><CardTitle class="text-base">Salary Revision & Compensation History ({{ compensations.length }})</CardTitle></CardHeader>
+                <CardContent class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                    <div v-for="comp in compensations" :key="comp.id" class="p-2.5 rounded bg-slate-50 border flex justify-between items-center">
+                        <span><strong>{{ comp.first_name }} {{ comp.last_name }}</strong> ({{ comp.employee_number }}) · Basic {{ comp.currency_code }} {{ comp.basic_salary_amount }} / Gross {{ comp.gross_salary_amount }} ({{ comp.effective_from }} → {{ comp.effective_to ?? 'Present' }})</span>
+                        <Badge :variant="comp.status === 'active' ? 'default' : 'secondary'">{{ comp.status }}</Badge>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- Payroll Runs, CSV Exports & Published Payslips -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Payroll Runs & Bank Payment Batches</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">Payroll Runs, CSV Exports & Bank Payment Batches</CardTitle></CardHeader>
                     <CardContent class="space-y-3 text-xs">
                         <div v-for="r in runs" :key="r.uuid" class="p-3 rounded bg-slate-50 border flex items-center justify-between">
                             <div>
                                 <p class="font-semibold text-sm">{{ r.run_number }} · {{ r.legal_entity_code }}</p>
                                 <p class="text-slate-600">Gross: {{ r.currency_code }} {{ r.total_gross_amount }} · Net: <strong>{{ r.currency_code }} {{ r.total_net_amount }}</strong></p>
                             </div>
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-1.5">
                                 <Badge>{{ r.status }}</Badge>
-                                <Button v-if="r.status === 'calculated'" size="sm" @click="router.post(`/payroll/runs/${r.uuid}/approve`)">Finalize & Publish</Button>
+                                <a :href="`/payroll/runs/${r.uuid}/export`" class="text-emerald-700 underline font-medium">CSV</a>
+                                <Button v-if="r.status === 'calculated'" size="sm" @click="router.post(`/payroll/runs/${r.uuid}/approve`)">Finalize</Button>
                             </div>
                         </div>
                         <div v-if="paymentBatches.length > 0" class="border-t pt-2 space-y-1">
