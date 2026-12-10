@@ -11,9 +11,7 @@ use App\Domains\Expenses\Services\ExpenseManagementService;
 use App\Domains\Identity\Models\User;
 use App\Domains\Organization\Models\LegalEntity;
 use App\Domains\Performance\Models\PerformanceReview;
-use App\Domains\Performance\Models\ReviewCycle;
 use App\Domains\Performance\Services\PerformanceManagementService;
-use App\Domains\Training\Models\TrainingCourse;
 use App\Domains\Training\Models\TrainingSession;
 use App\Domains\Training\Services\TrainingManagementService;
 use App\Http\Controllers\Controller;
@@ -110,16 +108,31 @@ class TalentAndExpensesController extends Controller
         ]);
 
         $orgGroupId = (int) DB::table('organization_groups')->value('id');
-        $cycle = $this->performanceService->createReviewCycle(
+        $cycle = $this->performanceService->createCycle(
             $orgGroupId,
             $validated['name'],
             $validated['period_start_date'],
-            $validated['period_end_date']
+            $validated['period_end_date'],
         );
+
+        $templateId = (int) (DB::table('review_templates')->value('id') ?? 0);
+        if ($templateId === 0) {
+            $templateId = DB::table('review_templates')->insertGetId([
+                'organization_group_id' => $orgGroupId,
+                'code' => 'STD-ANNUAL',
+                'name' => 'Standard Annual Review',
+                'rating_scale_max' => 5,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
 
         $employments = Employment::whereNull('deleted_at')->get();
         foreach ($employments as $emp) {
-            $this->performanceService->initiateReview($cycle, $emp->id, null, null);
+            PerformanceReview::firstOrCreate(
+                ['review_cycle_id' => $cycle->id, 'employment_id' => $emp->id],
+                ['review_template_id' => $templateId, 'status' => 'pending']
+            );
         }
 
         return redirect()->back()->with('success', "Appraisal cycle '{$cycle->name}' launched.");
@@ -138,10 +151,18 @@ class TalentAndExpensesController extends Controller
             'manager_rating' => ['required', 'numeric', 'min:1', 'max:5'],
         ]);
 
-        if (isset($validated['self_rating'])) {
-            $this->performanceService->submitSelfReview($review, (string) $validated['self_rating']);
-        }
-        $this->performanceService->finalizeManagerReview($review, (string) $validated['manager_rating'], $user->id);
+        $self = (string) ($validated['self_rating'] ?? $validated['manager_rating']);
+        $mgr = (string) $validated['manager_rating'];
+
+        $this->performanceService->submitReviewRatings(
+            $review->review_cycle_id,
+            $review->employment_id,
+            $review->review_template_id,
+            $review->reviewer_employment_id,
+            $self,
+            $mgr,
+            $mgr,
+        );
 
         return redirect()->back()->with('success', 'Appraisal review finalized.');
     }
@@ -177,24 +198,18 @@ class TalentAndExpensesController extends Controller
             'duration_hours' => ['required', 'numeric', 'min:0.5'],
             'is_mandatory' => ['boolean'],
             'start_utc' => ['required', 'date'],
-            'end_utc' => ['required', 'date', 'after:start_utc'],
-            'location_or_url' => ['nullable', 'string', 'max:255'],
+            'end_utc' => ['required', 'date', 'after_or_equal:start_utc'],
         ]);
 
-        $course = $this->trainingService->createCourse(
-            null,
+        $this->trainingService->createCourseAndSession(
+            'COMPLIANCE',
+            'Compliance & Technical',
             $validated['code'],
             $validated['title'],
             (string) $validated['duration_hours'],
-            (bool) ($validated['is_mandatory'] ?? false)
-        );
-
-        $this->trainingService->scheduleSession(
-            $course,
-            $validated['start_utc'],
-            $validated['end_utc'],
-            'UTC',
-            $validated['location_or_url'] ?? 'Virtual Classroom'
+            substr((string) $validated['start_utc'], 0, 10),
+            substr((string) $validated['end_utc'], 0, 10),
+            (bool) ($validated['is_mandatory'] ?? false),
         );
 
         return redirect()->back()->with('success', 'Training course and live session published.');
@@ -212,9 +227,9 @@ class TalentAndExpensesController extends Controller
         ]);
 
         $session = TrainingSession::findOrFail((int) $validated['training_session_id']);
-        $this->trainingService->enrollEmployee($session, (int) $validated['employment_id']);
+        $this->trainingService->enrollAndComplete($session, (int) $validated['employment_id']);
 
-        return redirect()->back()->with('success', 'Employee enrolled in training session.');
+        return redirect()->back()->with('success', 'Employee enrolled and assessed in training session.');
     }
 
     public function storeCertification(Request $request): RedirectResponse

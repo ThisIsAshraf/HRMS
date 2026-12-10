@@ -7,11 +7,14 @@ namespace App\Http\Controllers\Recruitment;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Identity\Models\User;
 use App\Domains\OnboardingOffboarding\Models\EmployeeOffboarding;
+use App\Domains\OnboardingOffboarding\Models\ExitClearance;
 use App\Domains\OnboardingOffboarding\Models\OnboardingTaskAssignment;
 use App\Domains\OnboardingOffboarding\Services\OnboardingOffboardingService;
+use App\Domains\Organization\Models\LegalEntity;
 use App\Domains\Recruitment\Models\Application;
 use App\Domains\Recruitment\Models\JobOffer;
 use App\Domains\Recruitment\Models\JobOpening;
+use App\Domains\Recruitment\Models\JobRequisition;
 use App\Domains\Recruitment\Services\RecruitmentService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -265,8 +268,22 @@ class RecruitmentAndLifecycleController extends Controller
             'offer_expiry_date' => ['required', 'date'],
         ]);
 
-        $application = Application::findOrFail((int) $validated['application_id']);
-        $this->recruitmentService->extendOffer($application, $validated, $user->id);
+        /** @var Application $application */
+        $application = Application::with('opening.requisition')->findOrFail((int) $validated['application_id']);
+        /** @var JobOpening $opening */
+        $opening = $application->opening;
+        /** @var JobRequisition $requisition */
+        $requisition = $opening->requisition;
+        /** @var LegalEntity $entity */
+        $entity = LegalEntity::findOrFail($requisition->legal_entity_id);
+
+        $this->recruitmentService->extendOffer(
+            $application,
+            $entity->base_currency_id,
+            (string) $validated['offered_gross_salary'],
+            (string) $validated['proposed_joining_date'],
+            (string) $validated['offer_expiry_date'],
+        );
 
         return redirect()->back()->with('success', 'Formal job offer extended to candidate.');
     }
@@ -295,7 +312,7 @@ class RecruitmentAndLifecycleController extends Controller
         $this->scopeService->authorizePermission($user, 'employee.update');
 
         $task = OnboardingTaskAssignment::findOrFail($taskAssignmentId);
-        $this->lifecycleBoardService->completeOnboardingTask($task, $user->id);
+        $this->lifecycleBoardService->completeOnboardingTask($task, "Completed by user #{$user->id}");
 
         return redirect()->back()->with('success', 'Onboarding checklist task completed.');
     }
@@ -306,12 +323,8 @@ class RecruitmentAndLifecycleController extends Controller
         $user = $request->user();
         $this->scopeService->authorizePermission($user, 'employee.terminate');
 
-        DB::table('exit_clearances')->where('id', $clearanceId)->update([
-            'status' => 'cleared',
-            'cleared_by_user_id' => $user->id,
-            'cleared_at' => now('UTC'),
-            'updated_at' => now('UTC'),
-        ]);
+        $clearance = ExitClearance::findOrFail($clearanceId);
+        $this->lifecycleBoardService->clearExitItem($clearance, $user->id);
 
         return redirect()->back()->with('success', 'Department exit clearance signed off.');
     }
@@ -329,8 +342,18 @@ class RecruitmentAndLifecycleController extends Controller
             'deductions_amount' => ['required', 'numeric', 'min:0'],
         ]);
 
-        $offboarding = EmployeeOffboarding::where('uuid', $offboardingUuid)->firstOrFail();
-        $this->lifecycleBoardService->calculateFinalSettlement($offboarding, $validated, $user->id);
+        $offboarding = EmployeeOffboarding::with('employment')->where('uuid', $offboardingUuid)->firstOrFail();
+        /** @var LegalEntity $entity */
+        $entity = LegalEntity::findOrFail($offboarding->employment->legal_entity_id);
+
+        $this->lifecycleBoardService->computeFinalSettlement(
+            $offboarding,
+            $entity->base_currency_id,
+            (string) $validated['unpaid_salary_amount'],
+            (string) $validated['leave_encashment_amount'],
+            (string) $validated['severance_or_gratuity_amount'],
+            (string) $validated['deductions_amount'],
+        );
 
         return redirect()->back()->with('success', 'Full & final settlement calculated.');
     }
