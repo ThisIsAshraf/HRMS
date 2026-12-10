@@ -54,9 +54,10 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/organization/departments', [OrganizationController::class, 'storeDepartment'])->name('organization.departments.store');
     Route::post('/organization/teams', [OrganizationController::class, 'storeTeam'])->name('organization.teams.store');
     Route::post('/organization/cost-centres', [OrganizationController::class, 'storeCostCentre'])->name('organization.cost-centres.store');
+    Route::post('/organization/job-grades', [OrganizationController::class, 'storeJobGrade'])->name('organization.job-grades.store');
     Route::post('/organization/job-positions', [OrganizationController::class, 'storeJobPosition'])->name('organization.job-positions.store');
 
-    // Employee Core & Lifecycle
+    // Employee Core & 360° Lifecycle
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
     Route::get('/employees/create', [EmployeeController::class, 'create'])->name('employees.create');
     Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
@@ -64,6 +65,12 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{uuid}/assignments', [EmployeeController::class, 'changeAssignment'])->name('employees.assignments.store');
     Route::post('/employees/{uuid}/probation/confirm', [EmployeeController::class, 'confirmProbation'])->name('employees.probation.confirm');
     Route::post('/employees/{uuid}/terminate', [EmployeeController::class, 'terminate'])->name('employees.terminate');
+    Route::post('/employees/{uuid}/emergency-contacts', [EmployeeController::class, 'storeEmergencyContact'])->name('employees.emergency-contacts.store');
+    Route::post('/employees/{uuid}/dependents', [EmployeeController::class, 'storeDependent'])->name('employees.dependents.store');
+    Route::post('/employees/{uuid}/contracts', [EmployeeController::class, 'storeContract'])->name('employees.contracts.store');
+    Route::post('/employees/{uuid}/managers', [EmployeeController::class, 'assignManager'])->name('employees.managers.store');
+    Route::post('/employees/{uuid}/split-payments', [EmployeeController::class, 'storeSplitPayment'])->name('employees.split-payments.store');
+    Route::post('/employees/{uuid}/custom-fields', [EmployeeController::class, 'saveCustomFields'])->name('employees.custom-fields.store');
 
     // Personal Documents & Signed Downloads
     Route::post('/employees/{employmentUuid}/documents', [DocumentController::class, 'store'])->name('documents.store');

@@ -1,0 +1,140 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
+use App\Domains\Identity\Models\User;
+use App\Domains\Organization\Models\Branch;
+use App\Domains\Organization\Models\Department;
+use App\Domains\Organization\Models\JobPosition;
+use App\Domains\Organization\Models\LegalEntity;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+class Employee360AndOrgHierarchyTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(DatabaseSeeder::class);
+    }
+
+    public function test_org_teams_cost_centres_and_employee_360_contracts_managers_split_payments(): void
+    {
+        /** @var User $admin */
+        $admin = User::where('email', 'admin@noorstaffing.com')->firstOrFail();
+        /** @var LegalEntity $usEntity */
+        $usEntity = LegalEntity::where('code', 'LE-US-01')->firstOrFail();
+        $usBranch = Branch::where('legal_entity_id', $usEntity->id)->firstOrFail();
+
+        // 1. Create Department, Team, Cost Centre, Job Grade & Position
+        $this->actingAs($admin)->post('/organization/departments', [
+            'legal_entity_id' => $usEntity->id,
+            'code' => 'PLAT-US',
+            'name' => 'Platform Engineering',
+        ])->assertRedirect();
+
+        $dept = Department::where('code', 'PLAT-US')->firstOrFail();
+
+        $this->actingAs($admin)->post('/organization/teams', [
+            'department_id' => $dept->id,
+            'code' => 'SQUAD-ALPHA',
+            'name' => 'Alpha Infrastructure Squad',
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post('/organization/cost-centres', [
+            'legal_entity_id' => $usEntity->id,
+            'code' => 'CC-US-101',
+            'name' => 'Cloud Infrastructure CC',
+        ])->assertRedirect();
+
+        $pos = JobPosition::create([
+            'legal_entity_id' => $usEntity->id,
+            'department_id' => $dept->id,
+            'code' => 'VP-ENG',
+            'title' => 'VP of Engineering',
+        ]);
+
+        $ftId = (int) DB::table('employment_types')->where('code', 'full_time')->value('id');
+        /** @var EmployeeLifecycleService $empService */
+        $empService = app(EmployeeLifecycleService::class);
+
+        $managerEmp = $empService->hireEmployee([
+            'first_name' => 'Sarah',
+            'last_name' => 'Connor',
+            'legal_entity_id' => $usEntity->id,
+            'employee_number' => 'US-MGR-01',
+            'employment_type_id' => $ftId,
+            'hire_date' => '2026-01-01',
+            'branch_id' => $usBranch->id,
+            'department_id' => $dept->id,
+            'job_position_id' => $pos->id,
+        ], $admin->id);
+
+        $emp = $empService->hireEmployee([
+            'first_name' => 'Kyle',
+            'last_name' => 'Reese',
+            'legal_entity_id' => $usEntity->id,
+            'employee_number' => 'US-EMP-02',
+            'employment_type_id' => $ftId,
+            'hire_date' => '2026-02-01',
+            'branch_id' => $usBranch->id,
+            'department_id' => $dept->id,
+            'job_position_id' => $pos->id,
+        ], $admin->id);
+
+        // 2. Employee 360° Actions: Emergency Contact, Dependent, Contract, Matrix Manager, Split Bank Payment
+        $this->actingAs($admin)->post("/employees/{$emp->uuid}/emergency-contacts", [
+            'full_name' => 'Elena Reese',
+            'relationship' => 'Spouse',
+            'phone' => '+12125550199',
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post("/employees/{$emp->uuid}/dependents", [
+            'full_name' => 'Leo Reese',
+            'relationship' => 'Child',
+            'is_beneficiary' => true,
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post("/employees/{$emp->uuid}/contracts", [
+            'contract_number' => 'CTR-US-2026-02',
+            'contract_type' => 'permanent',
+            'start_date' => '2026-02-01',
+            'notice_period_days' => 30,
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post("/employees/{$emp->uuid}/managers", [
+            'manager_employment_id' => $managerEmp->id,
+            'manager_type' => 'dotted_line',
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post("/employees/{$emp->uuid}/bank-accounts", [
+            'country_id' => $usEntity->country_id,
+            'currency_id' => $usEntity->base_currency_id,
+            'bank_name' => 'Chase Bank',
+            'account_holder_name' => 'Kyle Reese',
+            'account_number' => '9876543210',
+            'routing_code_type' => 'ABA',
+            'routing_code' => '021000021',
+            'is_primary' => true,
+        ])->assertRedirect();
+
+        $bankId = (int) DB::table('employee_bank_accounts')->where('employment_id', $emp->id)->value('id');
+        $this->actingAs($admin)->post("/employees/{$emp->uuid}/split-payments", [
+            'employee_bank_account_id' => $bankId,
+            'split_type' => 'percentage',
+            'split_value' => '100',
+            'priority_order' => 1,
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('employment_contracts', ['contract_number' => 'CTR-US-2026-02']);
+        $this->assertDatabaseHas('assignment_managers', ['manager_employment_id' => $managerEmp->id, 'manager_type' => 'dotted_line']);
+        $this->assertDatabaseHas('employee_payment_instructions', ['employee_bank_account_id' => $bankId]);
+    }
+}
