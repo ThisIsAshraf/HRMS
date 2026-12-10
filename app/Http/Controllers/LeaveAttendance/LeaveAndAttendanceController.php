@@ -16,6 +16,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -68,6 +69,22 @@ class LeaveAndAttendanceController extends Controller
             ->limit(25)
             ->get();
 
+        $entitlements = DB::table('leave_entitlements')
+            ->join('employments', 'employments.id', '=', 'leave_entitlements.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('leave_types', 'leave_types.id', '=', 'leave_entitlements.leave_type_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->select([
+                'leave_entitlements.*',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+                'leave_types.name as leave_type_name',
+            ])
+            ->orderByDesc('leave_entitlements.id')
+            ->limit(30)
+            ->get();
+
         $attendanceRecords = DB::table('attendance_records')
             ->join('employments', 'employments.id', '=', 'attendance_records.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -82,7 +99,47 @@ class LeaveAndAttendanceController extends Controller
             ->limit(25)
             ->get();
 
+        $holidays = DB::table('public_holidays')
+            ->join('holiday_calendars', 'holiday_calendars.id', '=', 'public_holidays.holiday_calendar_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'holiday_calendars.legal_entity_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('holiday_calendars.legal_entity_id', $allowedEntityIds))
+            ->select([
+                'public_holidays.id',
+                'public_holidays.holiday_date',
+                'public_holidays.name',
+                'public_holidays.holiday_type',
+                'legal_entities.code as legal_entity_code',
+                'holiday_calendars.weekend_days',
+            ])
+            ->orderBy('public_holidays.holiday_date')
+            ->get();
+
+        $shifts = DB::table('shifts')
+            ->join('legal_entities', 'legal_entities.id', '=', 'shifts.legal_entity_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('shifts.legal_entity_id', $allowedEntityIds))
+            ->select(['shifts.*', 'legal_entities.code as legal_entity_code'])
+            ->orderBy('shifts.id')
+            ->get();
+
+        $overtimeRequests = DB::table('overtime_requests')
+            ->join('employments', 'employments.id', '=', 'overtime_requests.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->select([
+                'overtime_requests.*',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+            ])
+            ->orderByDesc('overtime_requests.id')
+            ->limit(20)
+            ->get();
+
         return Inertia::render('LeaveAttendance/Index', [
+            'legalEntities' => DB::table('legal_entities')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('id', $allowedEntityIds))
+                ->select(['id', 'code', 'legal_name'])
+                ->get(),
             'employments' => $employments,
             'leaveTypes' => DB::table('leave_types')->where('is_active', true)->select(['id', 'code', 'name'])->get(),
             'leavePolicies' => DB::table('leave_policies')
@@ -91,9 +148,151 @@ class LeaveAndAttendanceController extends Controller
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('leave_policies.legal_entity_id', $allowedEntityIds))
                 ->select(['leave_policies.*', 'leave_types.name as leave_type_name', 'legal_entities.code as legal_entity_code'])
                 ->get(),
+            'entitlements' => $entitlements,
             'leaveRequests' => $leaveRequests,
             'attendanceRecords' => $attendanceRecords,
+            'holidays' => $holidays,
+            'shifts' => $shifts,
+            'overtimeRequests' => $overtimeRequests,
         ]);
+    }
+
+    public function storeHoliday(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
+            'calendar_year' => ['required', 'integer', 'min:2020', 'max:2100'],
+            'weekend_days' => ['required', 'string', 'max:40'],
+            'holiday_date' => ['required', 'date'],
+            'name' => ['required', 'string', 'max:150'],
+            'holiday_type' => ['required', 'in:national,religious,company'],
+        ]);
+
+        $entityId = (int) $validated['legal_entity_id'];
+        $this->scopeService->authorizePermission($user, 'leave.policy.manage', $entityId);
+
+        $entity = DB::table('legal_entities')->where('id', $entityId)->first();
+        $year = (int) $validated['calendar_year'];
+
+        $calendarId = (int) (DB::table('holiday_calendars')
+            ->where('legal_entity_id', $entityId)
+            ->where('calendar_year', $year)
+            ->value('id') ?? 0);
+
+        if ($calendarId === 0) {
+            $calendarId = DB::table('holiday_calendars')->insertGetId([
+                'country_id' => $entity !== null ? $entity->country_id : 1,
+                'legal_entity_id' => $entityId,
+                'calendar_year' => $year,
+                'name' => ($entity !== null ? $entity->code : 'ENTITY')." {$year} Calendar",
+                'weekend_days' => $validated['weekend_days'],
+                'is_active' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        DB::table('public_holidays')->insert([
+            'holiday_calendar_id' => $calendarId,
+            'holiday_date' => $validated['holiday_date'],
+            'name' => $validated['name'],
+            'holiday_type' => $validated['holiday_type'],
+            'is_half_day' => false,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Holiday calendar and public holiday saved.');
+    }
+
+    public function storeShift(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
+            'code' => ['required', 'string', 'max:40'],
+            'name' => ['required', 'string', 'max:120'],
+            'start_time' => ['required', 'string'],
+            'end_time' => ['required', 'string'],
+            'grace_late_minutes' => ['nullable', 'integer', 'min:0', 'max:120'],
+        ]);
+
+        $entityId = (int) $validated['legal_entity_id'];
+        $this->scopeService->authorizePermission($user, 'leave.policy.manage', $entityId);
+
+        DB::table('shifts')->insert([
+            'legal_entity_id' => $entityId,
+            'code' => $validated['code'],
+            'name' => $validated['name'],
+            'start_time' => $validated['start_time'],
+            'end_time' => $validated['end_time'],
+            'break_duration_minutes' => 60,
+            'grace_late_minutes' => (int) ($validated['grace_late_minutes'] ?? 15),
+            'grace_early_minutes' => 0,
+            'is_overnight' => false,
+            'is_active' => true,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Work shift created.');
+    }
+
+    public function storeOvertime(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'overtime_date' => ['required', 'date'],
+            'requested_hours' => ['required', 'numeric', 'min:0.5', 'max:24'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'submit_overtime');
+
+        DB::table('overtime_requests')->insert([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => $employment->id,
+            'overtime_date' => $validated['overtime_date'],
+            'requested_hours' => $validated['requested_hours'],
+            'reason' => $validated['reason'] ?? null,
+            'status' => 'pending',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Overtime request submitted.');
+    }
+
+    public function decideOvertime(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $ot = DB::table('overtime_requests')->where('uuid', $uuid)->first();
+        abort_if($ot === null, 404);
+
+        $employment = Employment::findOrFail((int) $ot->employment_id);
+        $this->scopeService->authorizePermission($user, 'attendance.approve', $employment->legal_entity_id);
+
+        $validated = $request->validate([
+            'decision' => ['required', 'in:approved,rejected'],
+        ]);
+
+        DB::table('overtime_requests')->where('id', $ot->id)->update([
+            'status' => $validated['decision'],
+            'approved_hours' => $validated['decision'] === 'approved' ? $ot->requested_hours : 0,
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', "Overtime request {$validated['decision']}.");
     }
 
     public function storePolicyAndAllocate(Request $request): RedirectResponse

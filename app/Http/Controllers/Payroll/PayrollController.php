@@ -17,6 +17,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -61,6 +62,55 @@ class PayrollController extends Controller
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('payroll_runs.legal_entity_id', $allowedEntityIds))
                 ->select(['payroll_runs.*', 'legal_entities.code as legal_entity_code', 'payroll_periods.name as period_name', 'currencies.code as currency_code'])
                 ->orderByDesc('payroll_runs.id')
+                ->get(),
+            'adjustments' => DB::table('payroll_adjustments')
+                ->join('employments', 'employments.id', '=', 'payroll_adjustments.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('currencies', 'currencies.id', '=', 'payroll_adjustments.currency_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'payroll_adjustments.*',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'currencies.code as currency_code',
+                ])
+                ->orderByDesc('payroll_adjustments.id')
+                ->limit(25)
+                ->get(),
+            'payslips' => DB::table('payslips')
+                ->join('employments', 'employments.id', '=', 'payslips.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
+                ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'payslips.uuid',
+                    'payslips.payslip_number',
+                    'payslips.is_published',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'payroll_items.basic_amount',
+                    'payroll_items.total_earnings_amount',
+                    'payroll_items.tax_amount',
+                    'payroll_items.statutory_employee_amount',
+                    'payroll_items.net_pay_amount',
+                    'currencies.code as currency_code',
+                ])
+                ->orderByDesc('payslips.id')
+                ->limit(30)
+                ->get(),
+            'paymentBatches' => DB::table('payroll_payment_batches')
+                ->join('payroll_runs', 'payroll_runs.id', '=', 'payroll_payment_batches.payroll_run_id')
+                ->join('currencies', 'currencies.id', '=', 'payroll_payment_batches.currency_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('payroll_runs.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'payroll_payment_batches.*',
+                    'payroll_runs.run_number',
+                    'currencies.code as currency_code',
+                ])
+                ->orderByDesc('payroll_payment_batches.id')
                 ->get(),
         ]);
     }
@@ -109,6 +159,54 @@ class PayrollController extends Controller
         return redirect()->back()->with('success', 'Employee compensation package activated.');
     }
 
+    public function storeAdjustment(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'payroll_period_id' => ['required', 'integer', 'exists:payroll_periods,id'],
+            'amount' => ['required', 'numeric'],
+            'description' => ['required', 'string', 'max:255'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizePermission($user, 'payroll.process', $employment->legal_entity_id);
+
+        /** @var LegalEntity $entity */
+        $entity = LegalEntity::findOrFail($employment->legal_entity_id);
+
+        $adjTypeId = (int) (DB::table('payroll_adjustment_types')->value('id') ?? 0);
+        if ($adjTypeId === 0) {
+            $adjTypeId = DB::table('payroll_adjustment_types')->insertGetId([
+                'code' => 'BONUS',
+                'name' => 'Ad-hoc Bonus / Allowance',
+                'category' => 'earning',
+                'is_taxable' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        DB::table('payroll_adjustments')->insert([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => $employment->id,
+            'payroll_period_id' => (int) $validated['payroll_period_id'],
+            'payroll_adjustment_type_id' => $adjTypeId,
+            'currency_id' => $entity->base_currency_id,
+            'amount' => $validated['amount'],
+            'description' => $validated['description'],
+            'status' => 'approved',
+            'created_by_user_id' => $user->id,
+            'approved_by_user_id' => $user->id,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Payroll adjustment recorded.');
+    }
+
     public function storePeriodAndRun(Request $request): RedirectResponse
     {
         /** @var User $user */
@@ -155,6 +253,74 @@ class PayrollController extends Controller
 
         $this->payrollService->approveAndFinalizeRun($run, $user->id);
 
-        return redirect()->back()->with('success', "Payroll run {$run->run_number} finalized and payslips published.");
+        $methodId = (int) (DB::table('payroll_payment_methods')->value('id') ?? 0);
+        if ($methodId === 0) {
+            $methodId = DB::table('payroll_payment_methods')->insertGetId([
+                'code' => 'BANK_WIRE',
+                'name' => 'Corporate Bank Transfer / EFT',
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        DB::table('payroll_payment_batches')->updateOrInsert(
+            ['payroll_run_id' => $run->id],
+            [
+                'uuid' => (string) Str::uuid(),
+                'payroll_payment_method_id' => $methodId,
+                'currency_id' => $run->currency_id,
+                'batch_reference' => 'BATCH-'.$run->run_number,
+                'total_amount' => $run->total_net_amount,
+                'status' => 'initiated',
+                'initiated_at' => now('UTC'),
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]
+        );
+
+        return redirect()->back()->with('success', "Payroll run {$run->run_number} finalized, payslips published, and payment batch initiated.");
+    }
+
+    public function showPayslip(Request $request, string $uuid): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $payslip = DB::table('payslips')
+            ->join('employments', 'employments.id', '=', 'payslips.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
+            ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
+            ->where('payslips.uuid', $uuid)
+            ->select([
+                'payslips.uuid',
+                'payslips.payslip_number',
+                'payslips.published_at',
+                'employments.legal_entity_id',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+                'legal_entities.legal_name',
+                'legal_entities.code as legal_entity_code',
+                'payroll_items.basic_amount',
+                'payroll_items.total_earnings_amount',
+                'payroll_items.total_deductions_amount',
+                'payroll_items.tax_amount',
+                'payroll_items.statutory_employee_amount',
+                'payroll_items.statutory_employer_amount',
+                'payroll_items.net_pay_amount',
+                'payroll_items.calculation_trace',
+                'currencies.code as currency_code',
+                'currencies.symbol as currency_symbol',
+            ])
+            ->first();
+
+        abort_if($payslip === null, 404);
+        $this->scopeService->authorizeLegalEntity($user, (int) $payslip->legal_entity_id, 'view_payslip');
+
+        return Inertia::render('Payroll/PayslipShow', [
+            'payslip' => $payslip,
+        ]);
     }
 }

@@ -96,18 +96,24 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/custom-fields', [WorkflowAndConfigController::class, 'storeCustomField'])->name('administration.custom-fields.store');
     Route::get('/administration/audit', [AuditController::class, 'index'])->name('administration.audit.index');
 
-    // Leave & Attendance
+    // Leave, Holidays, Shifts & Attendance
     Route::get('/leave-attendance', [LeaveAndAttendanceController::class, 'index'])->name('leave-attendance.index');
+    Route::post('/leave-attendance/holidays', [LeaveAndAttendanceController::class, 'storeHoliday'])->name('leave.holidays.store');
+    Route::post('/leave-attendance/shifts', [LeaveAndAttendanceController::class, 'storeShift'])->name('attendance.shifts.store');
+    Route::post('/leave-attendance/overtime', [LeaveAndAttendanceController::class, 'storeOvertime'])->name('attendance.overtime.store');
+    Route::post('/leave-attendance/overtime/{uuid}/decide', [LeaveAndAttendanceController::class, 'decideOvertime'])->name('attendance.overtime.decide');
     Route::post('/leave-attendance/policies', [LeaveAndAttendanceController::class, 'storePolicyAndAllocate'])->name('leave.policies.store');
     Route::post('/leave-attendance/requests', [LeaveAndAttendanceController::class, 'submitLeave'])->name('leave.requests.store');
     Route::post('/leave-attendance/requests/{uuid}/decide', [LeaveAndAttendanceController::class, 'decideLeave'])->name('leave.requests.decide');
     Route::post('/leave-attendance/clock', [LeaveAndAttendanceController::class, 'clockPunch'])->name('attendance.clock');
 
-    // Compensation & Multi-Country Payroll
+    // Compensation, Adjustments, Payment Batches & Multi-Country Payroll
     Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index');
     Route::post('/payroll/compensations', [PayrollController::class, 'storeCompensation'])->name('payroll.compensations.store');
+    Route::post('/payroll/adjustments', [PayrollController::class, 'storeAdjustment'])->name('payroll.adjustments.store');
     Route::post('/payroll/runs', [PayrollController::class, 'storePeriodAndRun'])->name('payroll.runs.store');
     Route::post('/payroll/runs/{uuid}/approve', [PayrollController::class, 'approveRun'])->name('payroll.runs.approve');
+    Route::get('/payroll/payslips/{uuid}', [PayrollController::class, 'showPayslip'])->name('payroll.payslips.show');
 
     // Recruitment (ATS), Onboarding & Offboarding
     Route::get('/recruitment', [RecruitmentAndLifecycleController::class, 'index'])->name('recruitment.index');
