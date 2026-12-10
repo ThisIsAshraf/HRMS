@@ -5,7 +5,6 @@ import {
     Building2,
     Users,
     FileText,
-    Landmark,
     Wallet,
     CalendarCheck,
     Briefcase,
@@ -19,6 +18,8 @@ import {
     LayoutDashboard,
     Sliders,
     FileSearch,
+    KeyRound,
+    Inbox,
 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -44,16 +45,18 @@ const navItems = computed(() => {
 
     if (activePortal.value === 'manager') {
         return [
+            { label: 'Unified Approvals Inbox', href: '/approvals', icon: Inbox },
             { label: 'Team Directory', href: '/employees', icon: Users },
-            { label: 'Leave & Attendance Approvals', href: '/leave-attendance', icon: UserCheck },
+            { label: 'Leave & Attendance', href: '/leave-attendance', icon: UserCheck },
             { label: 'Hiring Pipeline', href: '/recruitment', icon: Briefcase },
-            { label: 'KPIs & Expense Approvals', href: '/talent-expenses', icon: GraduationCap },
+            { label: 'KPIs & Expenses', href: '/talent-expenses', icon: GraduationCap },
             { label: 'Team Reports', href: '/reports', icon: BarChart3 },
         ];
     }
 
     return [
         { label: 'Command Dashboard', href: '/dashboard', icon: LayoutDashboard },
+        { label: 'Unified Approvals Inbox', href: '/approvals', icon: Inbox },
         { label: 'Organization & Entities', href: '/organization', icon: Building2 },
         { label: 'Employees, Docs & Banking', href: '/employees', icon: Users },
         { label: 'Leave & Attendance', href: '/leave-attendance', icon: CalendarCheck },
@@ -61,7 +64,8 @@ const navItems = computed(() => {
         { label: 'Recruitment & Lifecycle', href: '/recruitment', icon: Briefcase },
         { label: 'Performance, Training & Expenses', href: '/talent-expenses', icon: GraduationCap },
         { label: 'Reports & CSV Exports', href: '/reports', icon: BarChart3 },
-        { label: 'Workflows & Custom Fields', href: '/administration/config', icon: Sliders },
+        { label: 'Users, Roles & Entity Scopes', href: '/administration/users', icon: KeyRound },
+        { label: 'Workflows, Delegations & Fields', href: '/administration/config', icon: Sliders },
         { label: 'Immutable Security & Audit', href: '/administration/audit', icon: FileSearch },
         { label: 'TOTP MFA Setup', href: '/auth/mfa/setup', icon: ShieldCheck },
     ];
@@ -152,8 +156,9 @@ const logout = (): void => {
                         {{ activePortal === 'admin' ? 'Global Administration Portal' : activePortal === 'manager' ? 'Manager Portal' : 'Employee Self-Service Portal' }}
                     </span>
                 </div>
-                <div class="text-xs text-slate-500">
-                    Timezone: <span class="font-mono text-slate-800">{{ user?.timezone ?? 'UTC' }}</span>
+                <div class="flex items-center gap-4 text-xs text-slate-500">
+                    <Link href="/approvals" class="text-emerald-700 font-medium hover:underline">Approvals Inbox</Link>
+                    <span>Timezone: <span class="font-mono text-slate-800">{{ user?.timezone ?? 'UTC' }}</span></span>
                 </div>
             </header>
 

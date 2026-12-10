@@ -10,9 +10,11 @@ use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Identity\Models\User;
 use App\Domains\Workflow\Models\Workflow;
 use App\Domains\Workflow\Models\WorkflowCondition;
+use App\Domains\Workflow\Models\WorkflowInstance;
 use App\Domains\Workflow\Models\WorkflowStep;
 use App\Domains\Workflow\Models\WorkflowStepAssignee;
 use App\Domains\Workflow\Models\WorkflowVersion;
+use App\Domains\Workflow\Services\WorkflowEngineService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,6 +26,7 @@ class WorkflowAndConfigController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly WorkflowEngineService $workflowEngine,
     ) {}
 
     public function index(Request $request): Response
@@ -38,6 +41,17 @@ class WorkflowAndConfigController extends Controller
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->get(),
             'legalEntities' => DB::table('legal_entities')->select(['id', 'code', 'legal_name'])->get(),
             'roles' => DB::table('roles')->select(['id', 'code', 'name'])->get(),
+            'users' => DB::table('users')->where('is_active', true)->select(['id', 'name', 'email'])->get(),
+            'delegations' => DB::table('approval_delegations')
+                ->join('users as delegator', 'delegator.id', '=', 'approval_delegations.delegator_user_id')
+                ->join('users as delegatee', 'delegatee.id', '=', 'approval_delegations.delegatee_user_id')
+                ->select([
+                    'approval_delegations.*',
+                    'delegator.name as delegator_name',
+                    'delegatee.name as delegatee_name',
+                ])
+                ->orderByDesc('approval_delegations.id')
+                ->get(),
         ]);
     }
 
@@ -92,7 +106,7 @@ class WorkflowAndConfigController extends Controller
                 'role_id' => $validated['role_id'] ?? null,
             ]);
 
-            if (! empty($validated['condition_field']) && ! empty($validated['condition_operator']) && isset($validated['condition_value'])) {
+            if (! empty($validated['condition_field']) && ! empty($validated['condition_operator']) && isset($validated['condition_value']) && $validated['condition_value'] !== '') {
                 WorkflowCondition::create([
                     'workflow_step_id' => $step->id,
                     'field_path' => (string) $validated['condition_field'],
@@ -103,6 +117,139 @@ class WorkflowAndConfigController extends Controller
         });
 
         return redirect()->back()->with('success', 'Dynamic approval workflow published.');
+    }
+
+    public function addWorkflowStep(Request $request, int $workflowVersionId): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'workflows.manage');
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'assignee_type' => ['required', 'in:reporting_manager,department_manager,role,specific_user'],
+            'role_id' => ['nullable', 'integer', 'exists:roles,id'],
+            'condition_field' => ['nullable', 'string', 'max:100'],
+            'condition_operator' => ['nullable', 'string', 'max:20'],
+            'condition_value' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $version = WorkflowVersion::findOrFail($workflowVersionId);
+        $nextOrder = ((int) $version->steps()->max('step_order')) + 1;
+
+        DB::transaction(function () use ($version, $nextOrder, $validated): void {
+            $step = WorkflowStep::create([
+                'workflow_version_id' => $version->id,
+                'step_order' => $nextOrder,
+                'name' => $validated['name'],
+                'approval_mode' => 'any_one',
+            ]);
+
+            WorkflowStepAssignee::create([
+                'workflow_step_id' => $step->id,
+                'assignee_type' => $validated['assignee_type'],
+                'role_id' => $validated['role_id'] ?? null,
+            ]);
+
+            if (! empty($validated['condition_field']) && ! empty($validated['condition_operator']) && isset($validated['condition_value']) && $validated['condition_value'] !== '') {
+                WorkflowCondition::create([
+                    'workflow_step_id' => $step->id,
+                    'field_path' => (string) $validated['condition_field'],
+                    'operator' => (string) $validated['condition_operator'],
+                    'comparison_value' => (string) $validated['condition_value'],
+                ]);
+            }
+        });
+
+        return redirect()->back()->with('success', "Step #{$nextOrder} added to workflow.");
+    }
+
+    public function storeDelegation(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'delegator_user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'delegatee_user_id' => ['required', 'integer', 'exists:users,id', 'different:delegator_user_id'],
+            'module' => ['nullable', 'string', 'max:60'],
+            'start_date' => ['required', 'date'],
+            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
+        ]);
+
+        $delegatorId = ! empty($validated['delegator_user_id']) ? (int) $validated['delegator_user_id'] : $user->id;
+
+        DB::table('approval_delegations')->insert([
+            'delegator_user_id' => $delegatorId,
+            'delegatee_user_id' => (int) $validated['delegatee_user_id'],
+            'module' => ! empty($validated['module']) ? $validated['module'] : null,
+            'start_date' => $validated['start_date'],
+            'end_date' => $validated['end_date'],
+            'is_active' => true,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Out-of-office approval delegation activated.');
+    }
+
+    public function approvalsInbox(Request $request): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $instances = DB::table('workflow_instances')
+            ->join('workflow_versions', 'workflow_versions.id', '=', 'workflow_instances.workflow_version_id')
+            ->join('workflows', 'workflows.id', '=', 'workflow_versions.workflow_id')
+            ->leftJoin('users as initiator', 'initiator.id', '=', 'workflow_instances.initiated_by_user_id')
+            ->leftJoin('workflow_instance_steps as active_step', static function ($join): void {
+                $join->on('active_step.workflow_instance_id', '=', 'workflow_instances.id')
+                    ->where('active_step.status', '=', 'active');
+            })
+            ->leftJoin('workflow_steps as step_def', 'step_def.id', '=', 'active_step.workflow_step_id')
+            ->select([
+                'workflow_instances.id',
+                'workflow_instances.uuid',
+                'workflow_instances.subject_type',
+                'workflow_instances.subject_id',
+                'workflow_instances.current_step_order',
+                'workflow_instances.status',
+                'workflow_instances.created_at',
+                'workflows.name as workflow_name',
+                'workflows.module',
+                'initiator.name as initiator_name',
+                'step_def.name as active_step_name',
+            ])
+            ->orderByDesc('workflow_instances.id')
+            ->limit(50)
+            ->get();
+
+        $notifications = DB::table('notification_logs')
+            ->where('recipient_user_id', $user->id)
+            ->orderByDesc('id')
+            ->limit(20)
+            ->get();
+
+        return Inertia::render('Approvals/Inbox', [
+            'instances' => $instances,
+            'notifications' => $notifications,
+        ]);
+    }
+
+    public function actOnApproval(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'decision' => ['required', 'in:approved,rejected'],
+            'comments' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $instance = WorkflowInstance::where('uuid', $uuid)->firstOrFail();
+        $this->workflowEngine->actOnStep($instance, $user->id, $validated['decision'], $validated['comments'] ?? null);
+
+        return redirect()->back()->with('success', "Approval step {$validated['decision']}.");
     }
 
     public function storeCustomField(Request $request): RedirectResponse

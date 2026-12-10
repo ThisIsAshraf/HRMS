@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Administration\AuditController;
+use App\Http\Controllers\Administration\UserAccessController;
 use App\Http\Controllers\Administration\WorkflowAndConfigController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\MfaController;
@@ -42,6 +43,11 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/organization/legal-entities/{uuid}', [DashboardController::class, 'showLegalEntity'])
         ->name('organization.legal-entities.show');
 
+    // Unified Approvals Inbox & Delegations
+    Route::get('/approvals', [WorkflowAndConfigController::class, 'approvalsInbox'])->name('approvals.index');
+    Route::post('/approvals/{uuid}/act', [WorkflowAndConfigController::class, 'actOnApproval'])->name('approvals.act');
+    Route::post('/administration/delegations', [WorkflowAndConfigController::class, 'storeDelegation'])->name('administration.delegations.store');
+
     // Organization Management
     Route::get('/organization', [OrganizationController::class, 'index'])->name('organization.index');
     Route::post('/organization/branches', [OrganizationController::class, 'storeBranch'])->name('organization.branches.store');
@@ -72,9 +78,14 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{employmentUuid}/bank-accounts', [BankingController::class, 'store'])->name('banking.store');
     Route::post('/bank-accounts/{accountUuid}/verify', [BankingController::class, 'verify'])->name('banking.verify');
 
-    // Dynamic Workflows, Custom Fields & Audit Viewer
+    // Users, Roles & Organizational Scopes + Workflows + Custom Fields + Audit
+    Route::get('/administration/users', [UserAccessController::class, 'index'])->name('administration.users.index');
+    Route::post('/administration/users', [UserAccessController::class, 'storeUser'])->name('administration.users.store');
+    Route::post('/administration/users/{userId}/scopes', [UserAccessController::class, 'assignScope'])->name('administration.users.scopes.store');
+
     Route::get('/administration/config', [WorkflowAndConfigController::class, 'index'])->name('administration.config.index');
     Route::post('/administration/workflows', [WorkflowAndConfigController::class, 'storeWorkflow'])->name('administration.workflows.store');
+    Route::post('/administration/workflows/versions/{workflowVersionId}/steps', [WorkflowAndConfigController::class, 'addWorkflowStep'])->name('administration.workflows.steps.store');
     Route::post('/administration/custom-fields', [WorkflowAndConfigController::class, 'storeCustomField'])->name('administration.custom-fields.store');
     Route::get('/administration/audit', [AuditController::class, 'index'])->name('administration.audit.index');
 
