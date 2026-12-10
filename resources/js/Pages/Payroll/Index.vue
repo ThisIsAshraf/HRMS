@@ -11,6 +11,7 @@ const props = defineProps<{
     legalEntities: Array<{ id: number; code: string; legal_name: string; currency_code: string }>;
     employments: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null; legal_entity_code: string }>;
     compensations: Array<{ id: number; employee_number: string; first_name: string; last_name: string | null; basic_salary_amount: string; gross_salary_amount: string; effective_from: string; effective_to: string | null; status: string; currency_code: string }>;
+    compensationComponents?: Array<{ id: number; employee_number: string; first_name: string; component_code: string; component_name: string; category_code: string; amount: string }>;
     periods: Array<{ id: number; code: string; name: string; legal_entity_code: string }>;
     runs: Array<{ id: number; uuid: string; run_number: string; legal_entity_code: string; period_name: string; currency_code: string; status: string; total_gross_amount: string; total_net_amount: string }>;
     adjustments: Array<{ id: number; employee_number: string; first_name: string; amount: string; description: string; currency_code: string }>;
@@ -23,6 +24,14 @@ const compForm = useForm({
     basic_salary_amount: 5000,
     gross_salary_amount: 8000,
     effective_from: '2026-01-01',
+});
+
+const itemComponentForm = useForm({
+    employment_id: props.employments[0]?.id ?? '',
+    category: 'allowance',
+    code: 'HRA',
+    name: 'House Rent Allowance',
+    amount: 1500,
 });
 
 const adjForm = useForm({
@@ -46,36 +55,59 @@ const runForm = useForm({
     <AppLayout>
         <div class="space-y-6">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Multi-Country Compensation, Salary Revisions, Payroll & Payslips</h1>
-                <p class="text-sm text-slate-500">Effective-dated salary revisions, isolated statutory payroll engines, ad-hoc adjustments, CSV exports, and payslips.</p>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Multi-Country Compensation, Recurring Components, Payroll & Payslips</h1>
+                <p class="text-sm text-slate-500">Effective-dated salary revisions, itemized recurring allowances/deductions, isolated statutory payroll engines, CSV exports, and payslips.</p>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
                 <Card>
-                    <CardHeader><CardTitle class="text-base">1. Activate / Revise Salary Package</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">1. Revise Salary Package</CardTitle></CardHeader>
                     <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="compForm.post('/payroll/compensations')">
-                            <select v-model="compForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                        <form class="space-y-2 text-xs" @submit.prevent="compForm.post('/payroll/compensations')">
+                            <select v-model="compForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
                                 <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }} ({{ e.legal_entity_code }})</option>
                             </select>
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-2 gap-1.5">
                                 <div><Label>Basic</Label><Input v-model="compForm.basic_salary_amount" type="number" step="0.01" required /></div>
                                 <div><Label>Gross</Label><Input v-model="compForm.gross_salary_amount" type="number" step="0.01" required /></div>
                             </div>
                             <Input v-model="compForm.effective_from" type="date" required />
-                            <Button type="submit" size="sm">Save Salary Revision</Button>
+                            <Button type="submit" size="sm">Save Revision</Button>
                         </form>
                     </CardContent>
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">2. Calculate Country Payroll Run</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">2. Recurring Allowance / Deduction</CardTitle></CardHeader>
                     <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="runForm.post('/payroll/runs')">
-                            <select v-model="runForm.legal_entity_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                        <form class="space-y-2 text-xs" @submit.prevent="itemComponentForm.post('/payroll/components')">
+                            <select v-model="itemComponentForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
+                                <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                            </select>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <select v-model="itemComponentForm.category" class="rounded-md border border-slate-300 px-2 py-1.5">
+                                    <option value="allowance">Allowance (+)</option>
+                                    <option value="deduction">Deduction (-)</option>
+                                </select>
+                                <Input v-model="itemComponentForm.code" placeholder="HRA / MED" required />
+                            </div>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <Input v-model="itemComponentForm.name" placeholder="Component Name" required />
+                                <Input v-model="itemComponentForm.amount" type="number" step="0.01" required />
+                            </div>
+                            <Button type="submit" size="sm" variant="secondary">Attach Component</Button>
+                        </form>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle class="text-base">3. Country Payroll Run</CardTitle></CardHeader>
+                    <CardContent>
+                        <form class="space-y-2 text-xs" @submit.prevent="runForm.post('/payroll/runs')">
+                            <select v-model="runForm.legal_entity_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
                                 <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }} ({{ le.currency_code }})</option>
                             </select>
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-2 gap-1.5">
                                 <Input v-model="runForm.code" placeholder="2026-12" required />
                                 <Input v-model="runForm.name" placeholder="Period Name" required />
                             </div>
@@ -85,16 +117,16 @@ const runForm = useForm({
                 </Card>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">3. Ad-Hoc Bonus / Adjustment</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">4. Ad-Hoc Bonus / Adjustment</CardTitle></CardHeader>
                     <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="adjForm.post('/payroll/adjustments')">
-                            <select v-model="adjForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                        <form class="space-y-2 text-xs" @submit.prevent="adjForm.post('/payroll/adjustments')">
+                            <select v-model="adjForm.employment_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5">
                                 <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
                             </select>
-                            <select v-model="adjForm.payroll_period_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" required>
+                            <select v-model="adjForm.payroll_period_id" class="w-full rounded-md border border-slate-300 px-2 py-1.5" required>
                                 <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.legal_entity_code }} · {{ p.name }}</option>
                             </select>
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-2 gap-1.5">
                                 <Input v-model="adjForm.amount" type="number" step="0.01" required />
                                 <Input v-model="adjForm.description" placeholder="Bonus / Arrears" required />
                             </div>
@@ -104,16 +136,28 @@ const runForm = useForm({
                 </Card>
             </div>
 
-            <!-- Salary Revision History -->
-            <Card>
-                <CardHeader><CardTitle class="text-base">Salary Revision & Compensation History ({{ compensations.length }})</CardTitle></CardHeader>
-                <CardContent class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-                    <div v-for="comp in compensations" :key="comp.id" class="p-2.5 rounded bg-slate-50 border flex justify-between items-center">
-                        <span><strong>{{ comp.first_name }} {{ comp.last_name }}</strong> ({{ comp.employee_number }}) · Basic {{ comp.currency_code }} {{ comp.basic_salary_amount }} / Gross {{ comp.gross_salary_amount }} ({{ comp.effective_from }} → {{ comp.effective_to ?? 'Present' }})</span>
-                        <Badge :variant="comp.status === 'active' ? 'default' : 'secondary'">{{ comp.status }}</Badge>
-                    </div>
-                </CardContent>
-            </Card>
+            <!-- Salary Revision History & Recurring Components -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+                <Card>
+                    <CardHeader><CardTitle class="text-base">Salary Revision & Compensation History ({{ compensations.length }})</CardTitle></CardHeader>
+                    <CardContent class="space-y-2">
+                        <div v-for="comp in compensations" :key="comp.id" class="p-2.5 rounded bg-slate-50 border flex justify-between items-center">
+                            <span><strong>{{ comp.first_name }} {{ comp.last_name }}</strong> ({{ comp.employee_number }}) · Basic {{ comp.currency_code }} {{ comp.basic_salary_amount }} / Gross {{ comp.gross_salary_amount }} ({{ comp.effective_from }} → {{ comp.effective_to ?? 'Present' }})</span>
+                            <Badge :variant="comp.status === 'active' ? 'default' : 'secondary'">{{ comp.status }}</Badge>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle class="text-base">Recurring Allowances & Deductions ({{ compensationComponents?.length ?? 0 }})</CardTitle></CardHeader>
+                    <CardContent class="space-y-2">
+                        <div v-for="cc in compensationComponents ?? []" :key="cc.id" class="p-2.5 rounded bg-slate-50 border flex justify-between items-center">
+                            <span><strong>{{ cc.first_name }}</strong> ({{ cc.employee_number }}) · {{ cc.component_name }} ({{ cc.component_code }})</span>
+                            <Badge :variant="cc.category_code === 'allowance' ? 'default' : 'destructive'">{{ cc.amount }}</Badge>
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
 
             <!-- Payroll Runs, CSV Exports & Published Payslips -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">

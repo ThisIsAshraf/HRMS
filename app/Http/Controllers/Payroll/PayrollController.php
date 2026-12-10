@@ -39,6 +39,25 @@ class PayrollController extends Controller
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
 
         return Inertia::render('Payroll/Index', [
+            'compensationComponents' => DB::table('employee_compensation_components')
+                ->join('employee_compensations', 'employee_compensations.id', '=', 'employee_compensation_components.employee_compensation_id')
+                ->join('employments', 'employments.id', '=', 'employee_compensations.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('salary_components', 'salary_components.id', '=', 'employee_compensation_components.salary_component_id')
+                ->join('component_types', 'component_types.id', '=', 'salary_components.component_type_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employee_compensations.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'employee_compensation_components.id',
+                    'employee_compensation_components.amount',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'salary_components.code as component_code',
+                    'salary_components.name as component_name',
+                    'component_types.code as category_code',
+                ])
+                ->orderByDesc('employee_compensation_components.id')
+                ->limit(30)
+                ->get(),
             'legalEntities' => DB::table('legal_entities')
                 ->join('currencies', 'currencies.id', '=', 'legal_entities.base_currency_id')
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entities.id', $allowedEntityIds))
@@ -395,5 +414,74 @@ class PayrollController extends Controller
         return Inertia::render('Payroll/PayslipShow', [
             'payslip' => $payslip,
         ]);
+    }
+
+    public function storeSalaryComponent(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'category' => ['required', 'in:allowance,deduction'],
+            'code' => ['required', 'string', 'max:60'],
+            'name' => ['required', 'string', 'max:150'],
+            'amount' => ['required', 'numeric', 'min:0.01'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizePermission($user, 'compensation.manage', $employment->legal_entity_id);
+
+        /** @var LegalEntity $entity */
+        $entity = LegalEntity::findOrFail($employment->legal_entity_id);
+        $activeComp = EmployeeCompensation::where('employment_id', $employment->id)
+            ->where('status', 'active')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($activeComp === null) {
+            return redirect()->back()->with('error', 'Activate a base salary package first before adding recurring components.');
+        }
+
+        $compTypeId = (int) (DB::table('component_types')->where('code', $validated['category'])->value('id')
+            ?? DB::table('component_types')->value('id'));
+        $calcMethodId = (int) (DB::table('calculation_methods')->where('code', 'fixed')->value('id')
+            ?? DB::table('calculation_methods')->value('id'));
+
+        $salCompId = (int) (DB::table('salary_components')
+            ->where('legal_entity_id', $entity->id)
+            ->where('code', strtoupper($validated['code']))
+            ->value('id') ?? 0);
+
+        if ($salCompId === 0) {
+            $salCompId = DB::table('salary_components')->insertGetId([
+                'legal_entity_id' => $entity->id,
+                'country_id' => $entity->country_id,
+                'component_type_id' => $compTypeId,
+                'calculation_method_id' => $calcMethodId,
+                'code' => strtoupper($validated['code']),
+                'name' => $validated['name'],
+                'is_taxable' => $validated['category'] === 'allowance',
+                'is_statutory' => false,
+                'is_pro_rated' => true,
+                'is_active' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        DB::table('employee_compensation_components')->updateOrInsert(
+            [
+                'employee_compensation_id' => $activeComp->id,
+                'salary_component_id' => $salCompId,
+            ],
+            [
+                'amount' => $validated['amount'],
+                'updated_at' => now('UTC'),
+                'created_at' => now('UTC'),
+            ]
+        );
+
+        return redirect()->back()->with('success', 'Recurring salary component attached to active compensation package.');
     }
 }

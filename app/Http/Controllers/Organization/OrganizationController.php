@@ -183,6 +183,8 @@ class OrganizationController extends Controller
             ->withQueryString();
 
         return Inertia::render('Organization/Index', [
+            'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->orderBy('name')->get(),
+            'currencies' => DB::table('currencies')->select(['id', 'code', 'name'])->orderBy('code')->get(),
             'legalEntities' => $legalEntities,
             'branches' => $branches,
             'departments' => $departments,
@@ -527,5 +529,59 @@ class OrganizationController extends Controller
         $pos->delete();
 
         return redirect()->back()->with('success', 'Job Position deleted.');
+    }
+
+    public function storeLegalEntity(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'org.manage');
+
+        $validated = $request->validate([
+            'country_id' => ['required', 'integer', 'exists:countries,id'],
+            'base_currency_id' => ['required', 'integer', 'exists:currencies,id'],
+            'code' => ['required', 'string', 'max:50'],
+            'legal_name' => ['required', 'string', 'max:255'],
+            'timezone' => ['required', 'string', 'max:100'],
+            'registration_number' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $companyId = (int) DB::table('companies')->value('id');
+
+        DB::table('legal_entities')->insert([
+            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'company_id' => $companyId,
+            'country_id' => (int) $validated['country_id'],
+            'base_currency_id' => (int) $validated['base_currency_id'],
+            'code' => strtoupper($validated['code']),
+            'legal_name' => $validated['legal_name'],
+            'timezone' => $validated['timezone'],
+            'registration_number' => $validated['registration_number'] ?? null,
+            'status' => 'active',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Legal entity / subsidiary created.');
+    }
+
+    public function updateLegalEntity(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'org.manage', $id);
+
+        $validated = $request->validate([
+            'legal_name' => ['required', 'string', 'max:255'],
+            'timezone' => ['required', 'string', 'max:100'],
+        ]);
+
+        DB::table('legal_entities')->where('id', $id)->update([
+            'legal_name' => $validated['legal_name'],
+            'timezone' => $validated['timezone'],
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Legal entity updated.');
     }
 }

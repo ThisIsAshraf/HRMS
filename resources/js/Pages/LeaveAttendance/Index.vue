@@ -82,6 +82,15 @@ const correctionForm = useForm({
     reason: 'Biometric terminal offline during morning entry',
 });
 
+const holidayForm = useForm({
+    legal_entity_id: props.legalEntities[0]?.id ?? '',
+    calendar_year: 2026,
+    weekend_days: 'friday,saturday',
+    holiday_date: '2026-12-16',
+    name: 'Victory Day National Holiday',
+    holiday_type: 'national',
+});
+
 const timesheetForm = useForm({
     employment_id: props.employments[0]?.id ?? '',
     period_start_date: '2026-12-07',
@@ -309,6 +318,33 @@ const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
                     </CardContent>
                 </Card>
             </div>
+
+            <!-- Row 4: Public Holiday Calendar & Weekend Configuration -->
+            <Card>
+                <CardHeader><CardTitle class="text-base">Public Holiday Calendar & Country Weekend Configuration ({{ holidays.length }})</CardTitle></CardHeader>
+                <CardContent class="space-y-3 text-xs">
+                    <form class="grid grid-cols-1 md:grid-cols-6 gap-2 border-b pb-3" @submit.prevent="holidayForm.post('/leave-attendance/holidays')">
+                        <select v-model="holidayForm.legal_entity_id" class="rounded-md border border-slate-300 px-2 py-1.5">
+                            <option v-for="le in legalEntities" :key="le.id" :value="le.id">{{ le.code }}</option>
+                        </select>
+                        <Input v-model="holidayForm.weekend_days" placeholder="friday,saturday" required />
+                        <Input v-model="holidayForm.holiday_date" type="date" required />
+                        <Input v-model="holidayForm.name" placeholder="Holiday Name" required />
+                        <select v-model="holidayForm.holiday_type" class="rounded-md border border-slate-300 px-2 py-1.5">
+                            <option value="national">National</option>
+                            <option value="religious">Religious</option>
+                            <option value="company">Company</option>
+                        </select>
+                        <Button type="submit" size="sm">Add Holiday</Button>
+                    </form>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        <div v-for="h in holidays" :key="h.id" class="p-2 rounded bg-slate-50 border flex justify-between">
+                            <span><strong>{{ h.holiday_date }}</strong> · {{ h.name }} ({{ h.legal_entity_code }})</span>
+                            <Badge variant="outline">{{ h.holiday_type }}</Badge>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
         </div>
     </AppLayout>
 </template>

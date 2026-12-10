@@ -60,6 +60,8 @@ Route::middleware('auth')->group(function (): void {
 
     // Organization Management
     Route::get('/organization', [OrganizationController::class, 'index'])->name('organization.index');
+    Route::post('/organization/legal-entities', [OrganizationController::class, 'storeLegalEntity'])->name('organization.legal-entities.store');
+    Route::patch('/organization/legal-entities/{id}', [OrganizationController::class, 'updateLegalEntity'])->name('organization.legal-entities.update');
     Route::post('/organization/branches', [OrganizationController::class, 'storeBranch'])->name('organization.branches.store');
     Route::patch('/organization/branches/{id}', [OrganizationController::class, 'updateBranch'])->name('organization.branches.update');
     Route::delete('/organization/branches/{id}', [OrganizationController::class, 'destroyBranch'])->name('organization.branches.destroy');
@@ -95,7 +97,6 @@ Route::middleware('auth')->group(function (): void {
     Route::delete('/employees/{uuid}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
     Route::delete('/employees/{uuid}/sub/{type}/{id}', [EmployeeController::class, 'deleteSubRecord'])->name('employees.sub.delete');
     Route::post('/employees/{uuid}/assignments', [EmployeeController::class, 'changeAssignment'])->name('employees.assignments.store');
-    Route::post('/employees/{uuid}/probation/confirm', [EmployeeController::class, 'confirmProbation'])->name('employees.probation.confirm');
     Route::post('/employees/{uuid}/terminate', [EmployeeController::class, 'terminate'])->name('employees.terminate');
     Route::post('/employees/{uuid}/emergency-contacts', [EmployeeController::class, 'storeEmergencyContact'])->name('employees.emergency-contacts.store');
     Route::post('/employees/{uuid}/dependents', [EmployeeController::class, 'storeDependent'])->name('employees.dependents.store');
@@ -169,6 +170,7 @@ Route::middleware('auth')->group(function (): void {
     // Compensation, Adjustments, Payment Batches & Multi-Country Payroll
     Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index');
     Route::post('/payroll/compensations', [PayrollController::class, 'storeCompensation'])->name('payroll.compensations.store');
+    Route::post('/payroll/components', [PayrollController::class, 'storeSalaryComponent'])->name('payroll.components.store');
     Route::post('/payroll/adjustments', [PayrollController::class, 'storeAdjustment'])->name('payroll.adjustments.store');
     Route::post('/payroll/runs', [PayrollController::class, 'storePeriodAndRun'])->name('payroll.runs.store');
     Route::post('/payroll/runs/{uuid}/approve', [PayrollController::class, 'approveRun'])->name('payroll.runs.approve');

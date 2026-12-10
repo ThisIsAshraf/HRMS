@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,10 @@ const props = defineProps<{
     certifications: Array<{ id: number; employee_number: string; first_name: string; certification_name: string; issuing_authority: string; expiry_date: string | null }>;
     claims: Array<{ id: number; uuid: string; claim_number: string; employee_number: string; first_name: string; title: string; total_claimed_amount: string; total_approved_amount: string | null; currency_code: string; status: string }>;
 }>();
+
+const reviewRatings = ref<Record<string, { self: number; manager: number }>>(
+    Object.fromEntries(props.reviews.map((r) => [r.uuid, { self: 4.5, manager: 4.5 }]))
+);
 
 const cycleForm = useForm({ name: '2026 Annual Appraisal Cycle', period_start_date: '2026-01-01', period_end_date: '2026-12-31' });
 const goalForm = useForm({ employment_id: props.employments[0]?.id ?? '', title: '99.95% System Uptime SLA', weight_percentage: 40, due_date: '2026-12-31' });
@@ -147,6 +152,49 @@ const claimForm = useForm<{
                     </CardContent>
                 </Card>
             </div>
+
+            
+            <!-- Appraisal Reviews & Self / Manager Ratings -->
+            <Card v-if="reviews.length > 0">
+                <CardHeader><CardTitle class="text-base">Appraisal Reviews & Self / Manager Rating Evaluation ({{ reviews.length }})</CardTitle></CardHeader>
+                <CardContent class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                    <div v-for="rev in reviews" :key="rev.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between gap-2">
+                        <div>
+                            <p class="font-semibold">{{ rev.first_name }} ({{ rev.employee_number }}) · {{ rev.cycle_name }}</p>
+                            <p class="text-slate-500">Status: {{ rev.status }} · Final Score: <strong>{{ rev.final_rating ?? 'Pending' }}</strong></p>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <input
+                                v-if="reviewRatings[rev.uuid]"
+                                v-model.number="reviewRatings[rev.uuid].self"
+                                type="number"
+                                step="0.1"
+                                min="1"
+                                max="5"
+                                class="w-14 rounded border px-1.5 py-1"
+                                title="Self Rating"
+                            />
+                            <input
+                                v-if="reviewRatings[rev.uuid]"
+                                v-model.number="reviewRatings[rev.uuid].manager"
+                                type="number"
+                                step="0.1"
+                                min="1"
+                                max="5"
+                                class="w-14 rounded border px-1.5 py-1"
+                                title="Manager Rating"
+                            />
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                @click="router.post(`/talent-expenses/reviews/${rev.uuid}/rate`, { self_rating: reviewRatings[rev.uuid]?.self ?? 4.5, manager_rating: reviewRatings[rev.uuid]?.manager ?? 4.5 })"
+                            >
+                                Submit Rating
+                            </Button>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
 
             <!-- Row 2: Training LMS (Courses + Enrolment + Certifications) & Two-Tier Receipt Expenses -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">

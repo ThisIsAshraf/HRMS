@@ -16,6 +16,8 @@ interface Paginated<T> {
 }
 
 const props = defineProps<{
+    countries?: Array<{ id: number; iso2: string; name: string }>;
+    currencies?: Array<{ id: number; code: string; name: string }>;
     legalEntities: Array<{ id: number; code: string; legal_name: string; country_name: string; currency_code: string; timezone: string }>;
     branches: Paginated<{ id: number; legal_entity_id: number; code: string; name: string; timezone: string; is_head_office: boolean; legal_entity_code: string }>;
     departments: Paginated<{ id: number; legal_entity_id: number; code: string; name: string; legal_entity_code: string }>;
@@ -39,6 +41,15 @@ const editDeptName = ref('');
 const editingPosId = ref<number | null>(null);
 const editPosCode = ref('');
 const editPosTitle = ref('');
+
+const leForm = useForm({
+    country_id: props.countries?.[0]?.id ?? 1,
+    base_currency_id: props.currencies?.[0]?.id ?? 1,
+    code: '',
+    legal_name: '',
+    timezone: 'UTC',
+    registration_number: '',
+});
 
 const branchForm = useForm({ legal_entity_id: props.legalEntities[0]?.id ?? '', code: '', name: '' });
 const deptForm = useForm({ legal_entity_id: props.legalEntities[0]?.id ?? '', code: '', name: '' });
@@ -106,6 +117,26 @@ const savePos = (id: number): void => {
                 <h1 class="text-2xl font-bold tracking-tight text-slate-900">Organization Hierarchy, Cost Centres & Projects (Full CRUD & Pagination)</h1>
                 <p class="text-sm text-slate-500">Create, edit/modify, and delete branches, departments, teams, cost centres, projects, job grades, and positions.</p>
             </div>
+
+            
+            <!-- Create Legal Entity / Subsidiary -->
+            <Card>
+                <CardHeader><CardTitle class="text-base">Register New Country Legal Entity / Subsidiary</CardTitle></CardHeader>
+                <CardContent>
+                    <form class="grid grid-cols-1 md:grid-cols-6 gap-2 text-xs" @submit.prevent="leForm.post('/organization/legal-entities', { onSuccess: () => leForm.reset('code', 'legal_name', 'registration_number') })">
+                        <select v-model="leForm.country_id" class="rounded-md border border-slate-300 px-2 py-1.5">
+                            <option v-for="c in countries ?? []" :key="c.id" :value="c.id">{{ c.name }}</option>
+                        </select>
+                        <select v-model="leForm.base_currency_id" class="rounded-md border border-slate-300 px-2 py-1.5">
+                            <option v-for="cur in currencies ?? []" :key="cur.id" :value="cur.id">{{ cur.code }}</option>
+                        </select>
+                        <Input v-model="leForm.code" placeholder="LE-DE-01" required />
+                        <Input v-model="leForm.legal_name" placeholder="Noor Staffing GmbH" required />
+                        <Input v-model="leForm.timezone" placeholder="Europe/Berlin" required />
+                        <Button type="submit" size="sm">Create Legal Entity</Button>
+                    </form>
+                </CardContent>
+            </Card>
 
             <!-- Row 1: Branches, Departments, Teams -->
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
