@@ -70,6 +70,8 @@ const props = defineProps<{
     employmentStatuses: Array<{ id: number; code: string; name: string }>;
     documentTypes: Array<{ id: number; code: string; name: string; has_expiry: boolean }>;
     currencies: Array<{ id: number; code: string }>;
+    banks?: Array<{ id: number; name: string; code: string; country_iso2: string }>;
+    bankAccountTypes?: Array<{ id: number; code: string; name: string }>;
     countries: Array<{ id: number; iso2: string; name: string }>;
     branches: Array<{ id: number; name: string }>;
     departments: Array<{ id: number; name: string }>;
@@ -124,6 +126,40 @@ const contractForm = useForm({
     notice_period_days: 30,
 });
 const mgrForm = useForm({ manager_employment_id: props.availableManagers[0]?.id ?? '', manager_type: 'primary' });
+
+const bankForm = useForm({
+    bank_id: props.banks?.[0]?.id ?? '',
+    bank_account_type_id: props.bankAccountTypes?.[0]?.id ?? '',
+    currency_id: props.currencies[0]?.id ?? '',
+    account_holder_name: `${props.person.first_name} ${props.person.last_name ?? ''}`.trim(),
+    account_number: '',
+    iban: '',
+    swift_bic: '',
+    routing_number: '',
+    is_primary: true,
+});
+
+const submitBankAccount = (): void => {
+    router.post(`/employees/${props.employment.uuid}/bank-accounts`, {
+        bank_id: bankForm.bank_id,
+        bank_account_type_id: bankForm.bank_account_type_id,
+        currency_id: bankForm.currency_id,
+        account_holder_name: bankForm.account_holder_name,
+        account_number: bankForm.account_number,
+        iban: bankForm.iban || null,
+        swift_bic: bankForm.swift_bic || null,
+        country_routing_details: bankForm.routing_number ? { routing_number: bankForm.routing_number } : {},
+        is_primary: bankForm.is_primary,
+    }, {
+        onSuccess: () => bankForm.reset('account_number', 'iban', 'swift_bic', 'routing_number'),
+    });
+};
+
+const uploadDocVersion = (documentUuid: string, e: Event): void => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    router.post(`/documents/${documentUuid}/versions`, { file }, { forceFormData: true });
+};
 
 const splitForm = useForm({
     employee_bank_account_id: props.bankAccounts[0]?.id ?? '',
@@ -451,12 +487,40 @@ const saveCustomFields = (): void => {
             <!-- Tab 5: Banking & Split Payments -->
             <div v-if="activeTab === 'banking'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
-                    <CardHeader><CardTitle class="text-base">Verified Bank Accounts & Change History ({{ bankAccounts.length }})</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">Bank Accounts, Encryption & Change History ({{ bankAccounts.length }})</CardTitle></CardHeader>
                     <CardContent class="space-y-3 text-xs">
-                        <div v-for="b in bankAccounts" :key="b.uuid" class="p-2.5 rounded bg-slate-50 border flex justify-between">
+                        <form class="space-y-2 border-b pb-3" @submit.prevent="submitBankAccount">
+                            <div class="grid grid-cols-3 gap-1.5">
+                                <select v-model="bankForm.bank_id" class="rounded-md border border-slate-300 px-2 py-1.5" required>
+                                    <option v-for="bk in banks ?? []" :key="bk.id" :value="bk.id">{{ bk.name }} ({{ bk.country_iso2 }})</option>
+                                </select>
+                                <select v-model="bankForm.bank_account_type_id" class="rounded-md border border-slate-300 px-2 py-1.5" required>
+                                    <option v-for="bat in bankAccountTypes ?? []" :key="bat.id" :value="bat.id">{{ bat.name }}</option>
+                                </select>
+                                <select v-model="bankForm.currency_id" class="rounded-md border border-slate-300 px-2 py-1.5" required>
+                                    <option v-for="cur in currencies" :key="cur.id" :value="cur.id">{{ cur.code }}</option>
+                                </select>
+                            </div>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <Input v-model="bankForm.account_holder_name" placeholder="Account Holder Name" required />
+                                <Input v-model="bankForm.account_number" placeholder="Account Number (Encrypted at Rest)" required />
+                            </div>
+                            <div class="grid grid-cols-3 gap-1.5">
+                                <Input v-model="bankForm.routing_number" placeholder="ABA Routing (9 digits)" />
+                                <Input v-model="bankForm.iban" placeholder="IBAN (Optional)" />
+                                <Input v-model="bankForm.swift_bic" placeholder="SWIFT / BIC" />
+                            </div>
+                            <Button type="submit" size="sm">Add Encrypted Bank Account</Button>
+                        </form>
+
+                        <div v-for="b in bankAccounts" :key="b.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
                             <span><strong>{{ b.bank_name }}</strong> · {{ b.account_number_masked }} ({{ b.currency_code }})</span>
-                            <Badge>{{ b.verification_status }}</Badge>
+                            <div class="flex items-center gap-1.5">
+                                <Badge>{{ b.verification_status }}</Badge>
+                                <Button v-if="b.verification_status !== 'verified'" size="sm" variant="outline" @click="router.post(`/bank-accounts/${b.uuid}/verify`, { status: 'verified' })">Verify</Button>
+                            </div>
                         </div>
+
                         <div v-if="bankHistory && bankHistory.length > 0" class="border-t pt-2 space-y-1">
                             <p class="font-semibold text-slate-700">Bank Change Audit History</p>
                             <div v-for="bh in bankHistory" :key="bh.id" class="p-1.5 rounded bg-amber-50/60 border flex justify-between">

@@ -633,7 +633,19 @@ class EmployeeController extends Controller
 
         $photoPath = DB::table('persons')->where('id', $employment->person_id)->value('profile_photo_path');
 
+                $banks = DB::table('banks')
+            ->join('countries', 'countries.id', '=', 'banks.country_id')
+            ->select(['banks.id', 'banks.name', 'banks.code', 'countries.iso2 as country_iso2'])
+            ->orderBy('banks.name')
+            ->get();
+        $bankAccountTypes = DB::table('bank_account_types')
+            ->select(['id', 'code', 'name'])
+            ->orderBy('id')
+            ->get();
+
         return Inertia::render('Employees/Show', [
+            'banks' => $banks,
+            'bankAccountTypes' => $bankAccountTypes,
             'employment' => [
                 'id' => $employment->id,
                 'uuid' => $employment->uuid,

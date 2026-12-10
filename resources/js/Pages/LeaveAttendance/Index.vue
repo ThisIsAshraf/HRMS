@@ -82,6 +82,13 @@ const correctionForm = useForm({
     reason: 'Biometric terminal offline during morning entry',
 });
 
+const otForm = useForm({
+    employment_id: props.employments[0]?.id ?? '',
+    overtime_date: '2026-12-12',
+    requested_hours: 3,
+    reason: 'Production release cutover window',
+});
+
 const holidayForm = useForm({
     legal_entity_id: props.legalEntities[0]?.id ?? '',
     calendar_year: 2026,
@@ -341,6 +348,31 @@ const clockPunch = (action: 'clock_in' | 'clock_out'): void => {
                         <div v-for="h in holidays" :key="h.id" class="p-2 rounded bg-slate-50 border flex justify-between">
                             <span><strong>{{ h.holiday_date }}</strong> · {{ h.name }} ({{ h.legal_entity_code }})</span>
                             <Badge variant="outline">{{ h.holiday_type }}</Badge>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- Row 5: Overtime Requests & Manager Approvals -->
+            <Card>
+                <CardHeader><CardTitle class="text-base">Overtime Requests & Approvals ({{ overtimeRequests.length }})</CardTitle></CardHeader>
+                <CardContent class="space-y-3 text-xs">
+                    <form class="grid grid-cols-1 md:grid-cols-5 gap-2 border-b pb-3" @submit.prevent="otForm.post('/leave-attendance/overtime')">
+                        <select v-model="otForm.employment_id" class="rounded-md border border-slate-300 px-2 py-1.5">
+                            <option v-for="e in employments" :key="e.id" :value="e.id">{{ e.employee_number }} - {{ e.first_name }}</option>
+                        </select>
+                        <Input v-model="otForm.overtime_date" type="date" required />
+                        <Input v-model="otForm.requested_hours" type="number" step="0.5" placeholder="Hours" required />
+                        <Input v-model="otForm.reason" placeholder="Reason" />
+                        <Button type="submit" size="sm">Request Overtime</Button>
+                    </form>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        <div v-for="ot in overtimeRequests" :key="ot.uuid" class="p-2 rounded bg-slate-50 border flex items-center justify-between">
+                            <span><strong>{{ ot.first_name }}</strong> ({{ ot.employee_number }}) · {{ ot.overtime_date }} ({{ ot.requested_hours }}h)</span>
+                            <div class="flex items-center gap-1.5">
+                                <Badge>{{ ot.status }}</Badge>
+                                <Button v-if="ot.status === 'pending'" size="sm" variant="outline" @click="router.post(`/leave-attendance/overtime/${ot.uuid}/decide`, { decision: 'approved' })">Approve</Button>
+                            </div>
                         </div>
                     </div>
                 </CardContent>
