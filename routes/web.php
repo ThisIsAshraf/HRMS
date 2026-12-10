@@ -51,6 +51,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/ess/announcements', [EssPortalController::class, 'storeAnnouncement'])->name('ess.announcements.store');
     Route::post('/ess/requests', [EssPortalController::class, 'storeHrRequest'])->name('ess.requests.store');
     Route::post('/ess/requests/{uuid}/resolve', [EssPortalController::class, 'resolveHrRequest'])->name('ess.requests.resolve');
+    Route::post('/ess/profile', [EssPortalController::class, 'updateProfile'])->name('ess.profile.update');
 
     // Unified Approvals Inbox & Delegations
     Route::get('/approvals', [WorkflowAndConfigController::class, 'approvalsInbox'])->name('approvals.index');
@@ -71,6 +72,8 @@ Route::middleware('auth')->group(function (): void {
     // Employee Core & 360° Lifecycle
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
     Route::get('/employees/create', [EmployeeController::class, 'create'])->name('employees.create');
+    Route::get('/employees/bulk-template', [EmployeeController::class, 'downloadBulkTemplate'])->name('employees.bulk-template');
+    Route::post('/employees/bulk-import', [EmployeeController::class, 'bulkImport'])->name('employees.bulk-import');
     Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
     Route::get('/employees/{uuid}', [EmployeeController::class, 'show'])->name('employees.show');
     Route::post('/employees/{uuid}/photo', [EmployeeController::class, 'uploadPhoto'])->name('employees.photo.store');
@@ -79,6 +82,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{uuid}/contacts', [EmployeeController::class, 'storeContact'])->name('employees.contacts.store');
     Route::post('/employees/{uuid}/addresses', [EmployeeController::class, 'storeAddress'])->name('employees.addresses.store');
     Route::post('/employees/{uuid}/status', [EmployeeController::class, 'updateStatus'])->name('employees.status.update');
+    Route::post('/employees/{uuid}/confirm-probation', [EmployeeController::class, 'confirmProbation'])->name('employees.probation.confirm');
+    Route::delete('/employees/{uuid}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
+    Route::delete('/employees/{uuid}/sub/{type}/{id}', [EmployeeController::class, 'deleteSubRecord'])->name('employees.sub.delete');
     Route::post('/employees/{uuid}/assignments', [EmployeeController::class, 'changeAssignment'])->name('employees.assignments.store');
     Route::post('/employees/{uuid}/probation/confirm', [EmployeeController::class, 'confirmProbation'])->name('employees.probation.confirm');
     Route::post('/employees/{uuid}/terminate', [EmployeeController::class, 'terminate'])->name('employees.terminate');
@@ -144,6 +150,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/leave-attendance/requests', [LeaveAndAttendanceController::class, 'submitLeave'])->name('leave.requests.store');
     Route::post('/leave-attendance/requests/{uuid}/decide', [LeaveAndAttendanceController::class, 'decideLeave'])->name('leave.requests.decide');
     Route::post('/leave-attendance/clock', [LeaveAndAttendanceController::class, 'clockPunch'])->name('attendance.clock');
+    Route::post('/leave-attendance/timesheets', [LeaveAndAttendanceController::class, 'storeTimesheet'])->name('attendance.timesheets.store');
+    Route::post('/leave-attendance/timesheets/{uuid}/approve', [LeaveAndAttendanceController::class, 'approveTimesheet'])->name('attendance.timesheets.approve');
 
     // Compensation, Adjustments, Payment Batches & Multi-Country Payroll
     Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index');
@@ -166,6 +174,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/recruitment/exit-clearances/{clearanceId}/clear', [RecruitmentAndLifecycleController::class, 'clearExitItem'])->name('recruitment.clearances.clear');
     Route::post('/recruitment/offboardings/{offboardingUuid}/settlement', [RecruitmentAndLifecycleController::class, 'calculateSettlement'])->name('recruitment.settlements.store');
     Route::post('/recruitment/candidates/{candidateId}/cv', [RecruitmentAndLifecycleController::class, 'uploadCandidateCv'])->name('recruitment.candidates.cv');
+    Route::get('/recruitment/candidates/{candidateId}/cv', [RecruitmentAndLifecycleController::class, 'downloadCandidateCv'])->name('recruitment.candidates.cv.download');
+    Route::post('/recruitment/terminations', [RecruitmentAndLifecycleController::class, 'initiateTermination'])->name('recruitment.terminations.store');
     Route::post('/recruitment/equipment', [RecruitmentAndLifecycleController::class, 'assignEquipment'])->name('recruitment.equipment.store');
     Route::post('/recruitment/resignations', [RecruitmentAndLifecycleController::class, 'storeResignation'])->name('recruitment.resignations.store');
     Route::post('/recruitment/resignations/{uuid}/accept', [RecruitmentAndLifecycleController::class, 'acceptResignation'])->name('recruitment.resignations.accept');

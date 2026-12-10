@@ -744,4 +744,48 @@ class LeaveAndAttendanceController extends Controller
 
         return redirect()->back()->with('success', "Attendance {$validated['action']} recorded in UTC & {$employment->work_timezone}.");
     }
+
+    public function storeTimesheet(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'period_start_date' => ['required', 'date'],
+            'period_end_date' => ['required', 'date', 'after_or_equal:period_start_date'],
+            'total_regular_hours' => ['required', 'numeric', 'min:0'],
+            'total_overtime_hours' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $employment = Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'submit_timesheet');
+
+        DB::table('timesheets')->insert([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => $employment->id,
+            'period_start_date' => $validated['period_start_date'],
+            'period_end_date' => $validated['period_end_date'],
+            'total_regular_hours' => $validated['total_regular_hours'],
+            'total_overtime_hours' => $validated['total_overtime_hours'] ?? 0,
+            'status' => 'submitted',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Timesheet submitted for approval.');
+    }
+
+    public function approveTimesheet(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'attendance.manage');
+
+        DB::table('timesheets')->where('uuid', $uuid)->update([
+            'status' => 'approved',
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Timesheet approved.');
+    }
 }

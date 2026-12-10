@@ -6,6 +6,9 @@ namespace App\Http\Controllers\EmployeeCore;
 
 use App\Domains\Administration\Services\CustomFieldService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
+use App\Domains\Compensation\Models\EmployeeCompensation;
+use App\Domains\Compensation\Models\SalaryStructure;
 use App\Domains\Administration\Services\SecurityAuditService;
 use App\Domains\Banking\Models\EmployeeBankAccount;
 use App\Domains\Documents\Models\DocumentVersion;
@@ -89,16 +92,221 @@ class EmployeeController extends Controller
                 'job_positions.title as position_title',
             ])
             ->orderByDesc('employments.id')
-            ->get();
+            ->paginate($this->settingsService->perPage())
+            ->withQueryString();
 
         return Inertia::render('Employees/Index', [
-            'employments' => [
-                'data' => $employees,
-            ],
+            'employments' => $employees,
             'filters' => [
                 'search' => $search,
             ],
         ]);
+    }
+
+    public function downloadBulkTemplate(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'employee.create');
+
+        return response()->streamDownload(static function (): void {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+            fputcsv($out, [
+                'employee_number', 'first_name', 'last_name', 'preferred_name', 'gender_code',
+                'marital_status', 'blood_group', 'work_email', 'personal_phone',
+                'legal_entity_code', 'branch_code', 'department_code', 'position_code',
+                'hire_date', 'basic_salary', 'gross_salary', 'address_line_1',
+                'emergency_name', 'emergency_phone', 'dependent_name',
+            ]);
+            fputcsv($out, [
+                'EMP-BULK-001', 'Amina', 'Rahman', 'Amina', 'female',
+                'married', 'O+', 'amina.rahman@example.com', '+8801711000001',
+                'LE-BD-01', 'BR-DHK-HQ', 'ENG', 'SWE',
+                '2026-03-01', '60000', '100000', 'House 12, Gulshan 2, Dhaka',
+                'Tariq Rahman', '+8801711000002', 'Zara Rahman',
+            ]);
+            fclose($out);
+        }, 'employee-bulk-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function bulkImport(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'employee.create');
+
+        $request->validate([
+            'file' => ['required', 'file', 'max:10240'],
+        ]);
+
+        /** @var UploadedFile $file */
+        $file = $request->file('file');
+        $handle = fopen($file->getRealPath(), 'r');
+        abort_if($handle === false, 422, 'Unable to read uploaded CSV file.');
+
+        $headers = fgetcsv($handle);
+        if (! is_array($headers)) {
+            fclose($handle);
+            return redirect()->back()->with('error', 'CSV file is empty.');
+        }
+        $headers = array_map(static fn ($h): string => trim((string) $h), $headers);
+
+        $ftId = (int) DB::table('employment_types')->where('code', 'full_time')->value('id');
+        $monthlyFreqId = (int) DB::table('pay_frequencies')->where('code', 'monthly')->value('id');
+        $imported = 0;
+
+        DB::transaction(function () use ($handle, $headers, $user, $ftId, $monthlyFreqId, &$imported): void {
+            while (($row = fgetcsv($handle)) !== false) {
+                if (count($row) < 3) {
+                    continue;
+                }
+                $data = [];
+                foreach ($headers as $idx => $col) {
+                    $data[$col] = trim((string) ($row[$idx] ?? ''));
+                }
+                if (($data['first_name'] ?? '') === '' || ($data['employee_number'] ?? '') === '') {
+                    continue;
+                }
+
+                $entity = DB::table('legal_entities')->where('code', $data['legal_entity_code'] ?? '')->first()
+                    ?? DB::table('legal_entities')->first();
+                if ($entity === null) {
+                    continue;
+                }
+
+                $branch = DB::table('branches')->where('legal_entity_id', $entity->id)->where('code', $data['branch_code'] ?? '')->first()
+                    ?? DB::table('branches')->where('legal_entity_id', $entity->id)->first();
+                $dept = DB::table('departments')->where('legal_entity_id', $entity->id)->where('code', $data['department_code'] ?? '')->first()
+                    ?? DB::table('departments')->where('legal_entity_id', $entity->id)->first();
+                $pos = DB::table('job_positions')->where('legal_entity_id', $entity->id)->where('code', $data['position_code'] ?? '')->first()
+                    ?? DB::table('job_positions')->where('legal_entity_id', $entity->id)->first();
+
+                if ($branch === null || $dept === null || $pos === null) {
+                    continue;
+                }
+
+                $employment = $this->lifecycleService->hireEmployee([
+                    'first_name' => $data['first_name'],
+                    'last_name' => $data['last_name'] !== '' ? $data['last_name'] : null,
+                    'gender_code' => $data['gender_code'] !== '' ? $data['gender_code'] : null,
+                    'marital_status' => $data['marital_status'] !== '' ? $data['marital_status'] : null,
+                    'work_email' => $data['work_email'] !== '' ? $data['work_email'] : null,
+                    'legal_entity_id' => (int) $entity->id,
+                    'employee_number' => $data['employee_number'],
+                    'employment_type_id' => $ftId,
+                    'hire_date' => $data['hire_date'] !== '' ? $data['hire_date'] : now('UTC')->toDateString(),
+                    'branch_id' => (int) $branch->id,
+                    'department_id' => (int) $dept->id,
+                    'job_position_id' => (int) $pos->id,
+                ], $user->id);
+
+                DB::table('persons')->where('id', $employment->person_id)->update([
+                    'preferred_name' => $data['preferred_name'] !== '' ? $data['preferred_name'] : null,
+                    'blood_group' => $data['blood_group'] !== '' ? $data['blood_group'] : null,
+                ]);
+
+                if (($data['gross_salary'] ?? '') !== '' && is_numeric($data['gross_salary'])) {
+                    $basic = is_numeric($data['basic_salary'] ?? '') ? $data['basic_salary'] : $data['gross_salary'];
+                    $structure = SalaryStructure::firstOrCreate(
+                        ['legal_entity_id' => (int) $entity->id, 'code' => "STD-{$entity->code}"],
+                        ['pay_frequency_id' => $monthlyFreqId, 'currency_id' => (int) $entity->base_currency_id, 'name' => "{$entity->legal_name} Standard", 'is_active' => true]
+                    );
+                    EmployeeCompensation::create([
+                        'employment_id' => $employment->id,
+                        'legal_entity_id' => (int) $entity->id,
+                        'salary_structure_id' => $structure->id,
+                        'pay_frequency_id' => $monthlyFreqId,
+                        'currency_id' => (int) $entity->base_currency_id,
+                        'basic_salary_amount' => $basic,
+                        'gross_salary_amount' => $data['gross_salary'],
+                        'effective_from' => $data['hire_date'] !== '' ? $data['hire_date'] : now('UTC')->toDateString(),
+                        'status' => 'active',
+                    ]);
+                }
+
+                if (($data['emergency_name'] ?? '') !== '' && ($data['emergency_phone'] ?? '') !== '') {
+                    DB::table('emergency_contacts')->insert([
+                        'person_id' => $employment->person_id,
+                        'name' => $data['emergency_name'],
+                        'relationship_id' => $this->resolveRelationshipId('Spouse'),
+                        'phone' => $data['emergency_phone'],
+                        'is_primary' => true,
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+                }
+
+                if (($data['dependent_name'] ?? '') !== '') {
+                    DB::table('dependents')->insert([
+                        'person_id' => $employment->person_id,
+                        'full_name' => $data['dependent_name'],
+                        'relationship_id' => $this->resolveRelationshipId('Child'),
+                        'is_insurance_beneficiary' => true,
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+                }
+
+                $imported++;
+            }
+        });
+
+        fclose($handle);
+
+        return redirect()->back()->with('success', "Bulk import completed: {$imported} employee(s) onboarded.");
+    }
+
+    public function destroy(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.terminate', $employment->legal_entity_id);
+
+        $employment->delete();
+
+        return redirect()->route('employees.index')->with('success', "Employee {$employment->employee_number} archived/deleted.");
+    }
+
+    public function confirmProbation(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
+
+        $activeId = (int) DB::table('employment_statuses')->where('code', 'active')->value('id');
+        $employment->update(['employment_status_id' => $activeId]);
+
+        DB::table('probation_periods')->where('employment_id', $employment->id)->update([
+            'confirmed_date' => now('UTC')->toDateString(),
+            'outcome' => 'confirmed',
+            'reviewed_by_user_id' => $user->id,
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Probation period confirmed; employee status set to Active.');
+    }
+
+    public function deleteSubRecord(Request $request, string $uuid, string $type, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
+
+        match ($type) {
+            'contact' => DB::table('person_contact_details')->where('id', $id)->where('person_id', $employment->person_id)->delete(),
+            'address' => DB::table('person_addresses')->where('id', $id)->where('person_id', $employment->person_id)->delete(),
+            'emergency' => DB::table('emergency_contacts')->where('id', $id)->where('person_id', $employment->person_id)->delete(),
+            'dependent' => DB::table('dependents')->where('id', $id)->where('person_id', $employment->person_id)->delete(),
+            default => abort(404),
+        };
+
+        return redirect()->back()->with('success', ucfirst($type).' record removed.');
     }
 
     public function create(Request $request): Response

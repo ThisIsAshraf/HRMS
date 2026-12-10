@@ -507,4 +507,52 @@ class RecruitmentAndLifecycleController extends Controller
 
         return redirect()->back()->with('success', 'Exit interview recorded.');
     }
+
+    public function downloadCandidateCv(Request $request, int $candidateId): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'recruitment.manage');
+
+        $doc = DB::table('candidate_documents')
+            ->where('candidate_id', $candidateId)
+            ->where('document_type', 'cv')
+            ->orderByDesc('id')
+            ->first();
+
+        abort_if($doc === null, 404);
+        $path = \Illuminate\Support\Facades\Storage::disk((string) $doc->disk)->path((string) $doc->storage_key);
+        abort_unless(file_exists($path), 404);
+
+        return response()->download($path, (string) $doc->original_filename);
+    }
+
+    public function initiateTermination(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'last_working_date' => ['required', 'date'],
+            'remarks' => ['nullable', 'string'],
+        ]);
+
+        $employment = \App\Domains\EmployeeCore\Models\Employment::findOrFail((int) $validated['employment_id']);
+        $this->scopeService->authorizePermission($user, 'employee.terminate', $employment->legal_entity_id);
+
+        $reasonId = (int) (DB::table('termination_reasons')->value('id') ?? 1);
+        /** @var \App\Domains\EmployeeCore\Services\EmployeeLifecycleService $empSvc */
+        $empSvc = app(\App\Domains\EmployeeCore\Services\EmployeeLifecycleService::class);
+        $term = $empSvc->terminateEmployment($employment, [
+            'termination_reason_id' => $reasonId,
+            'last_working_date' => $validated['last_working_date'],
+            'termination_effective_date' => $validated['last_working_date'],
+            'is_eligible_for_rehire' => true,
+            'remarks' => $validated['remarks'] ?? null,
+        ], $user->id);
+
+        $this->lifecycleBoardService->startOffboardingWithClearances($employment, $term);
+
+        return redirect()->back()->with('success', 'Employee termination processed and offboarding clearance checklist generated.');
+    }
 }

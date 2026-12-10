@@ -187,4 +187,36 @@ class EssPortalController extends Controller
 
         return redirect()->back()->with('success', "HR request marked as {$validated['status']}.");
     }
+
+    public function updateProfile(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $validated = $request->validate([
+            'employment_id' => ['required', 'integer', 'exists:employments,id'],
+            'preferred_name' => ['nullable', 'string', 'max:100'],
+            'marital_status' => ['nullable', 'string', 'max:30'],
+            'phone' => ['nullable', 'string', 'max:40'],
+        ]);
+
+        $emp = DB::table('employments')->where('id', (int) $validated['employment_id'])->first();
+        abort_if($emp === null, 404);
+        $this->scopeService->authorizeLegalEntity($user, (int) $emp->legal_entity_id, 'ess_profile_update');
+
+        DB::table('persons')->where('id', (int) $emp->person_id)->update([
+            'preferred_name' => $validated['preferred_name'] ?? null,
+            'marital_status' => $validated['marital_status'] ?? null,
+            'updated_at' => now('UTC'),
+        ]);
+
+        if (! empty($validated['phone'])) {
+            $typeId = (int) (DB::table('contact_types')->where('code', 'mobile_phone')->value('id') ?? 1);
+            DB::table('person_contact_details')->updateOrInsert(
+                ['person_id' => (int) $emp->person_id, 'contact_type_id' => $typeId],
+                ['value' => $validated['phone'], 'is_primary' => true, 'is_verified' => true, 'updated_at' => now('UTC'), 'created_at' => now('UTC')]
+            );
+        }
+
+        return redirect()->back()->with('success', 'Self-service profile details updated.');
+    }
 }

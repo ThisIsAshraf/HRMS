@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { Link, router } from '@inertiajs/vue3';
+import { Link, router, useForm } from '@inertiajs/vue3';
 import { Plus, Search } from '@lucide/vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 
 const props = defineProps<{
@@ -26,14 +26,35 @@ const props = defineProps<{
             department_name: string | null;
             position_title: string | null;
         }>;
+        current_page: number;
+        last_page: number;
+        total: number;
+        links: Array<{ url: string | null; label: string; active: boolean }>;
     };
     filters: { search: string };
 }>();
 
 const search = ref(props.filters.search ?? '');
 
+const bulkForm = useForm<{ file: File | null }>({
+    file: null,
+});
+
 const runSearch = (): void => {
     router.get('/employees', { search: search.value }, { preserveState: true, replace: true });
+};
+
+const submitBulk = (): void => {
+    bulkForm.post('/employees/bulk-import', {
+        forceFormData: true,
+        onSuccess: () => bulkForm.reset('file'),
+    });
+};
+
+const deleteEmployee = (uuid: string, empNum: string): void => {
+    if (confirm(`Archive / delete employee ${empNum}?`)) {
+        router.delete(`/employees/${uuid}`);
+    }
 };
 </script>
 
@@ -42,20 +63,48 @@ const runSearch = (): void => {
         <div class="space-y-6">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
-                    <h1 class="text-2xl font-bold tracking-tight text-slate-900">Employee Directory</h1>
-                    <p class="text-sm text-slate-500">Scoped legal-entity employments linked to global employee identities.</p>
+                    <h1 class="text-2xl font-bold tracking-tight text-slate-900">Employee Directory & Bulk Onboarding</h1>
+                    <p class="text-sm text-slate-500">Scoped legal-entity employments, bulk CSV import, 360° management, and lifecycle actions.</p>
                 </div>
-                <Link href="/employees/create">
-                    <Button>
-                        <Plus class="w-4 h-4 mr-2" />
-                        Onboard / Hire Employee
-                    </Button>
-                </Link>
+                <div class="flex flex-wrap gap-2">
+                    <a href="/employees/bulk-template">
+                        <Button variant="outline">Download Bulk CSV Template</Button>
+                    </a>
+                    <Link href="/employees/create">
+                        <Button>
+                            <Plus class="w-4 h-4 mr-2" />
+                            Onboard / Hire Employee
+                        </Button>
+                    </Link>
+                </div>
             </div>
 
+            <!-- Bulk Employee Import Card -->
+            <Card>
+                <CardHeader class="pb-3">
+                    <CardTitle class="text-base">Bulk Employee Import (CSV / Excel)</CardTitle>
+                    <CardDescription>Upload a CSV with personal bio, contacts, legal entity, branch, department, position, salary, emergency contact, and dependent details.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <form class="flex flex-wrap items-center gap-3 text-xs" @submit.prevent="submitBulk">
+                        <input
+                            type="file"
+                            accept=".csv,text/csv"
+                            required
+                            @change="(e: Event) => { bulkForm.file = (e.target as HTMLInputElement).files?.[0] ?? null; }"
+                        />
+                        <Button type="submit" size="sm" :disabled="bulkForm.processing">Import Employees in Bulk</Button>
+                    </form>
+                </CardContent>
+            </Card>
+
+            <!-- Paginated Employee Directory -->
             <Card>
                 <CardHeader class="flex flex-row items-center justify-between gap-4">
-                    <CardTitle class="text-base">Active & Historical Employments</CardTitle>
+                    <div>
+                        <CardTitle class="text-base">Employments ({{ employments.total }} total)</CardTitle>
+                        <p class="text-xs text-slate-500">Page {{ employments.current_page }} of {{ employments.last_page }}</p>
+                    </div>
                     <form class="flex items-center gap-2" @submit.prevent="runSearch">
                         <Input v-model="search" placeholder="Search name or employee #..." class="w-64" />
                         <Button type="submit" variant="secondary" size="sm">
@@ -63,7 +112,7 @@ const runSearch = (): void => {
                         </Button>
                     </form>
                 </CardHeader>
-                <CardContent>
+                <CardContent class="space-y-4">
                     <div class="overflow-x-auto">
                         <table class="w-full text-sm text-left">
                             <thead class="border-b text-xs uppercase text-slate-500">
@@ -74,7 +123,7 @@ const runSearch = (): void => {
                                     <th class="py-3 px-3">Branch & Dept</th>
                                     <th class="py-3 px-3">Position</th>
                                     <th class="py-3 px-3">Status</th>
-                                    <th class="py-3 px-3 text-right">Action</th>
+                                    <th class="py-3 px-3 text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y">
@@ -95,10 +144,13 @@ const runSearch = (): void => {
                                             {{ emp.status_name }}
                                         </Badge>
                                     </td>
-                                    <td class="py-3 px-3 text-right">
+                                    <td class="py-3 px-3 text-right space-x-2">
                                         <Link :href="`/employees/${emp.uuid}`" class="text-emerald-600 hover:underline font-medium">
-                                            Manage 360°
+                                            Edit / 360°
                                         </Link>
+                                        <button type="button" class="text-red-600 hover:underline text-xs" @click="deleteEmployee(emp.uuid, emp.employee_number)">
+                                            Delete
+                                        </button>
                                     </td>
                                 </tr>
                                 <tr v-if="employments.data.length === 0">
@@ -108,6 +160,18 @@ const runSearch = (): void => {
                                 </tr>
                             </tbody>
                         </table>
+                    </div>
+
+                    <div v-if="employments.last_page > 1" class="flex flex-wrap gap-1 pt-2">
+                        <template v-for="(lnk, idx) in employments.links" :key="idx">
+                            <Link
+                                v-if="lnk.url"
+                                :href="lnk.url"
+                                class="px-2.5 py-1 rounded border text-xs"
+                                :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 hover:bg-slate-100'"
+                                v-html="lnk.label"
+                            />
+                        </template>
                     </div>
                 </CardContent>
             </Card>
