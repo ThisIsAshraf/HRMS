@@ -185,8 +185,35 @@ class EmployeeController extends Controller
                 $pos = DB::table('job_positions')->where('legal_entity_id', $entity->id)->where('code', $data['position_code'] ?? '')->first()
                     ?? DB::table('job_positions')->where('legal_entity_id', $entity->id)->first();
 
-                if ($branch === null || $dept === null) {
-                    continue;
+                if ($branch === null) {
+                    $brCode = ($data['branch_code'] ?? '') !== '' ? $data['branch_code'] : 'HQ-01';
+                    $brId = DB::table('branches')->insertGetId([
+                        'uuid' => (string) \Illuminate\Support\Str::uuid(),
+                        'legal_entity_id' => (int) $entity->id,
+                        'country_id' => (int) $entity->country_id,
+                        'code' => $brCode,
+                        'name' => $brCode,
+                        'timezone' => (string) $entity->timezone,
+                        'status' => 'active',
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+                    $branch = (object) ['id' => $brId];
+                }
+
+                if ($dept === null) {
+                    $deptCode = ($data['department_code'] ?? '') !== '' ? $data['department_code'] : 'GEN';
+                    $deptId = DB::table('departments')->insertGetId([
+                        'uuid' => (string) \Illuminate\Support\Str::uuid(),
+                        'legal_entity_id' => (int) $entity->id,
+                        'branch_id' => (int) $branch->id,
+                        'code' => $deptCode,
+                        'name' => $deptCode,
+                        'status' => 'active',
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+                    $dept = (object) ['id' => $deptId];
                 }
 
                 if ($pos === null) {
