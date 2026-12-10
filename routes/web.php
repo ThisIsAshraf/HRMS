@@ -138,6 +138,13 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/backups', [AuditController::class, 'triggerBackupSnapshot'])->name('administration.backups.store');
     Route::get('/administration/settings', [SystemSettingsController::class, 'index'])->name('administration.settings.index');
     Route::post('/administration/settings/branding', [SystemSettingsController::class, 'updateBranding'])->name('administration.settings.branding');
+    Route::post('/administration/settings/datetime', [SystemSettingsController::class, 'updateDateTime'])->name('administration.settings.datetime');
+    Route::post('/administration/settings/currency', [SystemSettingsController::class, 'updateCurrencyRates'])->name('administration.settings.currency');
+    Route::post('/administration/settings/api-clients/{uuid}/toggle', [SystemSettingsController::class, 'toggleApiClient'])->name('administration.settings.api.toggle');
+    Route::get('/administration/settings/api-logs/export', [SystemSettingsController::class, 'exportApiLogsCsv'])->name('administration.settings.api.export');
+    Route::post('/administration/settings/backups/upload-restore', [SystemSettingsController::class, 'uploadRestoreBackup'])->name('administration.settings.backups.upload-restore');
+    Route::post('/administration/settings/backups/schedule', [SystemSettingsController::class, 'updateBackupSchedule'])->name('administration.settings.backups.schedule');
+    Route::delete('/administration/settings/backups/{uuid}', [SystemSettingsController::class, 'deleteBackup'])->name('administration.settings.backups.delete');
     Route::post('/administration/settings/modules', [SystemSettingsController::class, 'updateModulesAndPagination'])->name('administration.settings.modules');
     Route::post('/administration/settings/smtp', [SystemSettingsController::class, 'updateSmtp'])->name('administration.settings.smtp');
     Route::post('/administration/settings/smtp/test', [SystemSettingsController::class, 'sendTestEmail'])->name('administration.settings.smtp.test');

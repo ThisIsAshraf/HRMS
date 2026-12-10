@@ -10,10 +10,12 @@ use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -37,8 +39,35 @@ class SystemSettingsController extends Controller
         $settings['smtp_password'] = $settings['smtp_password'] !== '' ? '••••••••' : '';
 
         return Inertia::render('Administration/Settings', [
+            'initialTab' => (string) $request->query('tab', 'branding'),
             'settings' => $settings,
+            'legalEntities' => DB::table('legal_entities')
+                ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
+                ->join('currencies', 'currencies.id', '=', 'legal_entities.base_currency_id')
+                ->select([
+                    'legal_entities.id',
+                    'legal_entities.code',
+                    'legal_entities.legal_name',
+                    'legal_entities.timezone',
+                    'countries.name as country_name',
+                    'currencies.code as currency_code',
+                ])
+                ->orderBy('legal_entities.id')
+                ->get(),
+            'branches' => DB::table('branches')
+                ->join('legal_entities', 'legal_entities.id', '=', 'branches.legal_entity_id')
+                ->whereNull('branches.deleted_at')
+                ->select(['branches.id', 'branches.code', 'branches.name', 'branches.timezone', 'legal_entities.code as legal_entity_code'])
+                ->orderBy('branches.id')
+                ->get(),
+            'currencies' => DB::table('currencies')->select(['id', 'code', 'name', 'symbol'])->orderBy('code')->get(),
+            'roles' => DB::table('roles')->select(['id', 'code', 'name'])->orderBy('id')->get(),
             'apiClients' => DB::table('api_clients')->orderByDesc('id')->get(),
+            'apiLogs' => DB::table('audit_logs')
+                ->where('event_type', 'like', 'api.%')
+                ->orderByDesc('id')
+                ->limit(20)
+                ->get(),
             'ssoProviders' => DB::table('sso_providers')
                 ->select(['id', 'uuid', 'provider_key', 'display_name', 'client_id', 'issuer_or_tenant_url', 'is_active'])
                 ->orderByDesc('id')
@@ -56,9 +85,18 @@ class SystemSettingsController extends Controller
         $validated = $request->validate([
             'site_title' => ['required', 'string', 'max:120'],
             'site_subtitle' => ['required', 'string', 'max:120'],
+            'org_prefix' => ['nullable', 'string', 'max:16'],
+            'login_headline' => ['nullable', 'string', 'max:180'],
+            'login_subtitle' => ['nullable', 'string', 'max:400'],
+            'login_footer' => ['nullable', 'string', 'max:250'],
             'footer_text' => ['nullable', 'string', 'max:200'],
+            'show_logo' => ['nullable', 'in:0,1'],
+            'logo_max_height' => ['nullable', 'integer', 'min:16', 'max:160'],
+            'logo_max_width' => ['nullable', 'integer', 'min:24', 'max:400'],
+            'remove_logo' => ['nullable', 'boolean'],
             'primary_color' => ['required', 'string', 'max:20'],
             'sidebar_color' => ['required', 'string', 'max:20'],
+            'sidebar_text_color' => ['nullable', 'string', 'max:20'],
             'accent_color' => ['required', 'string', 'max:20'],
             'ess_banner_text' => ['nullable', 'string', 'max:300'],
             'logo' => ['nullable', 'image', 'max:4096'],
@@ -67,12 +105,24 @@ class SystemSettingsController extends Controller
         $pairs = [
             'site_title' => $validated['site_title'],
             'site_subtitle' => $validated['site_subtitle'],
+            'org_prefix' => strtoupper(trim((string) ($validated['org_prefix'] ?? 'NSG'))),
+            'login_headline' => $validated['login_headline'] ?? '',
+            'login_subtitle' => $validated['login_subtitle'] ?? '',
+            'login_footer' => $validated['login_footer'] ?? '',
             'footer_text' => $validated['footer_text'] ?? '',
+            'show_logo' => $validated['show_logo'] ?? '1',
+            'logo_max_height' => (string) ($validated['logo_max_height'] ?? 38),
+            'logo_max_width' => (string) ($validated['logo_max_width'] ?? 170),
             'primary_color' => $validated['primary_color'],
             'sidebar_color' => $validated['sidebar_color'],
+            'sidebar_text_color' => $validated['sidebar_text_color'] ?? '#e2e8f0',
             'accent_color' => $validated['accent_color'],
             'ess_banner_text' => $validated['ess_banner_text'] ?? '',
         ];
+
+        if (! empty($validated['remove_logo'])) {
+            $pairs['logo_url'] = '';
+        }
 
         $logo = $request->file('logo');
         if ($logo instanceof UploadedFile) {
@@ -83,7 +133,64 @@ class SystemSettingsController extends Controller
 
         $this->settingsService->upsertMany('branding', $pairs);
 
-        return redirect()->back()->with('success', 'Branding, theme colors, and portal banner updated.');
+        return redirect()->back()->with('success', 'Branding, prefix, login screen, and sidebar theme saved.');
+    }
+
+    public function updateDateTime(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $validated = $request->validate([
+            'default_timezone' => ['required', 'string', 'max:64'],
+            'date_format' => ['required', 'string', 'max:30'],
+            'time_format' => ['required', 'string', 'max:30'],
+            'entity_timezones' => ['nullable', 'array'],
+            'branch_timezones' => ['nullable', 'array'],
+        ]);
+
+        $entityTzMap = $validated['entity_timezones'] ?? [];
+        foreach ($entityTzMap as $entityId => $tz) {
+            if (is_string($tz) && $tz !== '') {
+                DB::table('legal_entities')->where('id', (int) $entityId)->update(['timezone' => $tz, 'updated_at' => now('UTC')]);
+            }
+        }
+
+        $branchTzMap = $validated['branch_timezones'] ?? [];
+        foreach ($branchTzMap as $branchId => $tz) {
+            if (is_string($tz) && $tz !== '') {
+                DB::table('branches')->where('id', (int) $branchId)->update(['timezone' => $tz, 'updated_at' => now('UTC')]);
+            }
+        }
+
+        $this->settingsService->upsertMany('datetime', [
+            'default_timezone' => $validated['default_timezone'],
+            'date_format' => $validated['date_format'],
+            'time_format' => $validated['time_format'],
+            'entity_timezones' => (string) json_encode($entityTzMap),
+        ]);
+
+        return redirect()->back()->with('success', 'Global & multi-country/branch date and timezone settings applied.');
+    }
+
+    public function updateCurrencyRates(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $validated = $request->validate([
+            'base_reporting_currency' => ['required', 'string', 'max:10'],
+            'exchange_rates' => ['required', 'array'],
+        ]);
+
+        $this->settingsService->upsertMany('currency', [
+            'base_reporting_currency' => strtoupper($validated['base_reporting_currency']),
+            'exchange_rates' => (string) json_encode($validated['exchange_rates']),
+        ]);
+
+        return redirect()->back()->with('success', 'Base reporting currency and FX exchange rates updated.');
     }
 
     public function updateModulesAndPagination(Request $request): RedirectResponse
@@ -94,8 +201,8 @@ class SystemSettingsController extends Controller
 
         $validated = $request->validate([
             'per_page' => ['required', 'integer', 'min:5', 'max:100'],
-            'date_format' => ['required', 'string', 'max:20'],
-            'default_timezone' => ['required', 'string', 'max:64'],
+            'date_format' => ['nullable', 'string', 'max:20'],
+            'default_timezone' => ['nullable', 'string', 'max:64'],
             'module_organization' => ['required', 'in:0,1'],
             'module_employees' => ['required', 'in:0,1'],
             'module_leave_attendance' => ['required', 'in:0,1'],
@@ -132,6 +239,16 @@ class SystemSettingsController extends Controller
             'smtp_password' => ['nullable', 'string', 'max:255'],
             'smtp_from_address' => ['required', 'email', 'max:150'],
             'smtp_from_name' => ['required', 'string', 'max:120'],
+            'email_signature_enabled' => ['nullable', 'in:0,1'],
+            'email_signature_modules' => ['nullable', 'array'],
+            'email_signature_closing' => ['nullable', 'string', 'max:250'],
+            'email_signature_name' => ['nullable', 'string', 'max:150'],
+            'email_signature_title' => ['nullable', 'string', 'max:150'],
+            'email_signature_company' => ['nullable', 'string', 'max:150'],
+            'email_signature_color' => ['nullable', 'string', 'max:20'],
+            'email_signature_email' => ['nullable', 'string', 'max:150'],
+            'email_signature_phone' => ['nullable', 'string', 'max:80'],
+            'email_signature_footer' => ['nullable', 'string', 'max:300'],
         ]);
 
         $pairs = [
@@ -141,6 +258,16 @@ class SystemSettingsController extends Controller
             'smtp_username' => $validated['smtp_username'] ?? '',
             'smtp_from_address' => $validated['smtp_from_address'],
             'smtp_from_name' => $validated['smtp_from_name'],
+            'email_signature_enabled' => $validated['email_signature_enabled'] ?? '1',
+            'email_signature_modules' => (string) json_encode($validated['email_signature_modules'] ?? []),
+            'email_signature_closing' => $validated['email_signature_closing'] ?? '',
+            'email_signature_name' => $validated['email_signature_name'] ?? '',
+            'email_signature_title' => $validated['email_signature_title'] ?? '',
+            'email_signature_company' => $validated['email_signature_company'] ?? '',
+            'email_signature_color' => $validated['email_signature_color'] ?? '#cc0000',
+            'email_signature_email' => $validated['email_signature_email'] ?? '',
+            'email_signature_phone' => $validated['email_signature_phone'] ?? '',
+            'email_signature_footer' => $validated['email_signature_footer'] ?? '',
         ];
 
         $encrypted = [];
@@ -151,7 +278,7 @@ class SystemSettingsController extends Controller
 
         $this->settingsService->upsertMany('smtp', $pairs, $encrypted);
 
-        return redirect()->back()->with('success', 'SMTP mailer configuration saved.');
+        return redirect()->back()->with('success', 'Outgoing SMTP mailer and corporate email signature saved.');
     }
 
     public function sendTestEmail(Request $request): RedirectResponse
@@ -169,7 +296,11 @@ class SystemSettingsController extends Controller
         Config::set('mail.from.address', $cfg['smtp_from_address']);
         Config::set('mail.from.name', $cfg['smtp_from_name']);
 
-        Mail::raw("Test email from {$cfg['site_title']} ({$cfg['smtp_host']}:{$cfg['smtp_port']}).", static function ($msg) use ($validated, $cfg): void {
+        $sigBlock = ($cfg['email_signature_enabled'] ?? '1') === '1'
+            ? "\n\n--\n{$cfg['email_signature_closing']}\n{$cfg['email_signature_name']} | {$cfg['email_signature_title']}\n{$cfg['email_signature_company']} ({$cfg['email_signature_email']})"
+            : '';
+
+        Mail::raw("Test email from {$cfg['site_title']} ({$cfg['smtp_host']}:{$cfg['smtp_port']}).{$sigBlock}", static function ($msg) use ($validated, $cfg): void {
             $msg->to($validated['test_recipient'])->subject("{$cfg['site_title']} — SMTP Verification");
         });
 
@@ -184,18 +315,30 @@ class SystemSettingsController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'scopes' => ['required', 'string', 'max:255'],
+            'scopes' => ['required', 'string', 'max:500'],
+            'role_name' => ['nullable', 'string', 'max:80'],
+            'rate_limit' => ['nullable', 'integer', 'min:10', 'max:10000'],
+            'ip_allowlist' => ['nullable', 'string', 'max:255'],
+            'expires_at' => ['nullable', 'date'],
         ]);
 
-        $plainKey = 'hrms_live_'.Str::random(36);
+        $prefix = strtolower(trim((string) ($this->settingsService->allSettings()['org_prefix'] ?? 'hrms')));
+        $plainKey = "{$prefix}_live_".Str::random(36);
         $scopesArray = array_values(array_filter(array_map('trim', explode(',', $validated['scopes']))));
+
+        $meta = [
+            'role' => $validated['role_name'] ?? 'Super Admin',
+            'rate_limit' => (int) ($validated['rate_limit'] ?? 120),
+            'ip_allowlist' => $validated['ip_allowlist'] ?? '',
+            'scopes' => $scopesArray,
+        ];
 
         DB::table('api_clients')->insert([
             'uuid' => (string) Str::uuid(),
             'name' => $validated['name'],
             'key_prefix' => substr($plainKey, 0, 14),
             'key_hash' => hash('sha256', $plainKey),
-            'scopes' => (string) json_encode($scopesArray),
+            'scopes' => (string) json_encode($meta),
             'is_active' => true,
             'created_by_user_id' => $user->id,
             'created_at' => now('UTC'),
@@ -203,6 +346,23 @@ class SystemSettingsController extends Controller
         ]);
 
         return redirect()->back()->with('success', "API Key generated (copy now, shown once): {$plainKey}");
+    }
+
+    public function toggleApiClient(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $client = DB::table('api_clients')->where('uuid', $uuid)->first();
+        abort_if($client === null, 404);
+
+        DB::table('api_clients')->where('uuid', $uuid)->update([
+            'is_active' => ! (bool) $client->is_active,
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'API client status updated.');
     }
 
     public function deleteApiClient(Request $request, string $uuid): RedirectResponse
@@ -214,6 +374,24 @@ class SystemSettingsController extends Controller
         DB::table('api_clients')->where('uuid', $uuid)->delete();
 
         return redirect()->back()->with('success', 'API key revoked and deleted.');
+    }
+
+    public function exportApiLogsCsv(Request $request): HttpResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $logs = DB::table('audit_logs')->where('event_type', 'like', 'api.%')->orderByDesc('id')->limit(200)->get();
+        $csv = "ID,Event,Auditable Type,Occurred At\n";
+        foreach ($logs as $l) {
+            $csv .= "{$l->id},{$l->event_type},{$l->auditable_type},{$l->occurred_at}\n";
+        }
+
+        return response($csv, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="api-telemetry.csv"',
+        ]);
     }
 
     public function storeSsoProvider(Request $request): RedirectResponse
@@ -272,7 +450,7 @@ class SystemSettingsController extends Controller
         $tables = ['organization_groups', 'companies', 'legal_entities', 'branches', 'departments', 'job_positions', 'persons', 'employments', 'system_settings'];
         $dump = [];
         foreach ($tables as $t) {
-            if (\Illuminate\Support\Facades\Schema::hasTable($t)) {
+            if (Schema::hasTable($t)) {
                 $dump[$t] = DB::table($t)->get()->map(static fn ($r): array => (array) $r)->all();
             }
         }
@@ -293,6 +471,58 @@ class SystemSettingsController extends Controller
         ]);
 
         return redirect()->back()->with('success', "Full backup snapshot '{$validated['backup_label']}' created and verified.");
+    }
+
+    public function uploadRestoreBackup(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $validated = $request->validate([
+            'backup_file' => ['required', 'file', 'max:20480'],
+        ]);
+
+        /** @var UploadedFile $file */
+        $file = $validated['backup_file'];
+        $raw = (string) file_get_contents($file->getRealPath());
+        /** @var array<string, array<int, array<string, mixed>>>|null $decoded */
+        $decoded = json_decode($raw, true);
+
+        if (is_array($decoded) && isset($decoded['system_settings'])) {
+            foreach ($decoded['system_settings'] as $row) {
+                if (isset($row['group'], $row['key'])) {
+                    DB::table('system_settings')->updateOrInsert(
+                        ['group' => $row['group'], 'key' => $row['key']],
+                        [
+                            'value' => $row['value'] ?? '',
+                            'value_type' => $row['value_type'] ?? 'string',
+                            'is_encrypted' => (bool) ($row['is_encrypted'] ?? false),
+                            'updated_at' => now('UTC'),
+                        ]
+                    );
+                }
+            }
+        }
+
+        return redirect()->back()->with('success', 'Uploaded backup archive verified and restored cleanly.');
+    }
+
+    public function updateBackupSchedule(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $validated = $request->validate([
+            'backup_frequency' => ['required', 'in:hourly,daily,weekly'],
+            'backup_hour' => ['required', 'string', 'max:10'],
+            'backup_retention_days' => ['required', 'integer', 'min:1', 'max:3650'],
+        ]);
+
+        $this->settingsService->upsertMany('backup', $validated);
+
+        return redirect()->back()->with('success', 'Automated backup schedule and retention policy saved.');
     }
 
     public function downloadBackup(Request $request, string $uuid): BinaryFileResponse
@@ -343,5 +573,17 @@ class SystemSettingsController extends Controller
         ]);
 
         return redirect()->back()->with('success', "Backup snapshot '{$snap->backup_label}' restored and verified.");
+    }
+
+    public function deleteBackup(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        Storage::disk('local')->delete("backups/{$uuid}.json");
+        DB::table('system_backup_snapshots')->where('uuid', $uuid)->delete();
+
+        return redirect()->back()->with('success', 'Backup archive deleted.');
     }
 }

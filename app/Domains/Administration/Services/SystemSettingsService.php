@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Administration\Services;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -16,24 +17,60 @@ class SystemSettingsService
     public function allSettings(): array
     {
         $defaults = [
+            // Branding & Theme
             'site_title' => 'Noor Staffing Group',
             'site_subtitle' => 'Enterprise HRMS',
+            'org_prefix' => 'NSG',
+            'login_headline' => 'Enterprise Workforce Intelligence',
+            'login_subtitle' => 'Secure multi-country HR, payroll, attendance, and compliance management for Noor Staffing Group.',
+            'login_footer' => 'Authorized Personnel Only. All activities are monitored and audited.',
             'footer_text' => 'Enterprise Multi-Country HRMS · All Rights Reserved',
             'logo_url' => '',
-            'primary_color' => '#059669',
-            'sidebar_color' => '#0f172a',
-            'accent_color' => '#10b981',
-            'per_page' => '15',
-            'date_format' => 'Y-m-d',
-            'default_timezone' => 'UTC',
+            'show_logo' => '1',
+            'logo_max_height' => '38',
+            'logo_max_width' => '170',
+            'primary_color' => '#0284c7',
+            'sidebar_color' => '#7d1c2f',
+            'sidebar_text_color' => '#e2e8f0',
+            'accent_color' => '#0284c7',
             'ess_banner_text' => '',
+
+            // Date & Multi-Timezone
+            'per_page' => '15',
+            'default_timezone' => 'UTC',
+            'date_format' => 'Y-m-d',
+            'time_format' => 'h:i:s A',
+            'entity_timezones' => '{}',
+
+            // Currency & Rates
+            'base_reporting_currency' => 'USD',
+            'exchange_rates' => '{"USD":1,"BDT":119.5,"PHP":58.2,"INR":84.1,"PEN":3.75,"COP":4250}',
+
+            // Outgoing SMTP & Global Signature
             'smtp_host' => 'smtp.mailtrap.io',
             'smtp_port' => '587',
             'smtp_encryption' => 'tls',
             'smtp_username' => '',
             'smtp_password' => '',
             'smtp_from_address' => 'noreply@noorstaffing.com',
-            'smtp_from_name' => 'Enterprise HRMS',
+            'smtp_from_name' => 'Noor Staffing HR Desk',
+            'email_signature_enabled' => '1',
+            'email_signature_modules' => '["offer_letters","payslips","leave_decisions","expense_approvals","smtp_test"]',
+            'email_signature_closing' => 'Should you have any questions, please let me know.',
+            'email_signature_name' => 'HR Operations Desk',
+            'email_signature_title' => 'Global People & Compliance Team',
+            'email_signature_company' => 'NOOR STAFFING GROUP',
+            'email_signature_color' => '#cc0000',
+            'email_signature_email' => 'hr@noorstaffing.com',
+            'email_signature_phone' => '+1 (212) 878-2020',
+            'email_signature_footer' => '',
+
+            // Backup Schedule & Retention
+            'backup_frequency' => 'daily',
+            'backup_hour' => '02:00',
+            'backup_retention_days' => '30',
+
+            // Page & Module Management
             'module_organization' => '1',
             'module_employees' => '1',
             'module_leave_attendance' => '1',
@@ -62,7 +99,7 @@ class SystemSettingsService
                 try {
                     $val = Crypt::decryptString($val);
                 } catch (\Throwable) {
-                    // leave as-is if rotated
+                    // keep raw value if key rotated
                 }
             }
             $defaults[(string) $row->key] = $val;
@@ -76,6 +113,34 @@ class SystemSettingsService
         $val = (int) ($this->allSettings()['per_page'] ?? 15);
 
         return max(5, min(100, $val));
+    }
+
+    public function formatDateTime(string $utcDateTime, ?int $legalEntityId = null): string
+    {
+        $cfg = $this->allSettings();
+        $tz = (string) ($cfg['default_timezone'] ?? 'UTC');
+
+        if ($legalEntityId !== null) {
+            $decoded = json_decode((string) ($cfg['entity_timezones'] ?? '{}'), true);
+            $entityKey = (string) $legalEntityId;
+            if (is_array($decoded) && isset($decoded[$entityKey]) && is_string($decoded[$entityKey]) && $decoded[$entityKey] !== '') {
+                $tz = $decoded[$entityKey];
+            }
+        }
+
+        $format = trim(((string) ($cfg['date_format'] ?? 'Y-m-d')).' '.((string) ($cfg['time_format'] ?? 'h:i:s A')));
+
+        return CarbonImmutable::parse($utcDateTime, 'UTC')->setTimezone($tz)->format($format)." ({$tz})";
+    }
+
+    public function formatDocumentNumber(string $docType, int $sequence): string
+    {
+        $prefix = strtoupper(trim((string) ($this->allSettings()['org_prefix'] ?? 'NSG')));
+        if ($prefix === '') {
+            $prefix = 'NSG';
+        }
+
+        return sprintf('%s-%s-%s-%04d', $prefix, strtoupper($docType), now('UTC')->format('Y'), $sequence);
     }
 
     /**

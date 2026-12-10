@@ -21,6 +21,15 @@ import {
     KeyRound,
     Inbox,
     Settings,
+    Palette,
+    Clock,
+    Coins,
+    Mail,
+    Key,
+    DatabaseBackup,
+    ChevronDown,
+    ChevronUp,
+    Layers,
 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -32,6 +41,18 @@ const cfg = computed(() => page.props.platformSettings ?? {});
 
 type PortalMode = 'admin' | 'manager' | 'ess';
 const activePortal = ref<PortalMode>('admin');
+const settingsMenuOpen = ref(page.url.startsWith('/administration/settings'));
+
+const settingsSubItems = [
+    { label: 'Branding & Theme', tab: 'branding', icon: Palette },
+    { label: 'Date & Timezone', tab: 'datetime', icon: Clock },
+    { label: 'Currency & Rates', tab: 'currency', icon: Coins },
+    { label: 'Pages & Pagination', tab: 'pages', icon: Layers },
+    { label: 'Outgoing SMTP Mail', tab: 'smtp', icon: Mail },
+    { label: 'Google & Microsoft SSO', tab: 'sso', icon: ShieldCheck },
+    { label: 'API Keys & RBAC', tab: 'api', icon: Key },
+    { label: 'Backup & Recovery', tab: 'backup', icon: DatabaseBackup },
+];
 
 const navItems = computed(() => {
     const s = cfg.value;
@@ -71,7 +92,6 @@ const navItems = computed(() => {
         { label: 'Users, Roles & Entity Scopes', href: '/administration/users', icon: KeyRound, enabled: true },
         { label: 'Workflows, Delegations & Fields', href: '/administration/config', icon: Sliders, enabled: true },
         { label: 'Immutable Security & Audit', href: '/administration/audit', icon: FileSearch, enabled: true },
-        { label: 'System Settings & Branding', href: '/administration/settings', icon: Settings, enabled: true },
         { label: 'TOTP MFA Setup', href: '/auth/mfa/setup', icon: ShieldCheck, enabled: true },
     ];
 
@@ -86,16 +106,22 @@ const logout = (): void => {
 <template>
     <div class="min-h-screen flex bg-slate-50 text-slate-900">
         <aside
-            class="w-72 text-slate-100 flex flex-col shrink-0"
-            :style="{ backgroundColor: cfg.sidebar_color || '#0f172a' }"
+            class="w-72 flex flex-col shrink-0"
+            :style="{ backgroundColor: cfg.sidebar_color || '#7d1c2f', color: cfg.sidebar_text_color || '#e2e8f0' }"
         >
-            <div class="p-5 border-b border-white/10">
+            <div class="p-5 border-b border-white/15">
                 <div class="flex items-center gap-2.5">
-                    <img v-if="cfg.logo_url" :src="cfg.logo_url" alt="Logo" class="h-8 w-8 rounded object-contain bg-white p-0.5" />
-                    <Globe v-else class="w-6 h-6" :style="{ color: cfg.accent_color || '#10b981' }" />
-                    <div>
-                        <p class="font-semibold text-sm tracking-tight">{{ cfg.site_title || 'Noor Staffing Group' }}</p>
-                        <p class="text-xs text-slate-300">{{ cfg.site_subtitle || 'Enterprise HRMS' }}</p>
+                    <img
+                        v-if="cfg.logo_url && (cfg.show_logo ?? '1') === '1'"
+                        :src="cfg.logo_url"
+                        alt="Logo"
+                        :style="{ maxHeight: `${cfg.logo_max_height || 38}px`, maxWidth: `${cfg.logo_max_width || 170}px` }"
+                        class="rounded object-contain bg-white p-0.5"
+                    />
+                    <Globe v-else class="w-6 h-6 shrink-0" :style="{ color: cfg.accent_color || '#0284c7' }" />
+                    <div class="min-w-0">
+                        <p class="font-semibold text-sm tracking-tight text-white truncate">{{ cfg.site_title || 'Noor Staffing Group' }}</p>
+                        <p class="text-xs opacity-80 truncate">{{ cfg.site_subtitle || 'Enterprise HRMS' }}</p>
                     </div>
                 </div>
 
@@ -103,8 +129,7 @@ const logout = (): void => {
                     <button
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
-                        :style="activePortal === 'admin' ? { backgroundColor: cfg.primary_color || '#059669', color: '#ffffff' } : {}"
-                        :class="activePortal !== 'admin' ? 'text-slate-300 hover:text-white' : ''"
+                        :style="activePortal === 'admin' ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
                         @click="activePortal = 'admin'"
                     >
                         Global HR
@@ -112,8 +137,7 @@ const logout = (): void => {
                     <button
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
-                        :style="activePortal === 'manager' ? { backgroundColor: cfg.primary_color || '#059669', color: '#ffffff' } : {}"
-                        :class="activePortal !== 'manager' ? 'text-slate-300 hover:text-white' : ''"
+                        :style="activePortal === 'manager' ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
                         @click="activePortal = 'manager'"
                     >
                         Manager
@@ -121,8 +145,7 @@ const logout = (): void => {
                     <button
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
-                        :style="activePortal === 'ess' ? { backgroundColor: cfg.primary_color || '#059669', color: '#ffffff' } : {}"
-                        :class="activePortal !== 'ess' ? 'text-slate-300 hover:text-white' : ''"
+                        :style="activePortal === 'ess' ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
                         @click="activePortal = 'ess'"
                     >
                         My ESS
@@ -135,17 +158,47 @@ const logout = (): void => {
                     v-for="item in navItems"
                     :key="item.label"
                     :href="item.href"
-                    class="flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-200 hover:bg-white/10 hover:text-white transition"
+                    class="flex items-center gap-3 px-3 py-2 rounded-md text-sm hover:bg-white/10 transition"
+                    :style="page.url === item.href ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
                 >
-                    <component :is="item.icon" class="w-4 h-4 text-slate-300 shrink-0" />
+                    <component :is="item.icon" class="w-4 h-4 shrink-0 opacity-90" />
                     <span class="truncate">{{ item.label }}</span>
                 </Link>
+
+                <!-- Collapsible Site Settings Sub-Menu -->
+                <div v-if="activePortal === 'admin'" class="pt-2 border-t border-white/15">
+                    <button
+                        type="button"
+                        class="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm font-medium hover:bg-white/10 transition"
+                        :style="page.url.startsWith('/administration/settings') ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
+                        @click="settingsMenuOpen = !settingsMenuOpen"
+                    >
+                        <span class="flex items-center gap-3">
+                            <Settings class="w-4 h-4 shrink-0" />
+                            <span>Site Settings</span>
+                        </span>
+                        <component :is="settingsMenuOpen ? ChevronUp : ChevronDown" class="w-4 h-4" />
+                    </button>
+
+                    <div v-if="settingsMenuOpen" class="mt-1 space-y-0.5 pl-3">
+                        <Link
+                            v-for="sub in settingsSubItems"
+                            :key="sub.tab"
+                            :href="`/administration/settings?tab=${sub.tab}`"
+                            class="flex items-center gap-2.5 px-3 py-1.5 rounded-md text-xs hover:bg-white/10 transition"
+                            :style="page.url.includes(`tab=${sub.tab}`) ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff', fontWeight: '600' } : {}"
+                        >
+                            <component :is="sub.icon" class="w-3.5 h-3.5 shrink-0" />
+                            <span class="truncate">{{ sub.label }}</span>
+                        </Link>
+                    </div>
+                </div>
             </nav>
 
-            <div class="p-4 border-t border-white/10 space-y-3">
+            <div class="p-4 border-t border-white/15 space-y-3">
                 <div class="text-xs">
                     <p class="font-medium text-white truncate">{{ user?.name }}</p>
-                    <p class="text-slate-300 truncate">{{ user?.email }}</p>
+                    <p class="opacity-80 truncate">{{ user?.email }}</p>
                     <div class="mt-1.5 flex flex-wrap gap-1">
                         <Badge variant="secondary" class="text-[10px]">
                             {{ user?.has_global_scope ? 'Global Scope' : 'Entity Scoped' }}
@@ -155,14 +208,14 @@ const logout = (): void => {
                         </Badge>
                     </div>
                 </div>
-                <Button variant="outline" size="sm" class="w-full text-slate-900" @click="logout">
+                <Button variant="outline" size="sm" class="w-full text-slate-900 bg-white" @click="logout">
                     <LogOut class="w-4 h-4 mr-2" />
                     Sign Out
                 </Button>
             </div>
         </aside>
 
-        <div class="flex-1 min-w-0 flex flex-col min-w-0">
+        <div class="flex-1 min-w-0 flex flex-col">
             <header class="h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between">
                 <div class="text-sm text-slate-500">
                     Active Portal:
@@ -171,9 +224,10 @@ const logout = (): void => {
                     </span>
                 </div>
                 <div class="flex items-center gap-4 text-xs text-slate-500">
-                    <Link href="/administration/settings" class="font-medium hover:underline" :style="{ color: cfg.primary_color || '#059669' }">Settings</Link>
-                    <Link href="/approvals" class="font-medium hover:underline" :style="{ color: cfg.primary_color || '#059669' }">Approvals Inbox</Link>
-                    <span>Timezone: <span class="font-mono text-slate-800">{{ user?.timezone ?? 'UTC' }}</span></span>
+                    <Link href="/administration/settings?tab=branding" class="font-medium hover:underline" :style="{ color: cfg.primary_color || '#0284c7' }">Site Settings</Link>
+                    <Link href="/approvals" class="font-medium hover:underline" :style="{ color: cfg.primary_color || '#0284c7' }">Approvals Inbox</Link>
+                    <span>System TZ: <span class="font-mono text-slate-800">{{ cfg.default_timezone || user?.timezone || 'UTC' }}</span></span>
+                    <span>Prefix: <span class="font-mono font-semibold text-slate-800">{{ cfg.org_prefix || 'NSG' }}</span></span>
                 </div>
             </header>
 
@@ -200,7 +254,7 @@ const logout = (): void => {
 
             <footer class="border-t bg-white px-6 py-3 text-xs text-slate-400 flex justify-between">
                 <span>{{ cfg.footer_text || 'Enterprise Multi-Country HRMS' }}</span>
-                <span>Pagination: {{ cfg.per_page || '15' }} rows/page</span>
+                <span>Format: {{ cfg.date_format || 'Y-m-d' }} · Pagination: {{ cfg.per_page || '15' }} rows/page</span>
             </footer>
         </div>
     </div>
