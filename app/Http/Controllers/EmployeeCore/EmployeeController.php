@@ -38,6 +38,7 @@ class EmployeeController extends Controller
         private readonly ScopeAuthorizationService $scopeService,
         private readonly EmployeeLifecycleService $lifecycleService,
         private readonly BankingManagementService $bankingService,
+        private readonly SecurityAuditService $securityAudit,
         private readonly SystemSettingsService $settingsService,
     ) {}
 
