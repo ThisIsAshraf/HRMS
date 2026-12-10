@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import FileDropzone from '@/components/FileDropzone.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -385,7 +386,7 @@ const saveCustomFields = (): void => {
                                 <Input v-model="docForm.document_number" placeholder="Document / Passport Number" />
                                 <Input v-model="docForm.expiry_date" type="date" />
                             </div>
-                            <input type="file" required class="text-xs" @change="(e: Event) => { docForm.file = (e.target as HTMLInputElement).files?.[0] ?? null; }" />
+                            <FileDropzone v-model="docForm.file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" label="Upload Encrypted Document Attachment" hint="Passport, NID, Visa, Contract, Offer Letter, Degree (Max 10 MB)" compact required />
                             <Button type="submit" size="sm">Upload Encrypted Document</Button>
                         </form>
                     </CardContent>

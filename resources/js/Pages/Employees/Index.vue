@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
-import { Plus, Search } from '@lucide/vue';
+import { Plus, Search, Download, Upload } from '@lucide/vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import FileDropzone from '@/components/FileDropzone.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -45,6 +46,7 @@ const runSearch = (): void => {
 };
 
 const submitBulk = (): void => {
+    if (!bulkForm.file) return;
     bulkForm.post('/employees/bulk-import', {
         forceFormData: true,
         onSuccess: () => bulkForm.reset('file'),
@@ -61,52 +63,62 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
 <template>
     <AppLayout>
         <div class="space-y-6">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h1 class="text-2xl font-bold tracking-tight text-slate-900">Employee Directory & Bulk Onboarding</h1>
                     <p class="text-sm text-slate-500">Scoped legal-entity employments, bulk CSV import, 360° management, and lifecycle actions.</p>
                 </div>
-                <div class="flex flex-wrap gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <a href="/employees/bulk-template">
-                        <Button variant="outline">Download Bulk CSV Template</Button>
+                        <Button variant="outline" size="sm">
+                            <Download class="w-4 h-4 mr-1.5" />
+                            Download CSV Template
+                        </Button>
                     </a>
                     <Link href="/employees/create">
-                        <Button>
-                            <Plus class="w-4 h-4 mr-2" />
+                        <Button size="sm">
+                            <Plus class="w-4 h-4 mr-1.5" />
                             Onboard / Hire Employee
                         </Button>
                     </Link>
                 </div>
             </div>
 
-            <!-- Bulk Employee Import Card -->
+            <!-- Bulk Employee Import Card with Styled Dropzone -->
             <Card>
                 <CardHeader class="pb-3">
                     <CardTitle class="text-base">Bulk Employee Import (CSV / Excel)</CardTitle>
                     <CardDescription>Upload a CSV with personal bio, contacts, legal entity, branch, department, position, salary, emergency contact, and dependent details.</CardDescription>
                 </CardHeader>
                 <CardContent>
-                    <form class="flex flex-wrap items-center gap-3 text-xs" @submit.prevent="submitBulk">
-                        <input
-                            type="file"
-                            accept=".csv,text/csv"
-                            required
-                            @change="(e: Event) => { bulkForm.file = (e.target as HTMLInputElement).files?.[0] ?? null; }"
-                        />
-                        <Button type="submit" size="sm" :disabled="bulkForm.processing">Import Employees in Bulk</Button>
+                    <form class="flex flex-col sm:flex-row sm:items-center gap-4" @submit.prevent="submitBulk">
+                        <div class="flex-1 max-w-xl">
+                            <FileDropzone
+                                v-model="bulkForm.file"
+                                accept=".csv,text/csv"
+                                label="Upload Employee Onboarding CSV File"
+                                hint="Accepted format: .csv (UTF-8) · Download the sample template above first"
+                                compact
+                                required
+                            />
+                        </div>
+                        <Button type="submit" :disabled="bulkForm.processing || !bulkForm.file">
+                            <Upload class="w-4 h-4 mr-2" />
+                            {{ bulkForm.processing ? 'Importing...' : 'Import Employees in Bulk' }}
+                        </Button>
                     </form>
                 </CardContent>
             </Card>
 
             <!-- Paginated Employee Directory -->
             <Card>
-                <CardHeader class="flex flex-row items-center justify-between gap-4">
+                <CardHeader class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
                         <CardTitle class="text-base">Employments ({{ employments.total }} total)</CardTitle>
                         <p class="text-xs text-slate-500">Page {{ employments.current_page }} of {{ employments.last_page }}</p>
                     </div>
                     <form class="flex items-center gap-2" @submit.prevent="runSearch">
-                        <Input v-model="search" placeholder="Search name or employee #..." class="w-64" />
+                        <Input v-model="search" placeholder="Search name or employee #..." class="w-60" />
                         <Button type="submit" variant="secondary" size="sm">
                             <Search class="w-4 h-4" />
                         </Button>
@@ -144,7 +156,7 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                                             {{ emp.status_name }}
                                         </Badge>
                                     </td>
-                                    <td class="py-3 px-3 text-right space-x-2">
+                                    <td class="py-3 px-3 text-right space-x-2 whitespace-nowrap">
                                         <Link :href="`/employees/${emp.uuid}`" class="text-emerald-600 hover:underline font-medium">
                                             Edit / 360°
                                         </Link>

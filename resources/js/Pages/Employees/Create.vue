@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useForm } from '@inertiajs/vue3';
+import { Link, useForm } from '@inertiajs/vue3';
+import { ArrowLeft } from '@lucide/vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import FileDropzone from '@/components/FileDropzone.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -92,9 +94,20 @@ const submit = (): void => {
 <template>
     <AppLayout>
         <form class="space-y-6" @submit.prevent="submit">
-            <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Hire / Onboard Employee (Full 360° Record)</h1>
-                <p class="text-sm text-slate-500">Create a global person identity, profile photo, contacts, address, emergency contact, dependent, and country employment assignment.</p>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h1 class="text-2xl font-bold tracking-tight text-slate-900">Hire / Onboard Employee (Full 360° Record)</h1>
+                    <p class="text-sm text-slate-500">Create a global person identity, profile photo, contacts, address, emergency contact, dependent, and country employment assignment.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <Link href="/employees">
+                        <Button type="button" variant="outline" size="sm">
+                            <ArrowLeft class="w-4 h-4 mr-1.5" />
+                            Back to Directory
+                        </Button>
+                    </Link>
+                    <Button type="submit" size="sm" :disabled="form.processing">Complete Full 360° Onboarding</Button>
+                </div>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -113,13 +126,13 @@ const submit = (): void => {
                             </select>
                         </div>
 
-                        <div class="grid grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div><Label>First Name *</Label><Input v-model="form.first_name" :required="!form.person_id" /></div>
                             <div><Label>Last Name</Label><Input v-model="form.last_name" /></div>
                             <div><Label>Preferred Name</Label><Input v-model="form.preferred_name" /></div>
                         </div>
 
-                        <div class="grid grid-cols-4 gap-2">
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             <div><Label>Date of Birth</Label><Input v-model="form.date_of_birth" type="date" /></div>
                             <div>
                                 <Label>Gender</Label>
@@ -141,15 +154,21 @@ const submit = (): void => {
                             <div><Label>Blood Group</Label><Input v-model="form.blood_group" placeholder="O+" /></div>
                         </div>
 
-                        <div class="grid grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div><Label>Work Email</Label><Input v-model="form.work_email" type="email" /></div>
                             <div><Label>Mobile Phone</Label><Input v-model="form.personal_phone" placeholder="+1 555 0199" /></div>
                             <div><Label>Gov ID (Encrypted)</Label><Input v-model="form.identifier_value" placeholder="NID / SSN / Passport" /></div>
                         </div>
 
-                        <div>
-                            <Label>Profile Photograph (Optional)</Label>
-                            <input type="file" accept="image/*" class="mt-1 block text-xs" @change="(e: Event) => { form.photo = (e.target as HTMLInputElement).files?.[0] ?? null; }" />
+                        <div class="pt-1">
+                            <Label class="mb-1.5 block">Profile Photograph (Optional)</Label>
+                            <FileDropzone
+                                v-model="form.photo"
+                                accept="image/png,image/jpeg,image/webp"
+                                label="Upload Employee Headshot / Avatar"
+                                hint="PNG, JPG, or WebP · Live preview shown automatically"
+                                compact
+                            />
                         </div>
                     </CardContent>
                 </Card>
@@ -161,7 +180,7 @@ const submit = (): void => {
                         <CardDescription>Assign country legal entity, branch, department, position, and line manager.</CardDescription>
                     </CardHeader>
                     <CardContent class="space-y-3 text-sm">
-                        <div class="grid grid-cols-2 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <Label>Legal Entity *</Label>
                                 <select v-model="form.legal_entity_id" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" required>
@@ -174,7 +193,7 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <Label>Branch *</Label>
                                 <select v-model="form.branch_id" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" required>
@@ -191,7 +210,7 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <Label>Job Position *</Label>
                                 <select v-model="form.job_position_id" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" required>
@@ -207,7 +226,7 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div><Label>Hire Date *</Label><Input v-model="form.hire_date" type="date" required /></div>
                             <div><Label>Probation (Days)</Label><Input v-model="form.probation_days" type="number" min="0" /></div>
                             <div>
@@ -225,7 +244,7 @@ const submit = (): void => {
                 <Card>
                     <CardHeader><CardTitle class="text-base">3. Residential Address (Optional)</CardTitle></CardHeader>
                     <CardContent class="space-y-3 text-sm">
-                        <div class="grid grid-cols-2 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div>
                                 <Label>Country</Label>
                                 <select v-model="form.address_country_id" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs">
@@ -242,12 +261,12 @@ const submit = (): void => {
                 <Card>
                     <CardHeader><CardTitle class="text-base">4. Emergency Contact & Dependent (Optional)</CardTitle></CardHeader>
                     <CardContent class="space-y-3 text-sm">
-                        <div class="grid grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div><Label>Emergency Contact</Label><Input v-model="form.emergency_name" placeholder="Full Name" /></div>
                             <div><Label>Relationship</Label><Input v-model="form.emergency_relationship" /></div>
                             <div><Label>Emergency Phone</Label><Input v-model="form.emergency_phone" /></div>
                         </div>
-                        <div class="grid grid-cols-2 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div><Label>Dependent Name</Label><Input v-model="form.dependent_name" placeholder="Spouse / Child Name" /></div>
                             <div><Label>Dependent Relation</Label><Input v-model="form.dependent_relationship" /></div>
                         </div>
@@ -255,7 +274,8 @@ const submit = (): void => {
                 </Card>
             </div>
 
-            <div class="flex justify-end">
+            <div class="flex justify-end gap-2">
+                <Link href="/employees"><Button type="button" variant="outline">Cancel</Button></Link>
                 <Button type="submit" :disabled="form.processing">Complete Full 360° Onboarding</Button>
             </div>
         </form>

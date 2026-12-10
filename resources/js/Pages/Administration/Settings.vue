@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import FileDropzone from '@/components/FileDropzone.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -333,7 +334,7 @@ const scheduleForm = useForm({
                                 </div>
                                 <div>
                                     <Label>Upload New Logo (PNG, SVG, JPG)</Label>
-                                    <input type="file" accept="image/*" class="mt-1 block w-full text-xs" @change="(e: Event) => { brandingForm.logo = (e.target as HTMLInputElement).files?.[0] ?? null; }" />
+                                    <FileDropzone v-model="brandingForm.logo" accept="image/*" label="Upload Company Logo" hint="PNG, SVG, JPG, WebP" compact />
                                 </div>
                             </div>
                         </div>
@@ -758,7 +759,7 @@ const scheduleForm = useForm({
                             <form class="space-y-3 text-xs" @submit.prevent="restoreUploadForm.post('/administration/settings/backups/upload-restore', { forceFormData: true })">
                                 <div>
                                     <Label>Select Backup File (.json)</Label>
-                                    <input type="file" accept=".json" required class="mt-1 block w-full" @change="(e: Event) => { restoreUploadForm.backup_file = (e.target as HTMLInputElement).files?.[0] ?? null; }" />
+                                    <FileDropzone v-model="restoreUploadForm.backup_file" accept=".json" label="Upload Backup Snapshot (.json)" hint="Select a previously exported HRMS JSON backup file" compact required />
                                 </div>
                                 <label class="flex items-center gap-2">
                                     <input v-model="restoreUploadForm.restore_attachments" type="checkbox" />
