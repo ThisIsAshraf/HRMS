@@ -145,7 +145,7 @@ class SprintDRecruitmentAppraisalsTrainingExpensesTest extends TestCase
         $this->assertDatabaseHas('expense_claims', [
             'uuid' => $claimUuid,
             'total_claimed_amount' => 750.00,
-            'status' => 'approved',
+            'status' => 'finance_approved',
         ]);
     }
 }
