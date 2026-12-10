@@ -111,7 +111,7 @@ class Employee360AndOrgHierarchyTest extends TestCase
 
         $this->actingAs($admin)->post("/employees/{$emp->uuid}/managers", [
             'manager_employment_id' => $managerEmp->id,
-            'manager_type' => 'dotted_line',
+            'reporting_type' => 'dotted_line',
         ])->assertRedirect();
 
         $this->actingAs($admin)->post("/employees/{$emp->uuid}/bank-accounts", [
@@ -134,7 +134,7 @@ class Employee360AndOrgHierarchyTest extends TestCase
         ])->assertRedirect();
 
         $this->assertDatabaseHas('employment_contracts', ['contract_number' => 'CTR-US-2026-02']);
-        $this->assertDatabaseHas('assignment_managers', ['manager_employment_id' => $managerEmp->id, 'manager_type' => 'dotted_line']);
+        $this->assertDatabaseHas('assignment_managers', ['manager_employment_id' => $managerEmp->id, 'reporting_type' => 'dotted_line']);
         $this->assertDatabaseHas('employee_payment_instructions', ['employee_bank_account_id' => $bankId]);
     }
 }

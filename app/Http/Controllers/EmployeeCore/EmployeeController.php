@@ -150,8 +150,7 @@ class EmployeeController extends Controller
 
         $employment = Employment::with([
             'person',
-            'legalEntity.country',
-            'legalEntity.baseCurrency',
+            'legalEntity',
             'status',
             'type',
             'assignments.branch',
@@ -233,10 +232,10 @@ class EmployeeController extends Controller
             ? DB::table('assignment_managers')
                 ->join('employments as mgr_emp', 'mgr_emp.id', '=', 'assignment_managers.manager_employment_id')
                 ->join('persons as mgr_person', 'mgr_person.id', '=', 'mgr_emp.person_id')
-                ->where('assignment_managers.employment_assignment_id', $currentAssignment->id)
+                ->where('assignment_managers.employee_assignment_id', $currentAssignment->id)
                 ->select([
                     'assignment_managers.id',
-                    'assignment_managers.manager_type',
+                    'assignment_managers.reporting_type as manager_type',
                     'mgr_emp.employee_number',
                     'mgr_person.first_name',
                     'mgr_person.last_name',
@@ -248,10 +247,51 @@ class EmployeeController extends Controller
             ->join('employee_bank_accounts', 'employee_bank_accounts.id', '=', 'employee_payment_instructions.employee_bank_account_id')
             ->where('employee_payment_instructions.employment_id', $employment->id)
             ->select([
-                'employee_payment_instructions.*',
+                'employee_payment_instructions.id',
+                'employee_payment_instructions.allocation_type as split_type',
+                'employee_payment_instructions.allocation_value as split_value',
+                'employee_payment_instructions.priority_order',
                 'employee_bank_accounts.bank_name',
                 'employee_bank_accounts.account_number_masked',
             ])
+            ->get();
+
+        $emergencyContacts = DB::table('emergency_contacts')
+            ->leftJoin('relationships', 'relationships.id', '=', 'emergency_contacts.relationship_id')
+            ->where('emergency_contacts.person_id', $person->id)
+            ->select([
+                'emergency_contacts.id',
+                'emergency_contacts.name as full_name',
+                'relationships.name as relationship',
+                'emergency_contacts.phone as phone_masked',
+            ])
+            ->get();
+
+        $dependents = DB::table('dependents')
+            ->leftJoin('relationships', 'relationships.id', '=', 'dependents.relationship_id')
+            ->where('dependents.person_id', $person->id)
+            ->select([
+                'dependents.id',
+                'dependents.full_name',
+                'relationships.name as relationship',
+                'dependents.date_of_birth',
+                'dependents.is_insurance_beneficiary as is_beneficiary',
+            ])
+            ->get();
+
+        $contracts = DB::table('employment_contracts')
+            ->leftJoin('contract_types', 'contract_types.id', '=', 'employment_contracts.contract_type_id')
+            ->where('employment_contracts.employment_id', $employment->id)
+            ->select([
+                'employment_contracts.id',
+                'employment_contracts.contract_number',
+                'contract_types.name as contract_type',
+                'employment_contracts.start_date',
+                'employment_contracts.end_date',
+                'employment_contracts.notice_period_days',
+                'employment_contracts.status',
+            ])
+            ->orderByDesc('employment_contracts.id')
             ->get();
 
         $customFields = $this->customFieldService->getFieldsWithValues(
@@ -286,9 +326,9 @@ class EmployeeController extends Controller
             'managers' => $managers,
             'contacts' => DB::table('person_contact_details')->where('person_id', $person->id)->get(),
             'addresses' => DB::table('person_addresses')->where('person_id', $person->id)->get(),
-            'emergencyContacts' => DB::table('emergency_contacts')->where('person_id', $person->id)->get(),
-            'dependents' => DB::table('dependents')->where('person_id', $person->id)->get(),
-            'contracts' => DB::table('employment_contracts')->where('employment_id', $employment->id)->orderByDesc('id')->get(),
+            'emergencyContacts' => $emergencyContacts,
+            'dependents' => $dependents,
+            'contracts' => $contracts,
             'customFields' => $customFields,
             'availableManagers' => DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -320,18 +360,19 @@ class EmployeeController extends Controller
             'is_primary' => ['boolean'],
         ]);
 
+        $relId = $this->resolveRelationshipId($validated['relationship']);
+
         DB::table('emergency_contacts')->insert([
             'person_id' => $employment->person_id,
-            'full_name' => $validated['full_name'],
-            'relationship' => $validated['relationship'],
-            'phone_encrypted' => Crypt::encryptString($validated['phone']),
-            'phone_masked' => $this->maskPhone($validated['phone']),
+            'name' => $validated['full_name'],
+            'relationship_id' => $relId,
+            'phone' => $validated['phone'],
             'is_primary' => (bool) ($validated['is_primary'] ?? true),
             'created_at' => now('UTC'),
             'updated_at' => now('UTC'),
         ]);
 
-        return redirect()->back()->with('success', 'Emergency contact saved (AES-256 encrypted).');
+        return redirect()->back()->with('success', 'Emergency contact saved.');
     }
 
     public function storeDependent(Request $request, string $uuid): RedirectResponse
@@ -348,12 +389,14 @@ class EmployeeController extends Controller
             'is_beneficiary' => ['boolean'],
         ]);
 
+        $relId = $this->resolveRelationshipId($validated['relationship']);
+
         DB::table('dependents')->insert([
             'person_id' => $employment->person_id,
             'full_name' => $validated['full_name'],
-            'relationship' => $validated['relationship'],
+            'relationship_id' => $relId,
             'date_of_birth' => $validated['date_of_birth'] ?? null,
-            'is_beneficiary' => (bool) ($validated['is_beneficiary'] ?? false),
+            'is_insurance_beneficiary' => (bool) ($validated['is_beneficiary'] ?? false),
             'created_at' => now('UTC'),
             'updated_at' => now('UTC'),
         ]);
@@ -370,17 +413,30 @@ class EmployeeController extends Controller
 
         $validated = $request->validate([
             'contract_number' => ['required', 'string', 'max:60'],
-            'contract_type' => ['required', 'in:permanent,fixed_term,probationary,consultancy,internship'],
+            'contract_type' => ['required', 'string', 'max:60'],
             'start_date' => ['required', 'date'],
             'end_date' => ['nullable', 'date'],
             'notice_period_days' => ['required', 'integer', 'min:0', 'max:365'],
         ]);
 
+        $code = strtolower($validated['contract_type']);
+        $contractTypeId = (int) (DB::table('contract_types')->where('code', $code)->value('id')
+            ?? DB::table('contract_types')->value('id'));
+
+        if ($contractTypeId === 0) {
+            $contractTypeId = DB::table('contract_types')->insertGetId([
+                'code' => $code,
+                'name' => ucfirst(str_replace('_', ' ', $code)),
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
         DB::table('employment_contracts')->insert([
             'uuid' => (string) Str::uuid(),
             'employment_id' => $employment->id,
+            'contract_type_id' => $contractTypeId,
             'contract_number' => $validated['contract_number'],
-            'contract_type' => $validated['contract_type'],
             'start_date' => $validated['start_date'],
             'end_date' => $validated['end_date'] ?? null,
             'notice_period_days' => (int) $validated['notice_period_days'],
@@ -408,9 +464,9 @@ class EmployeeController extends Controller
         if ($currentAssignment !== null) {
             DB::table('assignment_managers')->updateOrInsert(
                 [
-                    'employment_assignment_id' => $currentAssignment->id,
+                    'employee_assignment_id' => $currentAssignment->id,
                     'manager_employment_id' => (int) $validated['manager_employment_id'],
-                    'manager_type' => $validated['manager_type'],
+                    'reporting_type' => $validated['manager_type'],
                 ],
                 [
                     'effective_from' => now('UTC')->toDateString(),
@@ -440,11 +496,10 @@ class EmployeeController extends Controller
         DB::table('employee_payment_instructions')->insert([
             'employment_id' => $employment->id,
             'employee_bank_account_id' => (int) $validated['employee_bank_account_id'],
-            'split_type' => $validated['split_type'],
-            'split_value' => $validated['split_value'],
+            'allocation_type' => $validated['split_type'],
+            'allocation_value' => $validated['split_value'],
             'priority_order' => (int) $validated['priority_order'],
             'effective_from' => now('UTC')->toDateString(),
-            'is_active' => true,
             'created_at' => now('UTC'),
             'updated_at' => now('UTC'),
         ]);
@@ -521,6 +576,22 @@ class EmployeeController extends Controller
         $this->lifecycleService->terminateEmployment($employment, $validated, $user->id);
 
         return redirect()->back()->with('success', 'Employee termination processed.');
+    }
+
+    private function resolveRelationshipId(string $label): int
+    {
+        $code = strtolower(trim($label));
+        $existing = DB::table('relationships')->where('code', $code)->value('id');
+        if ($existing !== null) {
+            return (int) $existing;
+        }
+
+        return DB::table('relationships')->insertGetId([
+            'code' => $code,
+            'name' => ucfirst($code),
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
     }
 
     private function decryptSafe(?string $cipher): ?string
