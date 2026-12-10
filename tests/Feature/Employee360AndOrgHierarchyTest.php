@@ -129,7 +129,7 @@ class Employee360AndOrgHierarchyTest extends TestCase
         $bankingService = app(BankingManagementService::class);
         $account = $bankingService->addBankAccount($emp, [
             'bank_id' => $bankId,
-            'bank_account_type_id' => $acctTypeId,
+            'bank_account_type_id' => $acctTypeId, 'currency_id' => $usEntity->base_currency_id,
             'account_holder_name' => 'Kyle Reese',
             'account_number' => '9876543210',
             'country_routing_details' => ['aba_routing_number' => '021000021'],
