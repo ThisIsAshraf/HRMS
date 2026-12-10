@@ -7,6 +7,7 @@ namespace App\Http\Controllers\EmployeeCore;
 use App\Domains\Administration\Services\CustomFieldService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
+use App\Domains\Banking\Services\BankingManagementService;
 use App\Domains\Compensation\Models\EmployeeCompensation;
 use App\Domains\Compensation\Models\SalaryStructure;
 use App\Domains\Administration\Services\SecurityAuditService;
