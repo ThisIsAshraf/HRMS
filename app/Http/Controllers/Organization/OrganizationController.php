@@ -169,7 +169,7 @@ class OrganizationController extends Controller
                 'job_positions.department_id',
                 'job_positions.code',
                 'job_positions.title',
-                'job_positions.budgeted_headcount',
+                'job_positions.headcount_limit as budgeted_headcount',
                 'legal_entities.code as legal_entity_code',
                 'departments.name as department_name',
                 'job_grades.code as grade_code',
@@ -401,8 +401,8 @@ class OrganizationController extends Controller
             'job_grade_id' => $validated['job_grade_id'] ?? null,
             'code' => $validated['code'],
             'title' => $validated['title'],
-            'budgeted_headcount' => (int) ($validated['budgeted_headcount'] ?? 1),
-            'is_active' => true,
+            'headcount_limit' => (int) ($validated['budgeted_headcount'] ?? 1),
+            'status' => 'active',
         ]);
 
         return redirect()->back()->with('success', 'Job Position created successfully.');
