@@ -167,7 +167,7 @@ class OrganizationController extends Controller
             'country_id' => $entity?->country_id,
             'code' => $validated['code'],
             'name' => $validated['name'],
-            'timezone' => $validated['timezone'] ?? ($entity?->timezone ?? 'UTC'),
+            'timezone' => $validated['timezone'] ?? ($entity->timezone ?? 'UTC'),
             'is_head_office' => (bool) ($validated['is_head_office'] ?? false),
             'status' => 'active',
         ]);

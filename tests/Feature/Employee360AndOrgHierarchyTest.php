@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Domains\Banking\Services\BankingService;
 use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
 use App\Domains\Identity\Models\User;
 use App\Domains\Organization\Models\Branch;
@@ -33,12 +34,11 @@ class Employee360AndOrgHierarchyTest extends TestCase
         $usEntity = LegalEntity::where('code', 'LE-US-01')->firstOrFail();
         $usBranch = Branch::where('legal_entity_id', $usEntity->id)->firstOrFail();
 
-        // 1. Create Department, Team, Cost Centre, Job Grade & Position
         $this->actingAs($admin)->post('/organization/departments', [
             'legal_entity_id' => $usEntity->id,
             'code' => 'PLAT-US',
             'name' => 'Platform Engineering',
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $dept = Department::where('code', 'PLAT-US')->firstOrFail();
 
@@ -46,13 +46,13 @@ class Employee360AndOrgHierarchyTest extends TestCase
             'department_id' => $dept->id,
             'code' => 'SQUAD-ALPHA',
             'name' => 'Alpha Infrastructure Squad',
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $this->actingAs($admin)->post('/organization/cost-centres', [
             'legal_entity_id' => $usEntity->id,
             'code' => 'CC-US-101',
             'name' => 'Cloud Infrastructure CC',
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $pos = JobPosition::create([
             'legal_entity_id' => $usEntity->id,
@@ -89,52 +89,62 @@ class Employee360AndOrgHierarchyTest extends TestCase
             'job_position_id' => $pos->id,
         ], $admin->id);
 
-        // 2. Employee 360° Actions: Emergency Contact, Dependent, Contract, Matrix Manager, Split Bank Payment
         $this->actingAs($admin)->post("/employees/{$emp->uuid}/emergency-contacts", [
             'full_name' => 'Elena Reese',
             'relationship' => 'Spouse',
             'phone' => '+12125550199',
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $this->actingAs($admin)->post("/employees/{$emp->uuid}/dependents", [
             'full_name' => 'Leo Reese',
             'relationship' => 'Child',
             'is_beneficiary' => true,
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $this->actingAs($admin)->post("/employees/{$emp->uuid}/contracts", [
             'contract_number' => 'CTR-US-2026-02',
             'contract_type' => 'permanent',
             'start_date' => '2026-02-01',
             'notice_period_days' => 30,
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $this->actingAs($admin)->post("/employees/{$emp->uuid}/managers", [
             'manager_employment_id' => $managerEmp->id,
-            'reporting_type' => 'dotted_line',
-        ])->assertRedirect();
+            'manager_type' => 'dotted_line',
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
-        $this->actingAs($admin)->post("/employees/{$emp->uuid}/bank-accounts", [
-            'country_id' => $usEntity->country_id,
-            'currency_id' => $usEntity->base_currency_id,
-            'bank_name' => 'Chase Bank',
+        $bankId = (int) DB::table('banks')->where('country_id', $usEntity->country_id)->value('id');
+        if ($bankId === 0) {
+            $bankId = DB::table('banks')->insertGetId([
+                'country_id' => $usEntity->country_id,
+                'code' => 'CHASE-US',
+                'name' => 'JPMorgan Chase',
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        /** @var BankingService $bankingService */
+        $bankingService = app(BankingService::class);
+        $account = $bankingService->addBankAccount($emp, [
+            'bank_id' => $bankId,
             'account_holder_name' => 'Kyle Reese',
             'account_number' => '9876543210',
-            'routing_code_type' => 'ABA',
-            'routing_code' => '021000021',
+            'country_routing_details' => ['routing_number' => '021000021'],
             'is_primary' => true,
-        ])->assertRedirect();
+        ], $admin->id);
 
-        $bankId = (int) DB::table('employee_bank_accounts')->where('employment_id', $emp->id)->value('id');
         $this->actingAs($admin)->post("/employees/{$emp->uuid}/split-payments", [
-            'employee_bank_account_id' => $bankId,
+            'employee_bank_account_id' => $account->id,
             'split_type' => 'percentage',
             'split_value' => '100',
             'priority_order' => 1,
-        ])->assertRedirect();
+        ])->assertSessionHasNoErrors()->assertRedirect();
 
         $this->assertDatabaseHas('employment_contracts', ['contract_number' => 'CTR-US-2026-02']);
         $this->assertDatabaseHas('assignment_managers', ['manager_employment_id' => $managerEmp->id, 'reporting_type' => 'dotted_line']);
-        $this->assertDatabaseHas('employee_payment_instructions', ['employee_bank_account_id' => $bankId]);
+        $this->assertDatabaseHas('employee_payment_instructions', ['employee_bank_account_id' => $account->id]);
+
+        $this->actingAs($admin)->get("/employees/{$emp->uuid}")->assertOk();
     }
 }
