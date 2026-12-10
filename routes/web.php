@@ -111,6 +111,10 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/workflows/versions/{workflowVersionId}/steps', [WorkflowAndConfigController::class, 'addWorkflowStep'])->name('administration.workflows.steps.store');
     Route::post('/administration/custom-fields', [WorkflowAndConfigController::class, 'storeCustomField'])->name('administration.custom-fields.store');
     Route::get('/administration/audit', [AuditController::class, 'index'])->name('administration.audit.index');
+    Route::post('/administration/retention-policies', [AuditController::class, 'storeRetentionPolicy'])->name('administration.retention.store');
+    Route::post('/administration/privacy-controls', [AuditController::class, 'storePrivacyControl'])->name('administration.privacy.store');
+    Route::post('/administration/notification-rules', [AuditController::class, 'storeNotificationRule'])->name('administration.notifications.store');
+    Route::post('/administration/backups', [AuditController::class, 'triggerBackupSnapshot'])->name('administration.backups.store');
 
     // Leave, Holidays, Shifts & Attendance
     Route::get('/leave-attendance', [LeaveAndAttendanceController::class, 'index'])->name('leave-attendance.index');
