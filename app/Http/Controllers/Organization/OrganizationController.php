@@ -153,7 +153,7 @@ class OrganizationController extends Controller
             ->get();
 
         $jobGrades = DB::table('job_grades')
-            ->orderBy('level_order')
+            ->orderBy('rank_order')
             ->get();
 
         $positions = DB::table('job_positions')
@@ -360,7 +360,7 @@ class OrganizationController extends Controller
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:40'],
             'name' => ['required', 'string', 'max:120'],
-            'level_order' => ['required', 'integer', 'min:1', 'max:50'],
+            'rank_order' => ['required', 'integer', 'min:1', 'max:50'],
         ]);
 
         $orgGroupId = (int) DB::table('organization_groups')->value('id');
@@ -370,7 +370,7 @@ class OrganizationController extends Controller
             [
                 'uuid' => (string) Str::uuid(),
                 'name' => $validated['name'],
-                'level_order' => (int) $validated['level_order'],
+                'rank_order' => (int) $validated['rank_order'],
                 'created_at' => now('UTC'),
                 'updated_at' => now('UTC'),
             ]

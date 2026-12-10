@@ -44,6 +44,7 @@ class EmployeeController extends Controller
         $this->scopeService->authorizePermission($user, 'employee.view');
 
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+        $search = trim((string) $request->query('search', ''));
 
         $employees = DB::table('employments')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -56,9 +57,17 @@ class EmployeeController extends Controller
                     ->where('ea.is_primary', '=', true)
                     ->whereNull('ea.effective_to');
             })
+            ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
             ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
             ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
             ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($search !== '', static function ($q) use ($search): void {
+                $q->where(static function ($sub) use ($search): void {
+                    $sub->where('employments.employee_number', 'like', "%{$search}%")
+                        ->orWhere('persons.first_name', 'like', "%{$search}%")
+                        ->orWhere('persons.last_name', 'like', "%{$search}%");
+                });
+            })
             ->whereNull('employments.deleted_at')
             ->select([
                 'employments.id',
@@ -71,9 +80,11 @@ class EmployeeController extends Controller
                 'legal_entities.code as legal_entity_code',
                 'legal_entities.legal_name as legal_entity_name',
                 'countries.iso2 as country_iso2',
+                'countries.name as country_name',
                 'employment_statuses.code as status_code',
                 'employment_statuses.name as status_name',
                 'employment_types.name as type_name',
+                'branches.name as branch_name',
                 'departments.name as department_name',
                 'job_positions.title as position_title',
             ])
@@ -81,7 +92,12 @@ class EmployeeController extends Controller
             ->get();
 
         return Inertia::render('Employees/Index', [
-            'employees' => $employees,
+            'employments' => [
+                'data' => $employees,
+            ],
+            'filters' => [
+                'search' => $search,
+            ],
         ]);
     }
 
