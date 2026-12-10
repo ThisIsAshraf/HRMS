@@ -25,7 +25,7 @@ class UserAccessController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'roles.manage');
+        $this->scopeService->authorizePermission($user, 'users.manage');
 
         $users = DB::table('users')
             ->select(['id', 'uuid', 'name', 'email', 'timezone', 'is_active', 'mfa_enabled', 'last_login_at'])
@@ -74,7 +74,7 @@ class UserAccessController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        $this->scopeService->authorizePermission($actor, 'roles.manage');
+        $this->scopeService->authorizePermission($actor, 'users.manage');
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -131,7 +131,7 @@ class UserAccessController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        $this->scopeService->authorizePermission($actor, 'roles.manage');
+        $this->scopeService->authorizePermission($actor, 'users.manage');
 
         $validated = $request->validate([
             'role_id' => ['required', 'integer', 'exists:roles,id'],
