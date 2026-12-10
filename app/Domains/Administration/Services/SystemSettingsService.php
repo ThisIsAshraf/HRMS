@@ -80,6 +80,7 @@ class SystemSettingsService
 
     /**
      * @param  array<string, mixed>  $pairs
+     * @param  array<int, string>  $encryptedKeys
      */
     public function upsertMany(string $group, array $pairs, array $encryptedKeys = []): void
     {

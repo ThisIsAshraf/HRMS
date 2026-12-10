@@ -189,5 +189,7 @@ Route::middleware('auth')->group(function (): void {
     // Reporting & Analytics
     Route::get('/reports', [ReportingController::class, 'index'])->name('reports.index');
     Route::get('/reports/export/{dataset}', [ReportingController::class, 'export'])->name('reports.export');
+    Route::get('/reports/export-excel/{dataset}', [ReportingController::class, 'exportExcel'])->name('reports.export.excel');
+    Route::delete('/reports/templates/{id}', [ReportingController::class, 'deleteTemplate'])->name('reports.templates.delete');
     Route::post('/reports/templates', [ReportingController::class, 'storeTemplate'])->name('reports.templates.store');
 });

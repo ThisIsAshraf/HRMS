@@ -14,34 +14,59 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportingService
 {
+    public const DATASETS = [
+        'employees' => 'Employee Master & Demographics',
+        'payroll_summary' => 'Payroll & Statutory Expenses',
+        'leave_balances' => 'Leave Balances & Entitlements',
+        'absences' => 'Leave & Absence History',
+        'attendance' => 'Attendance, Late & Overtime',
+        'recruitment' => 'Recruitment Pipeline & Offers',
+        'performance' => 'Performance Appraisals & PIPs',
+        'training' => 'Training & Certifications',
+        'expenses' => 'Expenses & Reimbursements',
+        'documents_expiry' => 'Document & Visa Expiry',
+    ];
+
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SecurityAuditService $securityAudit,
     ) {}
 
     /**
-     * Execute a scoped analytical dataset query.
-     *
+     * @param  array<int, string>|null  $selectedColumns
      * @return array<int, array<string, mixed>>
      */
-    public function runDataset(User $user, string $dataset): array
+    public function runDataset(User $user, string $dataset, ?int $filterEntityId = null, string $search = '', ?array $selectedColumns = null): array
     {
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+        if ($filterEntityId !== null && $filterEntityId > 0) {
+            $allowedEntityIds = $allowedEntityIds === null
+                ? [$filterEntityId]
+                : array_values(array_intersect($allowedEntityIds, [$filterEntityId]));
+        }
 
-        return match ($dataset) {
+        $rows = match ($dataset) {
             'employees' => DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
                 ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
                 ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
+                ->leftJoin('employee_assignments as ea', static function ($join): void {
+                    $join->on('ea.employment_id', '=', 'employments.id')->where('ea.is_primary', '=', true)->whereNull('ea.effective_to');
+                })
+                ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
+                ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
                 ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNull('employments.deleted_at')
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
                     'persons.last_name',
+                    'persons.gender_code as gender',
                     'legal_entities.code as legal_entity',
                     'countries.name as country',
+                    'branches.name as branch',
+                    'departments.name as department',
                     'employment_statuses.name as status',
                     'employments.hire_date',
                     'employments.work_timezone',
@@ -86,11 +111,139 @@ class ReportingService
                     'leave_types.name as leave_type',
                     'leave_entitlements.leave_year',
                     'leave_entitlements.entitled_days',
+                    'leave_entitlements.carried_forward_days',
                     'leave_entitlements.used_days',
-                    'leave_entitlements.pending_days',
                     'leave_entitlements.available_balance_days',
                 ])
                 ->orderBy('employments.employee_number')
+                ->get()
+                ->map(static fn ($row): array => (array) $row)
+                ->all(),
+
+            'absences' => DB::table('leave_requests')
+                ->join('employments', 'employments.id', '=', 'leave_requests.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+                ->join('leave_types', 'leave_types.id', '=', 'leave_requests.leave_type_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'legal_entities.code as legal_entity',
+                    'leave_types.name as leave_type',
+                    'leave_requests.start_date',
+                    'leave_requests.end_date',
+                    'leave_requests.total_days',
+                    'leave_requests.status',
+                ])
+                ->orderByDesc('leave_requests.id')
+                ->get()
+                ->map(static fn ($row): array => (array) $row)
+                ->all(),
+
+            'attendance' => DB::table('attendance_records')
+                ->join('employments', 'employments.id', '=', 'attendance_records.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'legal_entities.code as legal_entity',
+                    'attendance_records.work_date',
+                    'attendance_records.status',
+                    'attendance_records.worked_minutes',
+                    'attendance_records.late_minutes',
+                    'attendance_records.overtime_minutes',
+                ])
+                ->orderByDesc('attendance_records.work_date')
+                ->get()
+                ->map(static fn ($row): array => (array) $row)
+                ->all(),
+
+            'recruitment' => DB::table('applications')
+                ->join('candidates', 'candidates.id', '=', 'applications.candidate_id')
+                ->join('job_openings', 'job_openings.id', '=', 'applications.job_opening_id')
+                ->join('job_requisitions', 'job_requisitions.id', '=', 'job_openings.job_requisition_id')
+                ->join('legal_entities', 'legal_entities.id', '=', 'job_requisitions.legal_entity_id')
+                ->join('application_stages', 'application_stages.id', '=', 'applications.current_stage_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'legal_entities.code as legal_entity',
+                    'job_openings.title as opening',
+                    'candidates.first_name',
+                    'candidates.last_name',
+                    'candidates.primary_email',
+                    'application_stages.name as stage',
+                    'applications.status',
+                ])
+                ->orderByDesc('applications.id')
+                ->get()
+                ->map(static fn ($row): array => (array) $row)
+                ->all(),
+
+            'performance' => DB::table('performance_reviews')
+                ->join('review_cycles', 'review_cycles.id', '=', 'performance_reviews.review_cycle_id')
+                ->join('employments', 'employments.id', '=', 'performance_reviews.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'legal_entities.code as legal_entity',
+                    'review_cycles.name as cycle',
+                    'performance_reviews.self_rating',
+                    'performance_reviews.manager_rating',
+                    'performance_reviews.final_rating',
+                    'performance_reviews.status',
+                ])
+                ->orderByDesc('performance_reviews.id')
+                ->get()
+                ->map(static fn ($row): array => (array) $row)
+                ->all(),
+
+            'training' => DB::table('employee_certifications')
+                ->join('employments', 'employments.id', '=', 'employee_certifications.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'legal_entities.code as legal_entity',
+                    'employee_certifications.certification_name',
+                    'employee_certifications.issuing_authority',
+                    'employee_certifications.issued_date',
+                    'employee_certifications.expiry_date',
+                ])
+                ->orderByDesc('employee_certifications.id')
+                ->get()
+                ->map(static fn ($row): array => (array) $row)
+                ->all(),
+
+            'expenses' => DB::table('expense_claims')
+                ->join('employments', 'employments.id', '=', 'expense_claims.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+                ->join('currencies', 'currencies.id', '=', 'expense_claims.currency_id')
+                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->select([
+                    'expense_claims.claim_number',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'legal_entities.code as legal_entity',
+                    'expense_claims.title',
+                    'currencies.code as currency',
+                    'expense_claims.total_claimed_amount',
+                    'expense_claims.total_approved_amount',
+                    'expense_claims.status',
+                ])
+                ->orderByDesc('expense_claims.id')
                 ->get()
                 ->map(static fn ($row): array => (array) $row)
                 ->all(),
@@ -119,20 +272,44 @@ class ReportingService
 
             default => throw new InvalidArgumentException("Unsupported report dataset: {$dataset}"),
         };
+
+        $needle = strtolower(trim($search));
+        if ($needle !== '') {
+            $rows = array_values(array_filter($rows, static function (array $row) use ($needle): bool {
+                foreach ($row as $v) {
+                    if ($v !== null && str_contains(strtolower((string) $v), $needle)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }));
+        }
+
+        if ($selectedColumns !== null && $selectedColumns !== [] && $selectedColumns !== ['*']) {
+            $rows = array_map(static function (array $row) use ($selectedColumns): array {
+                $filtered = [];
+                foreach ($selectedColumns as $col) {
+                    if (array_key_exists($col, $row)) {
+                        $filtered[$col] = $row[$col];
+                    }
+                }
+
+                return $filtered !== [] ? $filtered : $row;
+            }, $rows);
+        }
+
+        return $rows;
     }
 
-    public function exportCsv(User $user, string $dataset): StreamedResponse
+    /**
+     * @param  array<int, string>|null  $selectedColumns
+     */
+    public function exportCsv(User $user, string $dataset, ?int $filterEntityId = null, string $search = '', ?array $selectedColumns = null): StreamedResponse
     {
-        $rows = $this->runDataset($user, $dataset);
+        $rows = $this->runDataset($user, $dataset, $filterEntityId, $search, $selectedColumns);
 
-        $this->securityAudit->recordSensitiveDataAccess(
-            $user->id,
-            null,
-            "report_{$dataset}",
-            null,
-            'export_csv'
-        );
-
+        $this->securityAudit->recordSensitiveDataAccess($user->id, null, "report_{$dataset}", null, 'export_csv');
         $filename = sprintf('hrms-%s-%s.csv', $dataset, now('UTC')->format('Ymd-His'));
 
         return response()->streamDownload(static function () use ($rows): void {
@@ -140,7 +317,6 @@ class ReportingService
             if ($out === false) {
                 return;
             }
-
             if ($rows !== []) {
                 fputcsv($out, array_keys($rows[0]));
                 foreach ($rows as $row) {
@@ -150,9 +326,50 @@ class ReportingService
                 fputcsv($out, ['message']);
                 fputcsv($out, ['No records found in authorized scope']);
             }
-
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * Export Excel SpreadsheetML (.xls) compatible natively with Microsoft Excel & LibreOffice.
+     *
+     * @param  array<int, string>|null  $selectedColumns
+     */
+    public function exportExcel(User $user, string $dataset, ?int $filterEntityId = null, string $search = '', ?array $selectedColumns = null): StreamedResponse
+    {
+        $rows = $this->runDataset($user, $dataset, $filterEntityId, $search, $selectedColumns);
+
+        $this->securityAudit->recordSensitiveDataAccess($user->id, null, "report_{$dataset}", null, 'export_excel');
+        $filename = sprintf('hrms-%s-%s.xls', $dataset, now('UTC')->format('Ymd-His'));
+
+        return response()->streamDownload(static function () use ($rows, $dataset): void {
+            echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+            echo "<?mso-application progid=\"Excel.Sheet\"?>\n";
+            echo "<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\">\n";
+            echo "<Worksheet ss:Name=\"".htmlspecialchars(substr($dataset, 0, 30))."\"><Table>\n";
+
+            if ($rows !== []) {
+                echo "<Row>";
+                foreach (array_keys($rows[0]) as $col) {
+                    echo "<Cell><Data ss:Type=\"String\">".htmlspecialchars((string) $col)."</Data></Cell>";
+                }
+                echo "</Row>\n";
+
+                foreach ($rows as $row) {
+                    echo "<Row>";
+                    foreach ($row as $val) {
+                        $str = $val === null ? '' : (string) $val;
+                        $type = is_numeric($val) ? 'Number' : 'String';
+                        echo "<Cell><Data ss:Type=\"{$type}\">".htmlspecialchars($str)."</Data></Cell>";
+                    }
+                    echo "</Row>\n";
+                }
+            } else {
+                echo "<Row><Cell><Data ss:Type=\"String\">No records found</Data></Cell></Row>\n";
+            }
+
+            echo "</Table></Worksheet></Workbook>";
+        }, $filename, ['Content-Type' => 'application/vnd.ms-excel; charset=UTF-8']);
     }
 
     /**
