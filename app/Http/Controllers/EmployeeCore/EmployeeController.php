@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\EmployeeCore;
 
-use App\Domains\Documents\Services\DocumentManagementService;
-use App\Domains\CustomFields\Services\CustomFieldService;
 use App\Domains\Administration\Services\CustomFieldService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
