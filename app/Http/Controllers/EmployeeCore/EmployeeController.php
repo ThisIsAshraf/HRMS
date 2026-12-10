@@ -13,15 +13,16 @@ use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\EmployeeCore\Models\Person;
 use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
 use App\Domains\Identity\Models\User;
-use App\Domains\Shared\Services\EncryptionService;
 use App\Http\Controllers\Controller;
 use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class EmployeeController extends Controller
 {
@@ -29,7 +30,6 @@ class EmployeeController extends Controller
         private readonly EmployeeLifecycleService $lifecycleService,
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SecurityAuditService $securityAudit,
-        private readonly EncryptionService $encryption,
         private readonly CustomFieldService $customFieldService,
     ) {}
 
@@ -177,6 +177,9 @@ class EmployeeController extends Controller
         /** @var Person $person */
         $person = $employment->person;
 
+        $decryptedEmail = $this->decryptSafe($person->primary_email_encrypted);
+        $decryptedPhone = $this->decryptSafe($person->primary_phone_encrypted);
+
         $otherEmployments = Employment::with(['legalEntity', 'status'])
             ->where('person_id', $person->id)
             ->where('id', '!=', $employment->id)
@@ -270,9 +273,9 @@ class EmployeeController extends Controller
                 'date_of_birth' => $person->date_of_birth instanceof CarbonInterface ? $person->date_of_birth->toDateString() : $person->date_of_birth,
                 'gender' => $person->gender,
                 'marital_status' => $person->marital_status,
-                'primary_email_masked' => $this->encryption->maskEmail($person->primary_email_encrypted),
-                'primary_email_unmasked' => $canViewUnmasked ? $this->encryption->decryptNullable($person->primary_email_encrypted) : null,
-                'primary_phone_masked' => $this->encryption->maskString($person->primary_phone_encrypted, 4),
+                'primary_email_masked' => $this->maskEmail($decryptedEmail),
+                'primary_email_unmasked' => $canViewUnmasked ? $decryptedEmail : null,
+                'primary_phone_masked' => $this->maskPhone($decryptedPhone),
             ],
             'canViewUnmasked' => $canViewUnmasked,
             'canViewUnmaskedBank' => $canViewUnmaskedBank,
@@ -321,8 +324,8 @@ class EmployeeController extends Controller
             'person_id' => $employment->person_id,
             'full_name' => $validated['full_name'],
             'relationship' => $validated['relationship'],
-            'phone_encrypted' => $this->encryption->encrypt($validated['phone']),
-            'phone_masked' => substr($validated['phone'], 0, 3).'***'.substr($validated['phone'], -3),
+            'phone_encrypted' => Crypt::encryptString($validated['phone']),
+            'phone_masked' => $this->maskPhone($validated['phone']),
             'is_primary' => (bool) ($validated['is_primary'] ?? true),
             'created_at' => now('UTC'),
             'updated_at' => now('UTC'),
@@ -518,5 +521,38 @@ class EmployeeController extends Controller
         $this->lifecycleService->terminateEmployment($employment, $validated, $user->id);
 
         return redirect()->back()->with('success', 'Employee termination processed.');
+    }
+
+    private function decryptSafe(?string $cipher): ?string
+    {
+        if ($cipher === null || $cipher === '') {
+            return null;
+        }
+
+        try {
+            return Crypt::decryptString($cipher);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private function maskEmail(?string $email): string
+    {
+        if ($email === null || ! str_contains($email, '@')) {
+            return '—';
+        }
+
+        [$local, $domain] = explode('@', $email, 2);
+
+        return substr($local, 0, 2).'***@'.$domain;
+    }
+
+    private function maskPhone(?string $phone): string
+    {
+        if ($phone === null || strlen($phone) < 4) {
+            return '—';
+        }
+
+        return substr($phone, 0, 3).'***'.substr($phone, -3);
     }
 }
