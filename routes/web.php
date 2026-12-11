@@ -24,6 +24,7 @@ use App\Http\Controllers\Recruitment\RecruitmentAndLifecycleController;
 use App\Http\Controllers\Reporting\ReportingController;
 use App\Http\Controllers\TalentExpenses\TalentAndExpensesController;
 use App\Http\Controllers\Organization\GeoMasterController;
+use App\Http\Controllers\Organization\CompanyHierarchyController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn() => redirect()->route('dashboard'));
@@ -100,6 +101,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/organization/currencies', [GeoMasterController::class, 'storeCurrency'])->name('organization.currencies.store');
     Route::patch('/organization/currencies/{id}', [GeoMasterController::class, 'updateCurrency'])->name('organization.currencies.update');
     Route::delete('/organization/currencies/{id}', [GeoMasterController::class, 'destroyCurrency'])->name('organization.currencies.destroy');
+    Route::post('/organization/companies', [CompanyHierarchyController::class, 'store'])->name('organization.companies.store');
+    Route::patch('/organization/companies/{id}', [CompanyHierarchyController::class, 'update'])->name('organization.companies.update');
+    Route::delete('/organization/companies/{id}', [CompanyHierarchyController::class, 'destroy'])->name('organization.companies.destroy');
 
     // Employee Core & 360° Lifecycle
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');

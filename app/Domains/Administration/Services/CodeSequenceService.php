@@ -18,6 +18,7 @@ class CodeSequenceService
      * @return array{
      *     employee_default_prefix:string,
      *     employee_default_start:int,
+     *     company_sequences:array<string, array{prefix:string,start:int}>,
      *     department_sequences:array<string, array{prefix:string,start:int}>
      * }
      */
@@ -27,10 +28,23 @@ class CodeSequenceService
         $defaultPrefix = strtoupper(trim((string) ($cfg['emp_seq_default_prefix'] ?? '')));
         $defaultStart = max(1, (int) ($cfg['emp_seq_default_start'] ?? 100001));
 
-        $rawMap = json_decode((string) ($cfg['emp_seq_department_rules'] ?? '{}'), true);
+        $rawCompMap = json_decode((string) ($cfg['emp_seq_company_rules'] ?? '{}'), true);
+        $compRules = [];
+        if (is_array($rawCompMap)) {
+            foreach ($rawCompMap as $compKey => $rule) {
+                if (is_array($rule)) {
+                    $compRules[(string) $compKey] = [
+                        'prefix' => strtoupper(trim((string) ($rule['prefix'] ?? ''))),
+                        'start' => max(1, (int) ($rule['start'] ?? $defaultStart)),
+                    ];
+                }
+            }
+        }
+
+        $rawDeptMap = json_decode((string) ($cfg['emp_seq_department_rules'] ?? '{}'), true);
         $deptRules = [];
-        if (is_array($rawMap)) {
-            foreach ($rawMap as $deptKey => $rule) {
+        if (is_array($rawDeptMap)) {
+            foreach ($rawDeptMap as $deptKey => $rule) {
                 if (is_array($rule)) {
                     $deptRules[(string) $deptKey] = [
                         'prefix' => strtoupper(trim((string) ($rule['prefix'] ?? ''))),
@@ -43,24 +57,44 @@ class CodeSequenceService
         return [
             'employee_default_prefix' => $defaultPrefix,
             'employee_default_start' => $defaultStart,
+            'company_sequences' => $compRules,
             'department_sequences' => $deptRules,
         ];
     }
 
     /**
-     * Compute the next unique employee_number for a given department ID (or global fallback).
+     * Compute the next unique employee_number for a given department ID (inherits from parent Company if no dept-specific rule exists).
      */
-    public function nextEmployeeNumber(?int $departmentId = null): string
+    public function nextEmployeeNumber(?int $departmentId = null, ?int $legalEntityId = null): string
     {
         $config = $this->getConfig();
         $prefix = $config['employee_default_prefix'];
         $start = $config['employee_default_start'];
 
+        $resolvedCompanyId = null;
         if ($departmentId !== null && $departmentId > 0) {
-            $deptKey = (string) $departmentId;
-            if (isset($config['department_sequences'][$deptKey])) {
-                $prefix = $config['department_sequences'][$deptKey]['prefix'];
-                $start = $config['department_sequences'][$deptKey]['start'];
+            $deptRow = DB::table('departments')
+                ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+                ->where('departments.id', $departmentId)
+                ->select(['departments.id', 'legal_entities.company_id'])
+                ->first();
+            if ($deptRow !== null) {
+                $resolvedCompanyId = (int) $deptRow->company_id;
+            }
+        } elseif ($legalEntityId !== null && $legalEntityId > 0) {
+            $resolvedCompanyId = (int) (DB::table('legal_entities')->where('id', $legalEntityId)->value('company_id') ?? 0);
+        }
+
+        if ($resolvedCompanyId !== null && $resolvedCompanyId > 0 && isset($config['company_sequences'][(string) $resolvedCompanyId])) {
+            $prefix = $config['company_sequences'][(string) $resolvedCompanyId]['prefix'];
+            $start = $config['company_sequences'][(string) $resolvedCompanyId]['start'];
+        }
+
+        if ($departmentId !== null && $departmentId > 0 && isset($config['department_sequences'][(string) $departmentId])) {
+            $deptRule = $config['department_sequences'][(string) $departmentId];
+            if ($deptRule['prefix'] !== '' || $deptRule['start'] > 0) {
+                $prefix = $deptRule['prefix'];
+                $start = $deptRule['start'];
             }
         }
 
@@ -101,19 +135,24 @@ class CodeSequenceService
     }
 
     /**
-     * Build a preview map of next employee_number keyed by department_id (plus 'default').
+     * Build a preview map of next employee_number keyed by department_id (plus 'entity_{id}' and 'default').
      *
      * @return array<string, string>
      */
     public function previewMapForDepartments(): array
     {
         $map = [
-            'default' => $this->nextEmployeeNumber(null),
+            'default' => $this->nextEmployeeNumber(null, null),
         ];
+
+        $entityIds = DB::table('legal_entities')->whereNull('deleted_at')->pluck('id');
+        foreach ($entityIds as $leId) {
+            $map['entity_' . $leId] = $this->nextEmployeeNumber(null, (int) $leId);
+        }
 
         $deptIds = DB::table('departments')->whereNull('deleted_at')->pluck('id');
         foreach ($deptIds as $id) {
-            $map[(string) $id] = $this->nextEmployeeNumber((int) $id);
+            $map[(string) $id] = $this->nextEmployeeNumber((int) $id, null);
         }
 
         return $map;

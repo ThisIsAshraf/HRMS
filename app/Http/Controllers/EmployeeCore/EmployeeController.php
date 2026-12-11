@@ -413,16 +413,22 @@ class EmployeeController extends Controller
         return Inertia::render('Employees/Create', [
             'nextEmployeeNumbers' => $this->sequenceService->previewMapForDepartments(),
             'legalEntities' => DB::table('legal_entities')
-                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('id', $allowedEntityIds))
-                ->select(['id', 'code', 'legal_name', 'country_id', 'timezone'])
+                ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entities.id', $allowedEntityIds))
+                ->select(['legal_entities.id', 'legal_entities.code', 'legal_entities.legal_name', 'legal_entities.country_id', 'legal_entities.timezone', 'companies.name as company_name'])
+                ->orderBy('companies.name')
                 ->get(),
             'branches' => DB::table('branches')
                 ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
                 ->select(['id', 'legal_entity_id', 'code', 'name'])
                 ->get(),
             'departments' => DB::table('departments')
-                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
-                ->select(['id', 'legal_entity_id', 'code', 'name'])
+                ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+                ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
+                ->whereNull('departments.deleted_at')
+                ->select(['departments.id', 'departments.legal_entity_id', 'departments.code', 'departments.name', 'companies.name as company_name'])
+                ->orderBy('departments.name')
                 ->get(),
             'jobPositions' => DB::table('job_positions')
                 ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
@@ -491,7 +497,7 @@ class EmployeeController extends Controller
         $this->scopeService->authorizePermission($user, 'employee.create', (int) $validated['legal_entity_id']);
 
         if (trim((string) ($validated['employee_number'] ?? '')) === '') {
-            $validated['employee_number'] = $this->sequenceService->nextEmployeeNumber((int) $validated['department_id']);
+            $validated['employee_number'] = $this->sequenceService->nextEmployeeNumber((int) $validated['department_id'], (int) $validated['legal_entity_id']);
         }
 
         $employment = $this->lifecycleService->hireEmployee($validated, $user->id);

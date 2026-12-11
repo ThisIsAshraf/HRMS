@@ -62,11 +62,19 @@ class SystemSettingsController extends Controller
                 ->select(['branches.id', 'branches.code', 'branches.name', 'branches.timezone', 'legal_entities.code as legal_entity_code'])
                 ->orderBy('branches.id')
                 ->get(),
+            'companies' => DB::table('companies')
+                ->whereNull('deleted_at')
+                ->select(['id', 'code', 'name', 'company_type'])
+                ->orderByRaw("CASE WHEN company_type = 'parent' THEN 0 ELSE 1 END")
+                ->orderBy('name')
+                ->get(),
             'departments' => DB::table('departments')
                 ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+                ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
                 ->whereNull('departments.deleted_at')
-                ->select(['departments.id', 'departments.code', 'departments.name', 'legal_entities.code as legal_entity_code'])
-                ->orderBy('departments.id')
+                ->select(['departments.id', 'departments.code', 'departments.name', 'legal_entities.code as legal_entity_code', 'companies.name as company_name'])
+                ->orderBy('companies.name')
+                ->orderBy('departments.name')
                 ->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code', 'name', 'symbol'])->orderBy('code')->get(),
             'roles' => DB::table('roles')->select(['id', 'code', 'name'])->orderBy('id')->get(),
@@ -229,11 +237,13 @@ class SystemSettingsController extends Controller
             'label_recruitment' => ['required', 'string', 'max:80'],
             'label_talent_expenses' => ['required', 'string', 'max:80'],
             'label_reports' => ['required', 'string', 'max:80'],
+            'emp_seq_company_rules' => ['nullable', 'array'],
         ]);
 
         $validated['emp_seq_default_prefix'] = strtoupper(trim((string) ($validated['emp_seq_default_prefix'] ?? '')));
         $validated['emp_seq_default_start'] = (string) ($validated['emp_seq_default_start'] ?? 100001);
         $validated['emp_seq_department_rules'] = (string) json_encode($validated['emp_seq_department_rules'] ?? []);
+        $validated['emp_seq_company_rules'] = (string) json_encode($validated['emp_seq_company_rules'] ?? []);
 
         $this->settingsService->upsertMany('platform', $validated);
 

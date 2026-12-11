@@ -25,9 +25,19 @@ interface OnboardingDocItem {
 
 const props = defineProps<{
     nextEmployeeNumbers?: Record<string, string>;
-    legalEntities: Array<{ id: number; code: string; legal_name: string }>;
+    legalEntities: Array<{
+        id: number;
+        code: string;
+        legal_name: string;
+        company_name?: string;
+    }>;
     branches: Array<{ id: number; legal_entity_id: number; name: string }>;
-    departments: Array<{ id: number; legal_entity_id: number; name: string }>;
+    departments: Array<{
+        id: number;
+        legal_entity_id: number;
+        name: string;
+        company_name?: string;
+    }>;
     jobPositions: Array<{ id: number; legal_entity_id: number; title: string }>;
     employmentTypes: Array<{ id: number; name: string }>;
     documentTypes?: Array<{
@@ -69,6 +79,7 @@ const defaultIdTypeId =
     defaultResumeTypeId;
 
 const manualEmpNumberEdited = ref(false);
+const initialEntityId = props.legalEntities[0]?.id ?? "";
 
 const form = useForm<{
     person_id: number | string;
@@ -124,8 +135,13 @@ const form = useForm<{
     emergency_phone: "",
     dependent_name: "",
     dependent_relationship: "Child",
-    legal_entity_id: props.legalEntities[0]?.id ?? "",
-    employee_number: props.nextEmployeeNumbers?.default ?? "",
+    legal_entity_id: initialEntityId,
+    employee_number:
+        (initialEntityId
+            ? props.nextEmployeeNumbers?.[`entity_${initialEntityId}`]
+            : undefined) ??
+        props.nextEmployeeNumbers?.default ??
+        "",
     employment_type_id: props.employmentTypes[0]?.id ?? "",
     branch_id: "",
     department_id: "",
@@ -154,16 +170,21 @@ const form = useForm<{
 });
 
 watch(
-    () => form.department_id,
-    (deptId) => {
+    [() => form.legal_entity_id, () => form.department_id],
+    ([entityId, deptId]) => {
         if (manualEmpNumberEdited.value) {
             return;
         }
-        const key = String(deptId || "default");
-        form.employee_number =
-            props.nextEmployeeNumbers?.[key] ??
-            props.nextEmployeeNumbers?.default ??
-            "";
+        if (deptId && props.nextEmployeeNumbers?.[String(deptId)]) {
+            form.employee_number = props.nextEmployeeNumbers[String(deptId)];
+            return;
+        }
+        if (entityId && props.nextEmployeeNumbers?.[`entity_${entityId}`]) {
+            form.employee_number =
+                props.nextEmployeeNumbers[`entity_${entityId}`];
+            return;
+        }
+        form.employee_number = props.nextEmployeeNumbers?.default ?? "";
     },
 );
 
@@ -383,18 +404,19 @@ const submit = (): void => {
                 <Card>
                     <CardHeader>
                         <CardTitle class="text-base"
-                            >2. Legal Entity Employment & Assignment</CardTitle
+                            >2. Company, Legal Entity &amp; Department
+                            Assignment</CardTitle
                         >
                         <CardDescription
-                            >Employee ID auto-assigns based on your selected
-                            Brand / Department sequence (manageable in Site
+                            >Employee ID auto-assigns based on the selected
+                            Subsidiary / Department sequence (manageable in Site
                             Settings).</CardDescription
                         >
                     </CardHeader>
                     <CardContent class="space-y-3 text-sm">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <Label>Legal Entity *</Label>
+                                <Label>Company &amp; Legal Entity *</Label>
                                 <select
                                     v-model="form.legal_entity_id"
                                     class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
@@ -405,7 +427,11 @@ const submit = (): void => {
                                         :key="le.id"
                                         :value="le.id"
                                     >
-                                        {{ le.code }} - {{ le.legal_name }}
+                                        {{
+                                            le.company_name
+                                                ? `${le.company_name} · `
+                                                : ""
+                                        }}{{ le.code }} - {{ le.legal_name }}
                                     </option>
                                 </select>
                             </div>
@@ -439,21 +465,23 @@ const submit = (): void => {
                                 </select>
                             </div>
                             <div>
-                                <Label>Brand / Department *</Label>
+                                <Label>Department *</Label>
                                 <select
                                     v-model="form.department_id"
                                     class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                                     required
                                 >
-                                    <option value="">
-                                        Select Brand / Department
-                                    </option>
+                                    <option value="">Select Department</option>
                                     <option
                                         v-for="d in filteredDepts"
                                         :key="d.id"
                                         :value="d.id"
                                     >
-                                        {{ d.name }}
+                                        {{
+                                            d.company_name
+                                                ? `${d.company_name} · `
+                                                : ""
+                                        }}{{ d.name }}
                                     </option>
                                 </select>
                             </div>

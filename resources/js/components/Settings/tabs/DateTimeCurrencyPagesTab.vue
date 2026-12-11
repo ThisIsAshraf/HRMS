@@ -15,6 +15,12 @@ import {
 const props = defineProps<{
     mode: "datetime" | "currency" | "pages";
     settings: Record<string, string>;
+    companies?: Array<{
+        id: number;
+        code: string;
+        name: string;
+        company_type: string;
+    }>;
     legalEntities?: Array<{
         id: number;
         code: string;
@@ -35,6 +41,7 @@ const props = defineProps<{
         code: string;
         name: string;
         legal_entity_code: string;
+        company_name?: string;
     }>;
     currencies?: Array<{
         id: number;
@@ -108,6 +115,30 @@ const currencyForm = useForm({
     exchange_rates: parsedRates(),
 });
 
+const initialCompanyRules = (): Record<
+    string,
+    { prefix: string; start: number }
+> => {
+    let saved: Record<string, { prefix?: string; start?: number }> = {};
+    try {
+        saved = JSON.parse(props.settings.emp_seq_company_rules || "{}");
+    } catch {
+        saved = {};
+    }
+    const out: Record<string, { prefix: string; start: number }> = {};
+    let subIdx = 1;
+    (props.companies ?? []).forEach((c) => {
+        const key = String(c.id);
+        const suggestedStart =
+            c.company_type === "parent" ? 900001 : subIdx++ * 100000 + 1;
+        out[key] = {
+            prefix: saved[key]?.prefix ?? "",
+            start: Number(saved[key]?.start ?? suggestedStart),
+        };
+    });
+    return out;
+};
+
 const initialDeptRules = (): Record<
     string,
     { prefix: string; start: number }
@@ -119,11 +150,11 @@ const initialDeptRules = (): Record<
         saved = {};
     }
     const out: Record<string, { prefix: string; start: number }> = {};
-    (props.departments ?? []).forEach((d, idx) => {
+    (props.departments ?? []).forEach((d) => {
         const key = String(d.id);
         out[key] = {
             prefix: saved[key]?.prefix ?? "",
-            start: Number(saved[key]?.start ?? (idx + 1) * 100000 + 1),
+            start: Number(saved[key]?.start ?? 0),
         };
     });
     return out;
@@ -135,6 +166,7 @@ const modulesForm = useForm({
     emp_seq_default_start: Number(
         props.settings.emp_seq_default_start ?? 100001,
     ),
+    emp_seq_company_rules: initialCompanyRules(),
     emp_seq_department_rules: initialDeptRules(),
     module_organization: props.settings.module_organization ?? "1",
     module_employees: props.settings.module_employees ?? "1",
@@ -350,19 +382,20 @@ const modulesForm = useForm({
             <CardHeader class="flex flex-row items-center justify-between">
                 <div>
                     <CardTitle class="text-base"
-                        >Automated Employee Number Sequences (Per Brand /
-                        Department)</CardTitle
+                        >Automated Employee Number Sequences (HQ, Subsidiaries
+                        &amp; Departments)</CardTitle
                     >
                     <CardDescription
-                        >Configure starting Employee IDs per brand/department
-                        (e.g. Choice Staffing starts at 100001, Global Health
-                        Care starts at 200001). Organization codes auto-generate
-                        when left blank.</CardDescription
+                        >Set starting Employee ID ranges per Company /
+                        Subsidiary (e.g. Choice Staffing starts at 100001,
+                        Global Health Care at 200001, HQ at 900001) and
+                        optionally override specific
+                        departments.</CardDescription
                     >
                 </div>
-                <Button type="submit">Save Sequences & Settings</Button>
+                <Button type="submit">Save Sequences &amp; Settings</Button>
             </CardHeader>
-            <CardContent class="space-y-4 text-xs">
+            <CardContent class="space-y-5 text-xs">
                 <div
                     class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b pb-4"
                 >
@@ -397,23 +430,94 @@ const modulesForm = useForm({
                     </div>
                 </div>
 
-                <div v-if="(departments ?? []).length > 0" class="space-y-2">
+                <!-- COMPANY / SUBSIDIARY RANGES -->
+                <div v-if="(companies ?? []).length > 0" class="space-y-2">
                     <p
-                        class="font-bold uppercase tracking-wider text-slate-600"
+                        class="font-bold uppercase tracking-wider text-slate-700"
                     >
-                        Brand / Department Employee ID Ranges
+                        1. Head Office &amp; Subsidiary Company Employee ID
+                        Ranges
                     </p>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         <div
-                            v-for="d in departments"
-                            :key="d.id"
+                            v-for="comp in companies"
+                            :key="comp.id"
                             class="p-2.5 rounded border bg-slate-50 flex items-center justify-between gap-2"
                         >
                             <div class="min-w-0">
                                 <p
                                     class="font-semibold text-slate-900 truncate"
                                 >
-                                    {{ d.name }}
+                                    {{ comp.name }}
+                                </p>
+                                <p class="text-slate-500 font-mono">
+                                    {{
+                                        comp.company_type === "parent"
+                                            ? "HQ"
+                                            : "Subsidiary"
+                                    }}
+                                    · {{ comp.code }}
+                                </p>
+                            </div>
+                            <div
+                                v-if="
+                                    modulesForm.emp_seq_company_rules[
+                                        String(comp.id)
+                                    ]
+                                "
+                                class="flex items-center gap-1.5 shrink-0"
+                            >
+                                <Input
+                                    v-model="
+                                        modulesForm.emp_seq_company_rules[
+                                            String(comp.id)
+                                        ].prefix
+                                    "
+                                    placeholder="Prefix"
+                                    class="w-20 h-8 text-xs font-mono bg-white"
+                                />
+                                <Input
+                                    v-model="
+                                        modulesForm.emp_seq_company_rules[
+                                            String(comp.id)
+                                        ].start
+                                    "
+                                    type="number"
+                                    min="1"
+                                    placeholder="100001"
+                                    class="w-28 h-8 text-xs font-mono bg-white"
+                                />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DEPARTMENT-SPECIFIC OVERRIDES -->
+                <div
+                    v-if="(departments ?? []).length > 0"
+                    class="space-y-2 border-t pt-4"
+                >
+                    <p
+                        class="font-bold uppercase tracking-wider text-slate-600"
+                    >
+                        2. Department-Specific Overrides (Leave 0 to Inherit
+                        Company Sequence)
+                    </p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <div
+                            v-for="d in departments"
+                            :key="d.id"
+                            class="p-2.5 rounded border bg-white flex items-center justify-between gap-2"
+                        >
+                            <div class="min-w-0">
+                                <p
+                                    class="font-semibold text-slate-900 truncate"
+                                >
+                                    {{
+                                        d.company_name
+                                            ? `${d.company_name} — `
+                                            : ""
+                                    }}{{ d.name }}
                                 </p>
                                 <p class="text-slate-500 font-mono">
                                     {{ d.legal_entity_code }} · {{ d.code }}
@@ -434,7 +538,7 @@ const modulesForm = useForm({
                                         ].prefix
                                     "
                                     placeholder="Prefix"
-                                    class="w-20 h-8 text-xs font-mono bg-white"
+                                    class="w-20 h-8 text-xs font-mono"
                                 />
                                 <Input
                                     v-model="
@@ -443,19 +547,25 @@ const modulesForm = useForm({
                                         ].start
                                     "
                                     type="number"
-                                    min="1"
-                                    placeholder="100001"
-                                    class="w-28 h-8 text-xs font-mono bg-white"
+                                    min="0"
+                                    placeholder="0 (Inherit)"
+                                    class="w-28 h-8 text-xs font-mono"
                                 />
                             </div>
                         </div>
                     </div>
                 </div>
-                <p v-else class="text-slate-500">
-                    Create your brand departments (Choice Staffing, Global
-                    Health Care, etc.) in
-                    <strong>Organization &amp; Entities</strong> first, then set
-                    each brand's starting number (100001, 200001, ...) right
+
+                <p
+                    v-if="
+                        (companies ?? []).length === 0 &&
+                        (departments ?? []).length === 0
+                    "
+                    class="text-slate-500"
+                >
+                    Create your Head Office &amp; Subsidiary Companies in
+                    <strong>Organization &amp; Entities</strong> first, then
+                    configure each company's starting Employee ID range right
                     here.
                 </p>
             </CardContent>

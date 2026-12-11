@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { Link, router, useForm } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import ModuleSectionSwitcher from "@/components/ModuleSectionSwitcher.vue";
+import CompaniesSubsidiariesSection from "@/components/Organization/CompaniesSubsidiariesSection.vue";
 import CostCentresProjectsSection from "@/components/Organization/CostCentresProjectsSection.vue";
 import CountriesCurrenciesSection from "@/components/Organization/CountriesCurrenciesSection.vue";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,22 @@ interface Paginated<T> {
 }
 
 const props = defineProps<{
+    allCompanies?: Array<{
+        id: number;
+        code: string;
+        name: string;
+        company_type: string;
+        parent_company_id: number | null;
+    }>;
+    companies?: Paginated<{
+        id: number;
+        code: string;
+        name: string;
+        company_type: string;
+        parent_company_id: number | null;
+        parent_company_name: string | null;
+        legal_entities_count: number;
+    }>;
     countries?: Array<{ id: number; iso2: string; name: string }>;
     currencies?: Array<{
         id: number;
@@ -51,8 +68,10 @@ const props = defineProps<{
     }>;
     allLegalEntities: Array<{
         id: number;
+        company_id?: number;
         code: string;
         legal_name: string;
+        company_name?: string;
         country_name: string;
         currency_code: string;
         timezone: string;
@@ -63,6 +82,7 @@ const props = defineProps<{
         code: string;
         name: string;
         legal_entity_code: string;
+        company_name?: string;
     }>;
     allCostCentres: Array<{
         id: number;
@@ -72,8 +92,10 @@ const props = defineProps<{
     }>;
     legalEntities: Paginated<{
         id: number;
+        company_id?: number;
         code: string;
         legal_name: string;
+        company_name?: string;
         country_name: string;
         currency_code: string;
         timezone: string;
@@ -87,6 +109,7 @@ const props = defineProps<{
         timezone: string;
         is_head_office: boolean;
         legal_entity_code: string;
+        company_name?: string;
     }>;
     departments: Paginated<{
         id: number;
@@ -94,6 +117,7 @@ const props = defineProps<{
         code: string;
         name: string;
         legal_entity_code: string;
+        company_name?: string;
     }>;
     teams: Paginated<{
         id: number;
@@ -102,6 +126,7 @@ const props = defineProps<{
         name: string;
         department_name: string;
         legal_entity_code: string;
+        company_name?: string;
     }>;
     costCentres: Paginated<{
         id: number;
@@ -149,18 +174,24 @@ const props = defineProps<{
         title: string;
         budgeted_headcount: number;
         legal_entity_code: string;
+        company_name?: string;
         department_name: string | null;
         grade_code: string | null;
     }>;
 }>();
 
-const activeSection = ref("departments");
+const activeSection = ref("companies");
 
 const sections = computed(() => [
     {
-        key: "departments",
-        label: "Departments",
-        count: props.departments.total,
+        key: "companies",
+        label: "HQ & Subsidiaries",
+        count: props.companies?.total ?? props.allCompanies?.length ?? 0,
+    },
+    {
+        key: "entities",
+        label: "Legal Entities (Country)",
+        count: props.legalEntities.total,
     },
     {
         key: "branches",
@@ -168,9 +199,9 @@ const sections = computed(() => [
         count: props.branches.total,
     },
     {
-        key: "entities",
-        label: "Legal Entities / Subsidiaries",
-        count: props.legalEntities.total,
+        key: "departments",
+        label: "Departments",
+        count: props.departments.total,
     },
     { key: "teams", label: "Teams & Squads", count: props.teams.total },
     {
@@ -191,6 +222,7 @@ const sections = computed(() => [
 ]);
 
 const editingEntityId = ref<number | null>(null);
+const editEntityCompanyId = ref<number | string>("");
 const editEntityCode = ref("");
 const editEntityName = ref("");
 const editEntityTz = ref("");
@@ -218,6 +250,7 @@ const editGradeName = ref("");
 const editGradeRank = ref(1);
 
 const leForm = useForm({
+    company_id: props.allCompanies?.[0]?.id ?? "",
     country_id: props.countries?.[0]?.id ?? 1,
     base_currency_id: props.currencies?.[0]?.id ?? 1,
     code: "",
@@ -258,172 +291,248 @@ const posForm = useForm({
         <div class="space-y-5">
             <div>
                 <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-                    Organization Hierarchy, Cost Centres & Projects
+                    Group Hierarchy: HQ, Subsidiaries, Legal Entities &amp;
+                    Departments
                 </h1>
                 <p class="text-sm text-slate-500">
-                    Leave any Code field blank to auto-generate cleanly, or
-                    enter a custom code. Every table supports inline Edit,
-                    Delete, and Pagination.
+                    1. Add HQ &amp; Subsidiary Companies (Choice Staffing,
+                    Global Health Care, Noor Locums, Star Hospitality, NSGDOe,
+                    Flatrate) → 2. Create Country Legal Entities under each
+                    Company → 3. Add Departments (IT, Finance, Accounts under
+                    HQ; Accounting, Sales, Backoffice under Subsidiaries).
                 </p>
             </div>
 
             <ModuleSectionSwitcher
                 v-model="activeSection"
-                title="Select Organization Module"
+                title="Select Organization Tier"
                 :sections="sections"
             />
 
-            <!-- 1. DEPARTMENTS -->
-            <Card v-if="activeSection === 'departments'">
+            <!-- 0. HQ & SUBSIDIARY COMPANIES -->
+            <CompaniesSubsidiariesSection
+                v-if="activeSection === 'companies' && companies"
+                :all-companies="allCompanies ?? []"
+                :companies="companies"
+            />
+
+            <!-- 1. LEGAL ENTITIES -->
+            <Card v-if="activeSection === 'entities'">
                 <CardHeader>
                     <CardTitle class="text-base"
-                        >Departments / Operating Brands ({{
-                            departments.total
+                        >Country Legal Entities &amp; Subsidiaries ({{
+                            legalEntities.total
                         }})</CardTitle
                     >
                     <CardDescription
-                        >Page {{ departments.current_page }} of
-                        {{ departments.last_page }} · Leave Code blank to
-                        auto-generate from Department Name.</CardDescription
+                        >Page {{ legalEntities.current_page }} of
+                        {{ legalEntities.last_page }} · Assign each Country
+                        Legal Entity (USA / Bangladesh) to HQ or a specific
+                        Subsidiary Company.</CardDescription
                     >
                 </CardHeader>
                 <CardContent class="space-y-4">
                     <form
-                        class="grid grid-cols-1 md:grid-cols-4 gap-2.5 border-b pb-4"
+                        class="grid grid-cols-1 md:grid-cols-7 gap-2 text-xs border-b pb-4"
                         @submit.prevent="
-                            deptForm.post('/organization/departments', {
-                                onSuccess: () => deptForm.reset('code', 'name'),
+                            leForm.post('/organization/legal-entities', {
+                                onSuccess: () =>
+                                    leForm.reset(
+                                        'code',
+                                        'legal_name',
+                                        'registration_number',
+                                    ),
                             })
                         "
                     >
                         <select
-                            v-model="deptForm.legal_entity_id"
-                            class="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                            v-model="leForm.company_id"
+                            class="rounded-md border border-slate-300 px-2 py-2 md:col-span-2"
                             required
                         >
                             <option
-                                v-for="le in allLegalEntities"
-                                :key="le.id"
-                                :value="le.id"
+                                v-for="comp in allCompanies ?? []"
+                                :key="comp.id"
+                                :value="comp.id"
                             >
-                                {{ le.code }} - {{ le.legal_name }}
+                                {{
+                                    comp.company_type === "parent"
+                                        ? "[HQ]"
+                                        : "[Sub]"
+                                }}
+                                {{ comp.name }}
+                            </option>
+                        </select>
+                        <select
+                            v-model="leForm.country_id"
+                            class="rounded-md border border-slate-300 px-2 py-2"
+                        >
+                            <option
+                                v-for="c in countries ?? []"
+                                :key="c.id"
+                                :value="c.id"
+                            >
+                                {{ c.name }}
+                            </option>
+                        </select>
+                        <select
+                            v-model="leForm.base_currency_id"
+                            class="rounded-md border border-slate-300 px-2 py-2"
+                        >
+                            <option
+                                v-for="cur in currencies ?? []"
+                                :key="cur.id"
+                                :value="cur.id"
+                            >
+                                {{ cur.code }}
                             </option>
                         </select>
                         <Input
-                            v-model="deptForm.code"
-                            placeholder="Code (Auto if blank)"
+                            v-model="leForm.code"
+                            placeholder="Code (Auto)"
                         />
                         <Input
-                            v-model="deptForm.name"
-                            placeholder="Brand / Department Name (e.g. Choice Staffing) *"
+                            v-model="leForm.legal_name"
+                            placeholder="Legal Entity Name *"
                             required
                         />
-                        <Button
-                            type="submit"
-                            :disabled="allLegalEntities.length === 0"
-                            >Create Department</Button
-                        >
+                        <div class="flex gap-1.5">
+                            <Input
+                                v-model="leForm.timezone"
+                                placeholder="America/New_York"
+                                required
+                            />
+                            <Button type="submit">Create</Button>
+                        </div>
                     </form>
 
-                    <div class="overflow-x-auto">
-                        <table class="w-full text-left text-xs">
-                            <thead class="border-b bg-slate-50 text-slate-600">
-                                <tr>
-                                    <th class="p-2.5">Code</th>
-                                    <th class="p-2.5">Department Name</th>
-                                    <th class="p-2.5">Legal Entity</th>
-                                    <th class="p-2.5 text-right">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y">
-                                <tr v-for="d in departments.data" :key="d.id">
-                                    <td class="p-2.5 font-mono font-semibold">
-                                        <Input
-                                            v-if="editingDeptId === d.id"
-                                            v-model="editDeptCode"
-                                            class="h-7 text-xs"
-                                        />
-                                        <span v-else>{{ d.code }}</span>
-                                    </td>
-                                    <td class="p-2.5">
-                                        <Input
-                                            v-if="editingDeptId === d.id"
-                                            v-model="editDeptName"
-                                            class="h-7 text-xs"
-                                        />
-                                        <span v-else>{{ d.name }}</span>
-                                    </td>
-                                    <td class="p-2.5">
-                                        <Badge variant="outline">{{
-                                            d.legal_entity_code
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div
+                            v-for="le in legalEntities.data"
+                            :key="le.id"
+                            class="p-3.5 rounded-lg border bg-slate-50 flex items-center justify-between gap-2"
+                        >
+                            <div
+                                v-if="editingEntityId === le.id"
+                                class="flex-1 space-y-1.5"
+                            >
+                                <select
+                                    v-model="editEntityCompanyId"
+                                    class="w-full h-7 rounded border px-2 text-xs bg-white"
+                                >
+                                    <option
+                                        v-for="comp in allCompanies ?? []"
+                                        :key="comp.id"
+                                        :value="comp.id"
+                                    >
+                                        {{
+                                            comp.company_type === "parent"
+                                                ? "[HQ]"
+                                                : "[Sub]"
+                                        }}
+                                        {{ comp.name }}
+                                    </option>
+                                </select>
+                                <Input
+                                    v-model="editEntityCode"
+                                    class="h-7 text-xs font-mono"
+                                />
+                                <Input
+                                    v-model="editEntityName"
+                                    class="h-7 text-xs"
+                                />
+                                <Input
+                                    v-model="editEntityTz"
+                                    class="h-7 text-xs"
+                                />
+                                <div class="flex gap-1.5">
+                                    <Button
+                                        size="sm"
+                                        @click="
+                                            router.patch(
+                                                `/organization/legal-entities/${le.id}`,
+                                                {
+                                                    company_id:
+                                                        editEntityCompanyId,
+                                                    code: editEntityCode,
+                                                    legal_name: editEntityName,
+                                                    timezone: editEntityTz,
+                                                },
+                                                {
+                                                    onSuccess: () => {
+                                                        editingEntityId = null;
+                                                    },
+                                                },
+                                            )
+                                        "
+                                        >Save</Button
+                                    >
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        @click="editingEntityId = null"
+                                        >Cancel</Button
+                                    >
+                                </div>
+                            </div>
+                            <template v-else>
+                                <div>
+                                    <div class="flex items-center gap-1.5">
+                                        <Badge variant="secondary">{{
+                                            le.company_name
                                         }}</Badge>
-                                    </td>
-                                    <td class="p-2.5 text-right space-x-2">
-                                        <template v-if="editingDeptId === d.id">
-                                            <Button
-                                                size="sm"
-                                                @click="
-                                                    router.patch(
-                                                        `/organization/departments/${d.id}`,
-                                                        {
-                                                            code: editDeptCode,
-                                                            name: editDeptName,
-                                                        },
-                                                        {
-                                                            onSuccess: () => {
-                                                                editingDeptId =
-                                                                    null;
-                                                            },
-                                                        },
-                                                    )
-                                                "
-                                                >Save</Button
-                                            >
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                @click="editingDeptId = null"
-                                                >Cancel</Button
-                                            >
-                                        </template>
-                                        <template v-else>
-                                            <button
-                                                type="button"
-                                                class="text-emerald-700 font-medium underline"
-                                                @click="
-                                                    () => {
-                                                        editingDeptId = d.id;
-                                                        editDeptCode = d.code;
-                                                        editDeptName = d.name;
-                                                    }
-                                                "
-                                            >
-                                                Edit
-                                            </button>
-                                            <button
-                                                type="button"
-                                                class="text-red-600 font-medium underline"
-                                                @click="
-                                                    router.delete(
-                                                        `/organization/departments/${d.id}`,
-                                                    )
-                                                "
-                                            >
-                                                Delete
-                                            </button>
-                                        </template>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                                        <p
+                                            class="font-bold text-sm text-slate-900"
+                                        >
+                                            {{ le.legal_name }}
+                                        </p>
+                                    </div>
+                                    <p class="text-slate-500 mt-1">
+                                        {{ le.code }} · {{ le.country_name }} ·
+                                        {{ le.currency_code }} ({{
+                                            le.timezone
+                                        }})
+                                    </p>
+                                </div>
+                                <div class="space-x-2 shrink-0">
+                                    <button
+                                        type="button"
+                                        class="text-emerald-700 font-medium underline"
+                                        @click="
+                                            () => {
+                                                editingEntityId = le.id;
+                                                editEntityCompanyId =
+                                                    le.company_id ?? '';
+                                                editEntityCode = le.code;
+                                                editEntityName = le.legal_name;
+                                                editEntityTz = le.timezone;
+                                            }
+                                        "
+                                    >
+                                        Edit
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="text-red-600 font-medium underline"
+                                        @click="
+                                            router.delete(
+                                                `/organization/legal-entities/${le.id}`,
+                                            )
+                                        "
+                                    >
+                                        Delete
+                                    </button>
+                                </div>
+                            </template>
+                        </div>
                     </div>
 
                     <div
-                        v-if="departments.last_page > 1"
+                        v-if="legalEntities.last_page > 1"
                         class="flex flex-wrap gap-1 pt-2 text-xs"
                     >
                         <template
-                            v-for="(lnk, i) in departments.links"
+                            v-for="(lnk, i) in legalEntities.links"
                             :key="i"
                         >
                             <Link
@@ -446,7 +555,9 @@ const posForm = useForm({
             <Card v-if="activeSection === 'branches'">
                 <CardHeader>
                     <CardTitle class="text-base"
-                        >Branches & Locations ({{ branches.total }})</CardTitle
+                        >Branches &amp; Locations ({{
+                            branches.total
+                        }})</CardTitle
                     >
                     <CardDescription
                         >Page {{ branches.current_page }} of
@@ -477,7 +588,8 @@ const posForm = useForm({
                                 :key="le.id"
                                 :value="le.id"
                             >
-                                {{ le.code }} - {{ le.legal_name }}
+                                {{ le.company_name }} · {{ le.code }} -
+                                {{ le.legal_name }}
                             </option>
                         </select>
                         <Input
@@ -491,7 +603,7 @@ const posForm = useForm({
                         />
                         <Input
                             v-model="branchForm.timezone"
-                            placeholder="Timezone (Auto from Entity if blank)"
+                            placeholder="Timezone (Auto from Entity)"
                         />
                         <Button
                             type="submit"
@@ -506,7 +618,9 @@ const posForm = useForm({
                                 <tr>
                                     <th class="p-2.5">Code</th>
                                     <th class="p-2.5">Branch Name</th>
-                                    <th class="p-2.5">Legal Entity</th>
+                                    <th class="p-2.5">
+                                        Company / Legal Entity
+                                    </th>
                                     <th class="p-2.5">Timezone</th>
                                     <th class="p-2.5 text-right">Actions</th>
                                 </tr>
@@ -530,9 +644,10 @@ const posForm = useForm({
                                         <span v-else>{{ b.name }}</span>
                                     </td>
                                     <td class="p-2.5">
-                                        <Badge variant="outline">{{
-                                            b.legal_entity_code
-                                        }}</Badge>
+                                        <Badge variant="outline"
+                                            >{{ b.company_name }} ·
+                                            {{ b.legal_entity_code }}</Badge
+                                        >
                                     </td>
                                     <td class="p-2.5 font-mono">
                                         <Input
@@ -629,174 +744,162 @@ const posForm = useForm({
                 </CardContent>
             </Card>
 
-            <!-- 3. LEGAL ENTITIES -->
-            <Card v-if="activeSection === 'entities'">
+            <!-- 3. DEPARTMENTS -->
+            <Card v-if="activeSection === 'departments'">
                 <CardHeader>
                     <CardTitle class="text-base"
-                        >Country Legal Entities & Subsidiaries ({{
-                            legalEntities.total
-                        }})</CardTitle
+                        >Departments ({{ departments.total }})</CardTitle
                     >
                     <CardDescription
-                        >Page {{ legalEntities.current_page }} of
-                        {{ legalEntities.last_page }} · Leave Entity Code blank
-                        to auto-generate (e.g. LE-US-001).</CardDescription
+                        >Page {{ departments.current_page }} of
+                        {{ departments.last_page }} · Add IT, Finance, Accounts
+                        under HQ, and Accounting, Sales, Backoffice under each
+                        Subsidiary.</CardDescription
                     >
                 </CardHeader>
                 <CardContent class="space-y-4">
                     <form
-                        class="grid grid-cols-1 md:grid-cols-6 gap-2 text-xs border-b pb-4"
+                        class="grid grid-cols-1 md:grid-cols-4 gap-2.5 border-b pb-4"
                         @submit.prevent="
-                            leForm.post('/organization/legal-entities', {
-                                onSuccess: () =>
-                                    leForm.reset(
-                                        'code',
-                                        'legal_name',
-                                        'registration_number',
-                                    ),
+                            deptForm.post('/organization/departments', {
+                                onSuccess: () => deptForm.reset('code', 'name'),
                             })
                         "
                     >
                         <select
-                            v-model="leForm.country_id"
-                            class="rounded-md border border-slate-300 px-2 py-2"
+                            v-model="deptForm.legal_entity_id"
+                            class="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                            required
                         >
                             <option
-                                v-for="c in countries ?? []"
-                                :key="c.id"
-                                :value="c.id"
+                                v-for="le in allLegalEntities"
+                                :key="le.id"
+                                :value="le.id"
                             >
-                                {{ c.name }}
-                            </option>
-                        </select>
-                        <select
-                            v-model="leForm.base_currency_id"
-                            class="rounded-md border border-slate-300 px-2 py-2"
-                        >
-                            <option
-                                v-for="cur in currencies ?? []"
-                                :key="cur.id"
-                                :value="cur.id"
-                            >
-                                {{ cur.code }}
+                                {{ le.company_name }} · {{ le.code }}
                             </option>
                         </select>
                         <Input
-                            v-model="leForm.code"
+                            v-model="deptForm.code"
                             placeholder="Code (Auto if blank)"
                         />
                         <Input
-                            v-model="leForm.legal_name"
-                            placeholder="Legal Entity Name *"
+                            v-model="deptForm.name"
+                            placeholder="Department (e.g. Sales, Accounting, IT) *"
                             required
                         />
-                        <Input
-                            v-model="leForm.timezone"
-                            placeholder="Asia/Dhaka"
-                            required
-                        />
-                        <Button type="submit">Create Entity</Button>
+                        <Button
+                            type="submit"
+                            :disabled="allLegalEntities.length === 0"
+                            >Create Department</Button
+                        >
                     </form>
 
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                        <div
-                            v-for="le in legalEntities.data"
-                            :key="le.id"
-                            class="p-3.5 rounded-lg border bg-slate-50 flex items-center justify-between gap-2"
-                        >
-                            <div
-                                v-if="editingEntityId === le.id"
-                                class="flex-1 space-y-1.5"
-                            >
-                                <Input
-                                    v-model="editEntityCode"
-                                    class="h-7 text-xs font-mono"
-                                />
-                                <Input
-                                    v-model="editEntityName"
-                                    class="h-7 text-xs"
-                                />
-                                <Input
-                                    v-model="editEntityTz"
-                                    class="h-7 text-xs"
-                                />
-                                <div class="flex gap-1.5">
-                                    <Button
-                                        size="sm"
-                                        @click="
-                                            router.patch(
-                                                `/organization/legal-entities/${le.id}`,
-                                                {
-                                                    code: editEntityCode,
-                                                    legal_name: editEntityName,
-                                                    timezone: editEntityTz,
-                                                },
-                                                {
-                                                    onSuccess: () => {
-                                                        editingEntityId = null;
-                                                    },
-                                                },
-                                            )
-                                        "
-                                        >Save</Button
-                                    >
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        @click="editingEntityId = null"
-                                        >Cancel</Button
-                                    >
-                                </div>
-                            </div>
-                            <template v-else>
-                                <div>
-                                    <p class="font-bold text-sm text-slate-900">
-                                        {{ le.legal_name }}
-                                    </p>
-                                    <p class="text-slate-500">
-                                        {{ le.code }} · {{ le.country_name }} ·
-                                        {{ le.currency_code }} ({{
-                                            le.timezone
-                                        }})
-                                    </p>
-                                </div>
-                                <div class="space-x-2 shrink-0">
-                                    <button
-                                        type="button"
-                                        class="text-emerald-700 font-medium underline"
-                                        @click="
-                                            () => {
-                                                editingEntityId = le.id;
-                                                editEntityCode = le.code;
-                                                editEntityName = le.legal_name;
-                                                editEntityTz = le.timezone;
-                                            }
-                                        "
-                                    >
-                                        Edit
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="text-red-600 font-medium underline"
-                                        @click="
-                                            router.delete(
-                                                `/organization/legal-entities/${le.id}`,
-                                            )
-                                        "
-                                    >
-                                        Delete
-                                    </button>
-                                </div>
-                            </template>
-                        </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="border-b bg-slate-50 text-slate-600">
+                                <tr>
+                                    <th class="p-2.5">Code</th>
+                                    <th class="p-2.5">Department Name</th>
+                                    <th class="p-2.5">Company / Subsidiary</th>
+                                    <th class="p-2.5">Legal Entity</th>
+                                    <th class="p-2.5 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-for="d in departments.data" :key="d.id">
+                                    <td class="p-2.5 font-mono font-semibold">
+                                        <Input
+                                            v-if="editingDeptId === d.id"
+                                            v-model="editDeptCode"
+                                            class="h-7 text-xs"
+                                        />
+                                        <span v-else>{{ d.code }}</span>
+                                    </td>
+                                    <td class="p-2.5 font-medium">
+                                        <Input
+                                            v-if="editingDeptId === d.id"
+                                            v-model="editDeptName"
+                                            class="h-7 text-xs"
+                                        />
+                                        <span v-else>{{ d.name }}</span>
+                                    </td>
+                                    <td class="p-2.5">
+                                        <Badge variant="secondary">{{
+                                            d.company_name
+                                        }}</Badge>
+                                    </td>
+                                    <td class="p-2.5">
+                                        <Badge variant="outline">{{
+                                            d.legal_entity_code
+                                        }}</Badge>
+                                    </td>
+                                    <td class="p-2.5 text-right space-x-2">
+                                        <template v-if="editingDeptId === d.id">
+                                            <Button
+                                                size="sm"
+                                                @click="
+                                                    router.patch(
+                                                        `/organization/departments/${d.id}`,
+                                                        {
+                                                            code: editDeptCode,
+                                                            name: editDeptName,
+                                                        },
+                                                        {
+                                                            onSuccess: () => {
+                                                                editingDeptId =
+                                                                    null;
+                                                            },
+                                                        },
+                                                    )
+                                                "
+                                                >Save</Button
+                                            >
+                                            <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                @click="editingDeptId = null"
+                                                >Cancel</Button
+                                            >
+                                        </template>
+                                        <template v-else>
+                                            <button
+                                                type="button"
+                                                class="text-emerald-700 font-medium underline"
+                                                @click="
+                                                    () => {
+                                                        editingDeptId = d.id;
+                                                        editDeptCode = d.code;
+                                                        editDeptName = d.name;
+                                                    }
+                                                "
+                                            >
+                                                Edit
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="text-red-600 font-medium underline"
+                                                @click="
+                                                    router.delete(
+                                                        `/organization/departments/${d.id}`,
+                                                    )
+                                                "
+                                            >
+                                                Delete
+                                            </button>
+                                        </template>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
 
                     <div
-                        v-if="legalEntities.last_page > 1"
+                        v-if="departments.last_page > 1"
                         class="flex flex-wrap gap-1 pt-2 text-xs"
                     >
                         <template
-                            v-for="(lnk, i) in legalEntities.links"
+                            v-for="(lnk, i) in departments.links"
                             :key="i"
                         >
                             <Link
@@ -819,7 +922,7 @@ const posForm = useForm({
             <Card v-if="activeSection === 'teams'">
                 <CardHeader>
                     <CardTitle class="text-base"
-                        >Teams & Squads ({{ teams.total }})</CardTitle
+                        >Teams &amp; Squads ({{ teams.total }})</CardTitle
                     >
                     <CardDescription
                         >Page {{ teams.current_page }} of
@@ -845,6 +948,7 @@ const posForm = useForm({
                                 :key="d.id"
                                 :value="d.id"
                             >
+                                {{ d.company_name }} ·
                                 {{ d.legal_entity_code }} · {{ d.name }}
                             </option>
                         </select>
@@ -886,7 +990,8 @@ const posForm = useForm({
                             <span v-else
                                 ><strong>{{ t.code }}</strong> · {{ t.name }}
                                 <span class="text-slate-500"
-                                    >({{ t.legal_entity_code }} ·
+                                    >({{ t.company_name }} ·
+                                    {{ t.legal_entity_code }} ·
                                     {{ t.department_name }})</span
                                 ></span
                             >
@@ -972,9 +1077,8 @@ const posForm = useForm({
             <Card v-if="activeSection === 'positions'">
                 <CardHeader>
                     <CardTitle class="text-base"
-                        >Job Positions ({{ positions.total }}) & Job Grades ({{
-                            jobGrades.length
-                        }})</CardTitle
+                        >Job Positions ({{ positions.total }}) &amp; Job Grades
+                        ({{ jobGrades.length }})</CardTitle
                     >
                     <CardDescription
                         >Page {{ positions.current_page }} of
@@ -1008,7 +1112,7 @@ const posForm = useForm({
                                         :key="le.id"
                                         :value="le.id"
                                     >
-                                        {{ le.code }}
+                                        {{ le.company_name }} · {{ le.code }}
                                     </option>
                                 </select>
                                 <select
@@ -1017,7 +1121,11 @@ const posForm = useForm({
                                 >
                                     <option value="">No Dept</option>
                                     <option
-                                        v-for="d in allDepartments"
+                                        v-for="d in allDepartments.filter(
+                                            (x) =>
+                                                x.legal_entity_id ===
+                                                Number(posForm.legal_entity_id),
+                                        )"
                                         :key="d.id"
                                         :value="d.id"
                                     >
@@ -1046,7 +1154,7 @@ const posForm = useForm({
                                 />
                                 <Input
                                     v-model="posForm.title"
-                                    placeholder="Position Title (e.g. Credentialer) *"
+                                    placeholder="Position Title *"
                                     class="text-xs"
                                     required
                                 />
@@ -1184,7 +1292,7 @@ const posForm = useForm({
                                 <tr>
                                     <th class="p-2.5">Code</th>
                                     <th class="p-2.5">Position Title</th>
-                                    <th class="p-2.5">Entity</th>
+                                    <th class="p-2.5">Company / Entity</th>
                                     <th class="p-2.5">Department</th>
                                     <th class="p-2.5">Grade</th>
                                     <th class="p-2.5 text-right">Actions</th>
@@ -1209,9 +1317,10 @@ const posForm = useForm({
                                         <span v-else>{{ p.title }}</span>
                                     </td>
                                     <td class="p-2.5">
-                                        <Badge variant="outline">{{
-                                            p.legal_entity_code
-                                        }}</Badge>
+                                        <Badge variant="outline"
+                                            >{{ p.company_name }} ·
+                                            {{ p.legal_entity_code }}</Badge
+                                        >
                                     </td>
                                     <td class="p-2.5">
                                         {{ p.department_name ?? "—" }}

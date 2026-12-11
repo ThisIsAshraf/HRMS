@@ -10,6 +10,12 @@ import ApiBackupTab from "@/components/Settings/tabs/ApiBackupTab.vue";
 const props = defineProps<{
     initialTab?: string;
     settings: Record<string, string>;
+    companies?: Array<{
+        id: number;
+        code: string;
+        name: string;
+        company_type: string;
+    }>;
     legalEntities?: Array<{
         id: number;
         code: string;
@@ -30,6 +36,7 @@ const props = defineProps<{
         code: string;
         name: string;
         legal_entity_code: string;
+        company_name?: string;
     }>;
     currencies?: Array<{
         id: number;
@@ -120,6 +127,7 @@ const tabTitles: Record<string, string> = {
                 "
                 :mode="activeTab"
                 :settings="settings"
+                :companies="companies"
                 :legal-entities="legalEntities"
                 :branches="branches"
                 :departments="departments"

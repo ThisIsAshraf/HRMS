@@ -39,43 +39,78 @@ class OrganizationController extends Controller
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
         $perPage = $this->settingsService->perPage();
 
+        $allCompanies = DB::table('companies')
+            ->whereNull('deleted_at')
+            ->select(['id', 'code', 'name', 'company_type', 'parent_company_id'])
+            ->orderByRaw("CASE WHEN company_type = 'parent' THEN 0 ELSE 1 END")
+            ->orderBy('name')
+            ->get();
+
+        $companies = DB::table('companies as c')
+            ->leftJoin('companies as pc', 'pc.id', '=', 'c.parent_company_id')
+            ->whereNull('c.deleted_at')
+            ->select([
+                'c.id',
+                'c.code',
+                'c.name',
+                'c.company_type',
+                'c.parent_company_id',
+                'pc.name as parent_company_name',
+                DB::raw('(SELECT COUNT(*) FROM legal_entities WHERE legal_entities.company_id = c.id AND legal_entities.deleted_at IS NULL) as legal_entities_count'),
+            ])
+            ->orderByRaw("CASE WHEN c.company_type = 'parent' THEN 0 ELSE 1 END")
+            ->orderBy('c.id')
+            ->paginate($perPage, ['*'], 'companies_page')
+            ->withQueryString();
+
         $allLegalEntities = DB::table('legal_entities')
+            ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
             ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
             ->join('currencies', 'currencies.id', '=', 'legal_entities.base_currency_id')
             ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entities.id', $allowedEntityIds))
             ->select([
                 'legal_entities.id',
                 'legal_entities.uuid',
+                'legal_entities.company_id',
                 'legal_entities.code',
                 'legal_entities.legal_name',
                 'legal_entities.timezone',
                 'legal_entities.registration_number',
+                'companies.name as company_name',
+                'companies.company_type',
                 'countries.name as country_name',
                 'currencies.code as currency_code',
             ])
+            ->orderBy('companies.id')
             ->orderBy('legal_entities.id')
             ->get();
 
         $legalEntities = DB::table('legal_entities')
+            ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
             ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
             ->join('currencies', 'currencies.id', '=', 'legal_entities.base_currency_id')
             ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entities.id', $allowedEntityIds))
             ->select([
                 'legal_entities.id',
                 'legal_entities.uuid',
+                'legal_entities.company_id',
                 'legal_entities.code',
                 'legal_entities.legal_name',
                 'legal_entities.timezone',
                 'legal_entities.registration_number',
+                'companies.name as company_name',
+                'companies.company_type',
                 'countries.name as country_name',
                 'currencies.code as currency_code',
             ])
+            ->orderBy('companies.id')
             ->orderBy('legal_entities.id')
             ->paginate($perPage, ['*'], 'entities_page')
             ->withQueryString();
 
         $branches = DB::table('branches')
             ->join('legal_entities', 'legal_entities.id', '=', 'branches.legal_entity_id')
+            ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
             ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('branches.legal_entity_id', $allowedEntityIds))
             ->whereNull('branches.deleted_at')
             ->select([
@@ -87,6 +122,7 @@ class OrganizationController extends Controller
                 'branches.timezone',
                 'branches.is_head_office',
                 'legal_entities.code as legal_entity_code',
+                'companies.name as company_name',
             ])
             ->orderBy('branches.id')
             ->paginate($perPage, ['*'], 'branches_page')
@@ -94,6 +130,7 @@ class OrganizationController extends Controller
 
         $allDepartments = DB::table('departments')
             ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+            ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
             ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
             ->whereNull('departments.deleted_at')
             ->select([
@@ -102,12 +139,15 @@ class OrganizationController extends Controller
                 'departments.code',
                 'departments.name',
                 'legal_entities.code as legal_entity_code',
+                'companies.name as company_name',
             ])
+            ->orderBy('companies.name')
             ->orderBy('departments.name')
             ->get();
 
         $departments = DB::table('departments')
             ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+            ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
             ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
             ->whereNull('departments.deleted_at')
             ->select([
@@ -118,7 +158,9 @@ class OrganizationController extends Controller
                 'departments.code',
                 'departments.name',
                 'legal_entities.code as legal_entity_code',
+                'companies.name as company_name',
             ])
+            ->orderBy('companies.id')
             ->orderBy('departments.id')
             ->paginate($perPage, ['*'], 'departments_page')
             ->withQueryString();
@@ -126,6 +168,7 @@ class OrganizationController extends Controller
         $teams = DB::table('teams')
             ->join('departments', 'departments.id', '=', 'teams.department_id')
             ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+            ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
             ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
             ->whereNull('teams.deleted_at')
             ->select([
@@ -135,6 +178,7 @@ class OrganizationController extends Controller
                 'teams.name',
                 'departments.name as department_name',
                 'legal_entities.code as legal_entity_code',
+                'companies.name as company_name',
             ])
             ->orderBy('teams.id')
             ->paginate($perPage, ['*'], 'teams_page')
@@ -213,6 +257,7 @@ class OrganizationController extends Controller
 
         $positions = DB::table('job_positions')
             ->join('legal_entities', 'legal_entities.id', '=', 'job_positions.legal_entity_id')
+            ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
             ->leftJoin('departments', 'departments.id', '=', 'job_positions.department_id')
             ->leftJoin('job_grades', 'job_grades.id', '=', 'job_positions.job_grade_id')
             ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('job_positions.legal_entity_id', $allowedEntityIds))
@@ -227,6 +272,7 @@ class OrganizationController extends Controller
                 'job_positions.title',
                 'job_positions.headcount_limit as budgeted_headcount',
                 'legal_entities.code as legal_entity_code',
+                'companies.name as company_name',
                 'departments.name as department_name',
                 'job_grades.code as grade_code',
             ])
@@ -235,6 +281,8 @@ class OrganizationController extends Controller
             ->withQueryString();
 
         return Inertia::render('Organization/Index', [
+            'allCompanies' => $allCompanies,
+            'companies' => $companies,
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name', 'default_currency_id', 'default_timezone'])->orderBy('name')->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code', 'name', 'symbol'])->orderBy('code')->get(),
             'paginatedCountries' => DB::table('countries')
@@ -280,6 +328,7 @@ class OrganizationController extends Controller
         $this->scopeService->authorizePermission($user, 'org.manage');
 
         $validated = $request->validate([
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'country_id' => ['required', 'integer', 'exists:countries,id'],
             'base_currency_id' => ['required', 'integer', 'exists:currencies,id'],
             'code' => ['nullable', 'string', 'max:50'],
@@ -288,7 +337,10 @@ class OrganizationController extends Controller
             'registration_number' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $companyId = (int) DB::table('companies')->value('id');
+        $companyId = (int) ($validated['company_id'] ?? 0);
+        if ($companyId === 0) {
+            $companyId = (int) DB::table('companies')->value('id');
+        }
         if ($companyId === 0) {
             $groupId = (int) DB::table('organization_groups')->value('id');
             if ($groupId === 0) {
@@ -306,7 +358,7 @@ class OrganizationController extends Controller
                 'uuid' => (string) Str::uuid(),
                 'organization_group_id' => $groupId,
                 'code' => 'NSG-HQ',
-                'name' => 'Noor Staffing Group',
+                'name' => 'Noor Staffing Group HQ',
                 'company_type' => 'parent',
                 'status' => 'active',
                 'created_at' => now('UTC'),
@@ -344,6 +396,7 @@ class OrganizationController extends Controller
         $this->scopeService->authorizePermission($user, 'org.manage', $id);
 
         $validated = $request->validate([
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'code' => ['nullable', 'string', 'max:50'],
             'legal_name' => ['required', 'string', 'max:255'],
             'timezone' => ['required', 'string', 'max:100'],
@@ -355,6 +408,9 @@ class OrganizationController extends Controller
             'timezone' => trim($validated['timezone']),
             'updated_at' => now('UTC'),
         ];
+        if (! empty($validated['company_id'])) {
+            $update['company_id'] = (int) $validated['company_id'];
+        }
         if (! empty($validated['code'])) {
             $update['code'] = strtoupper(trim($validated['code']));
         }
