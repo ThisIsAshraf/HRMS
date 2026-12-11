@@ -1,0 +1,329 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { Badge } from "@/components/ui/badge";
+
+const props = defineProps<{
+    settings: Record<string, string>;
+    form: Record<string, string>;
+}>();
+
+const previewPage = ref<1 | 2 | 3 | 4>(1);
+
+const orgPrefix = computed(() =>
+    (props.settings.org_prefix || "NSG").toUpperCase(),
+);
+const sampleRef = computed(
+    () => `${orgPrefix.value}-OFR-${new Date().getFullYear()}-0001`,
+);
+
+const interpolate = (text: string): string =>
+    (text || "")
+        .replace(/\{\{candidate_name\}\}/g, "Aiatul Al-Amin Ador")
+        .replace(/\{\{position\}\}/g, "Credentialer")
+        .replace(
+            /\{\{start_date\}\}/g,
+            "Monday, November 10, 2025 at 9:00 am EST (New York)",
+        )
+        .replace(
+            /\{\{reporting_to\}\}/g,
+            "Project Lead, Min Filban and Yeiner Atehortua",
+        )
+        .replace(/\{\{monthly_rate\}\}/g, "USD 350/month")
+        .replace(/\{\{offer_number\}\}/g, sampleRef.value)
+        .replace(
+            /\{\{company_name\}\}/g,
+            props.settings.site_title || "Noor Staffing Group",
+        );
+
+const logoAlignClass = computed(() => {
+    if (props.form.offer_logo_alignment === "left") return "text-left";
+    if (props.form.offer_logo_alignment === "right") return "text-right";
+    return "text-center";
+});
+
+const serifPaperStyle = {
+    fontFamily: "Times New Roman, Times, Georgia, serif",
+};
+</script>
+
+<template>
+    <div
+        class="xl:col-span-5 rounded-xl border border-slate-300 bg-slate-200/80 p-4 space-y-3"
+    >
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <Badge class="bg-slate-900 text-white"
+                >Exact Serif Live Preview — Page {{ previewPage }} of 4</Badge
+            >
+            <div class="flex gap-1">
+                <button
+                    v-for="p in [1, 2, 3, 4] as const"
+                    :key="p"
+                    type="button"
+                    class="px-2.5 py-1 rounded border font-semibold"
+                    :class="
+                        previewPage === p
+                            ? 'bg-sky-600 text-white border-sky-600'
+                            : 'bg-white text-slate-700'
+                    "
+                    @click="previewPage = p"
+                >
+                    Page {{ p }}
+                </button>
+            </div>
+        </div>
+
+        <div
+            class="bg-white shadow-md rounded border border-slate-300 px-8 py-7 text-[11.5px] leading-[1.45] text-black space-y-3 min-h-[760px] flex flex-col justify-between"
+            :style="serifPaperStyle"
+        >
+            <div class="space-y-2.5">
+                <div :class="logoAlignClass" class="pb-1">
+                    <img
+                        v-if="settings.logo_url && form.offer_show_logo === '1'"
+                        :src="settings.logo_url"
+                        alt="Logo"
+                        :style="{
+                            maxHeight: `${form.offer_logo_height}px`,
+                            maxWidth: `${form.offer_logo_width}px`,
+                        }"
+                        class="inline-block object-contain"
+                    />
+                    <div
+                        v-else
+                        class="inline-block px-5 py-1.5 rounded text-white font-sans text-center"
+                        :style="{ backgroundColor: form.offer_heading_color }"
+                    >
+                        <div
+                            class="text-lg font-extrabold tracking-wider leading-none"
+                        >
+                            NOOR
+                        </div>
+                        <div
+                            class="text-[8px] font-bold tracking-widest mt-0.5"
+                        >
+                            STAFFING GROUP
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PAGE 1 -->
+                <template v-if="previewPage === 1">
+                    <div class="flex justify-between font-bold">
+                        <span>{{ form.offer_confidential_label }}</span>
+                        <span class="pr-8">11/05/2025</span>
+                    </div>
+                    <div class="leading-snug pb-1">
+                        <p class="font-bold">Aiatul Al-Amin Ador</p>
+                        <p>60 Agasadek Road, Bangshal, Dhaka 1100</p>
+                        <p>aiatulador75@gmail.com</p>
+                        <p>+88 01799589913</p>
+                    </div>
+                    <p>Dear <strong>Aiatul Al-Amin Ador</strong>,</p>
+                    <p>{{ interpolate(form.offer_intro_p1) }}</p>
+                    <p>{{ interpolate(form.offer_intro_p2) }}</p>
+                    <p>
+                        <strong>{{ form.offer_clause_a_label }}</strong>
+                        {{ interpolate(form.offer_clause_a_body) }}
+                    </p>
+                    <p class="pl-5">
+                        {{ interpolate(form.offer_clause_a_sub1) }}
+                    </p>
+                    <p class="pl-5">
+                        {{ interpolate(form.offer_clause_a_sub2) }}
+                    </p>
+                    <p class="pl-5">
+                        {{ interpolate(form.offer_clause_a_sub3) }}
+                    </p>
+                    <p>
+                        <strong>{{ form.offer_clause_b_label }}</strong>
+                        {{ interpolate(form.offer_clause_b_body) }}
+                    </p>
+                    <p>
+                        <strong>{{ form.offer_clause_c_label }}</strong>
+                        {{ interpolate(form.offer_clause_c_body) }}
+                    </p>
+                    <p>
+                        <strong>{{ form.offer_clause_d_label }}</strong>
+                        {{ interpolate(form.offer_clause_d_body) }}
+                    </p>
+                    <p>
+                        <strong>{{ form.offer_clause_e_label }}</strong>
+                        {{ interpolate(form.offer_clause_e_body) }}
+                    </p>
+                    <p class="pl-5 font-bold underline pt-1">
+                        {{ form.offer_holidays_heading }}
+                    </p>
+                    <p class="pl-5">
+                        <strong>New Year's Day:</strong> January 1, 2025
+                    </p>
+                </template>
+
+                <!-- PAGE 2 -->
+                <template v-if="previewPage === 2">
+                    <div class="pl-5 space-y-0.5">
+                        <p
+                            v-for="(line, idx) in form.offer_holidays_page2
+                                .split('\n')
+                                .filter(Boolean)"
+                            :key="idx"
+                        >
+                            <template v-if="line.includes(':')">
+                                <strong>{{ line.split(":")[0] }}:</strong
+                                >{{ line.slice(line.indexOf(":") + 1) }}
+                            </template>
+                            <template v-else>{{ line }}</template>
+                        </p>
+                        <p class="font-bold">
+                            {{ form.offer_holidays_extra_pto }}
+                        </p>
+                    </div>
+                    <p class="pl-5 pt-1">
+                        {{ interpolate(form.offer_clause_e_probation) }}
+                    </p>
+                    <p
+                        v-for="(nLine, i) in form.offer_clause_e_notice
+                            .split('\n')
+                            .filter(Boolean)"
+                        :key="i"
+                        class="pl-5"
+                    >
+                        {{ nLine }}
+                    </p>
+                    <p>
+                        <strong>{{ form.offer_clause_f_label }}</strong>
+                        {{ interpolate(form.offer_clause_f_body) }}
+                    </p>
+                    <p>
+                        <strong>{{ form.offer_clause_g_label }}</strong>
+                        {{ interpolate(form.offer_clause_g_body) }}
+                    </p>
+                    <p class="pl-5">
+                        {{ interpolate(form.offer_clause_g_sub1) }}
+                    </p>
+                    <p>
+                        <strong>{{ form.offer_clause_h_label }}</strong>
+                        {{ interpolate(form.offer_clause_h_body) }}
+                    </p>
+                </template>
+
+                <!-- PAGE 3 -->
+                <template v-if="previewPage === 3">
+                    <p>
+                        <strong>{{ form.offer_clause_i_label }}</strong>
+                        {{ interpolate(form.offer_clause_i_body) }}
+                    </p>
+                    <p>
+                        <strong>{{ form.offer_clause_j_label }}</strong>
+                        {{ interpolate(form.offer_clause_j_body) }}
+                    </p>
+                    <p class="pl-5">
+                        {{ interpolate(form.offer_clause_j_sub1) }}
+                    </p>
+                    <p class="pl-5">
+                        {{ interpolate(form.offer_clause_j_sub2) }}
+                    </p>
+                    <p class="pt-1">
+                        {{ interpolate(form.offer_closing_legal) }}
+                    </p>
+                    <p>{{ interpolate(form.offer_closing_welcome) }}</p>
+                    <p class="pt-1">{{ form.offer_signer_closing }}</p>
+                    <p class="pt-1">
+                        {{ form.offer_signer_name }}
+                        <em>{{ form.offer_signer_title }}</em>
+                    </p>
+                    <p class="pt-2">
+                        Accepted by: <strong>Aiatul Al-Amin Ador</strong>
+                    </p>
+                    <div class="grid grid-cols-12 gap-3 pt-4">
+                        <div class="col-span-5">
+                            <div
+                                class="border-b border-black h-8 flex items-end italic text-blue-700 text-lg"
+                            >
+                                Aiatul Ador
+                            </div>
+                            <p class="pt-0.5">Signature</p>
+                        </div>
+                        <div class="col-span-4">
+                            <div
+                                class="border-b border-black h-8 flex items-end font-mono text-[10px]"
+                            >
+                                Aiatul Al-amin Ador
+                            </div>
+                            <p class="pt-0.5">Print Name</p>
+                        </div>
+                        <div class="col-span-3">
+                            <div
+                                class="border-b border-black h-8 flex items-end font-mono text-[10px]"
+                            >
+                                Nov-05-2025
+                            </div>
+                            <p class="pt-0.5">Date</p>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- PAGE 4 -->
+                <template v-if="previewPage === 4">
+                    <p class="font-bold text-xs">{{ form.offer_it_title }}</p>
+                    <p>{{ form.offer_it_intro }}</p>
+                    <p class="font-bold">{{ form.offer_it_criteria_intro }}</p>
+                    <ul class="list-disc pl-7 space-y-0.5">
+                        <li
+                            v-for="(line, idx) in form.offer_it_criteria_list
+                                .split('\n')
+                                .filter(Boolean)"
+                            :key="idx"
+                        >
+                            {{ line }}
+                        </li>
+                    </ul>
+                    <p class="font-bold pt-1">
+                        {{ form.offer_it_standards_intro }}
+                    </p>
+                    <ul class="list-disc pl-7 space-y-0.5">
+                        <li
+                            v-for="(line, idx) in form.offer_it_standards_list
+                                .split('\n')
+                                .filter(Boolean)"
+                            :key="idx"
+                        >
+                            {{ line }}
+                        </li>
+                    </ul>
+                    <p class="pt-1">{{ form.offer_it_ack_closing }}</p>
+                    <p class="pt-2">
+                        Acknowledged by: <strong>Aiatul Al-Amin Ador</strong>
+                    </p>
+                    <div class="grid grid-cols-12 gap-3 pt-4">
+                        <div class="col-span-5">
+                            <div
+                                class="border-b border-black h-8 flex items-end italic text-blue-700 text-lg"
+                            >
+                                Aiatul Ador
+                            </div>
+                            <p class="pt-0.5">Signature</p>
+                        </div>
+                        <div class="col-span-4">
+                            <div
+                                class="border-b border-black h-8 flex items-end font-mono text-[10px]"
+                            >
+                                Aiatul Al-amin Ador
+                            </div>
+                            <p class="pt-0.5">Print Name</p>
+                        </div>
+                        <div class="col-span-3">
+                            <div
+                                class="border-b border-black h-8 flex items-end font-mono text-[10px]"
+                            >
+                                Nov-05-2025
+                            </div>
+                            <p class="pt-0.5">Date</p>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <div class="text-center text-[10px] pt-4">{{ previewPage }}</div>
+        </div>
+    </div>
+</template>

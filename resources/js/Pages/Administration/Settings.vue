@@ -1802,9 +1802,7 @@ const scheduleForm = useForm({
                                             >
                                         </p>
                                         <p class="text-slate-500">
-                                            {{
-                                                parseClientMeta(c.scopes).role
-                                            }}
+                                            {{ parseClientMeta(c.scopes).role }}
                                             ·
                                             {{
                                                 parseClientMeta(c.scopes).count
