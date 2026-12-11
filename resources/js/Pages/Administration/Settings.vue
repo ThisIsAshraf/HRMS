@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { router, useForm } from '@inertiajs/vue3';
+import { router, useForm, usePage } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import FileDropzone from '@/components/FileDropzone.vue';
 import { Button } from '@/components/ui/button';
@@ -35,6 +35,15 @@ const props = defineProps<{
     backups: Array<{ id: number; uuid: string; backup_label: string; checksum_sha256: string; status: string; completed_at: string }>;
 }>();
 
+const page = usePage();
+const flashSuccess = computed(() => (page.props.flash as { success?: string } | undefined)?.success ?? '');
+const copiedBanner = ref(false);
+const copyBannerText = async (): Promise<void> => {
+    if (!flashSuccess.value) return;
+    await navigator.clipboard?.writeText(flashSuccess.value);
+    copiedBanner.value = true;
+    setTimeout(() => { copiedBanner.value = false; }, 2500);
+};
 const activeTab = ref<string>(props.initialTab || 'branding');
 watch(() => props.initialTab, (val) => {
     if (val) activeTab.value = val;
@@ -195,6 +204,9 @@ const availableScopes = [
     { key: 'leave:approve', desc: 'Read & Approve Leave and Attendance' },
     { key: 'payroll:read', desc: 'Read Compensation, Runs & Payslips (ERP/Accounting)' },
     { key: 'payroll:write', desc: 'Calculate & Finalize Payroll Runs' },
+    { key: 'approvals:read', desc: 'Read Mobile Manager Approvals Inbox' },
+    { key: 'approvals:write', desc: 'Approve or Reject Workflow Steps via API' },
+    { key: 'recruitment:read', desc: 'Read Open Job Requisitions & Postings' },
     { key: 'recruitment:write', desc: 'Manage Job Requisitions, Candidates & Offers' },
     { key: 'expenses:read', desc: 'Read Expense Claims (ERP/Inventory)' },
     { key: 'expenses:write', desc: 'Submit Expense Claims via API (ERP/Inventory/Mobile)' },
@@ -695,6 +707,10 @@ const scheduleForm = useForm({
 
             <!-- 7. API KEYS & RBAC + EXTERNAL INTEGRATIONS + TELEMETRY -->
             <div v-if="activeTab === 'api'" class="space-y-6">
+                <div v-if="flashSuccess" class="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-950 flex items-center justify-between gap-3">
+                    <span class="font-mono break-all">{{ flashSuccess }}</span>
+                    <Button type="button" size="sm" variant="outline" @click="copyBannerText">{{ copiedBanner ? 'Copied!' : 'Copy' }}</Button>
+                </div>
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <Card>
                         <CardHeader><CardTitle class="text-base">Generate New API & Integration Client Key</CardTitle></CardHeader>
@@ -750,7 +766,7 @@ const scheduleForm = useForm({
                                     <Label>Outbound Webhook Endpoint (Optional — HMAC-SHA256 Signed)</Label>
                                     <Input placeholder="https://erp.example.com/webhooks/hrms" v-model="apiForm.webhook_url"/>
                                     <div class="flex flex-wrap gap-3 pt-1">
-                                        <label v-for="ev in ['*', 'attendance.punched', 'expense.submitted']" :key="ev" class="flex items-center gap-1.5 cursor-pointer">
+                                        <label v-for="ev in ['*', 'employee.hired', 'employee.updated', 'employee.terminated', 'attendance.punched', 'leave.decided', 'expense.submitted', 'expense.decided']" :key="ev" class="flex items-center gap-1.5 cursor-pointer">
                                             <input v-model="selectedWebhookEvents" type="checkbox" :value="ev" />
                                             <span class="font-mono">{{ ev }}</span>
                                         </label>
@@ -816,6 +832,12 @@ GET  /api/v1/employees | /api/v1/employees/{uuid}
 GET  /api/v1/attendance/shifts | /api/v1/attendance/records | POST /api/v1/attendance/clock | POST /api/v1/attendance/bulk-punches
 GET  /api/v1/leave/balances | /api/v1/leave/requests | POST /api/v1/leave/requests
 GET  /api/v1/payroll/runs | /api/v1/payroll/runs/{uuid}/payslips
+POST /api/v1/employees | PATCH /api/v1/employees/{uuid} | POST /api/v1/employees/{uuid}/terminate
+POST /api/v1/auth/mobile-login | GET /api/v1/me | GET /api/v1/approvals | POST /api/v1/approvals/{uuid}/act
+GET  /api/v1/attendance/holidays | GET/POST /api/v1/attendance/timesheets | GET/POST /api/v1/attendance/overtime
+POST /api/v1/leave/requests/{uuid}/decide | POST /api/v1/expenses/claims/{uuid}/decide
+GET  /api/v1/recruitment/openings | POST /api/v1/recruitment/applications | GET /api/v1/recruitment/offboardings
+GET  /api/v1/talent/goals | GET /api/v1/talent/certifications | GET /api/v1/reports/headcount | GET /api/v1/reports/payroll-summary
 GET  /api/v1/expenses/claims | POST /api/v1/expenses/claims
 curl -H "Authorization: Bearer YOUR_TOKEN" "http://localhost:8000/api/v1/employees?per_page=25"</pre>
                     </CardContent>

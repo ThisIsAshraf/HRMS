@@ -7,12 +7,24 @@ namespace App\Http\Controllers\Api\V1;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Attendance\Services\AttendanceManagementService;
 use App\Domains\EmployeeCore\Models\Employment;
+use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
+use App\Domains\Expenses\Models\ExpenseClaim;
+use App\Domains\Expenses\Services\ExpenseManagementService;
+use App\Domains\Identity\Models\User;
+use App\Domains\Leave\Models\LeaveRequest;
 use App\Domains\Leave\Services\LeaveManagementService;
+use App\Domains\Organization\Models\LegalEntity;
+use App\Domains\Recruitment\Models\JobOpening;
+use App\Domains\Recruitment\Services\RecruitmentService;
+use App\Domains\Workflow\Models\WorkflowInstance;
+use App\Domains\Workflow\Services\WorkflowEngineService;
 use App\Http\Controllers\Controller;
 use App\Services\IntegrationWebhookService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -22,6 +34,10 @@ class IntegrationApiController extends Controller
         private readonly SystemSettingsService $settingsService,
         private readonly AttendanceManagementService $attendanceService,
         private readonly LeaveManagementService $leaveService,
+        private readonly EmployeeLifecycleService $lifecycleService,
+        private readonly ExpenseManagementService $expenseService,
+        private readonly RecruitmentService $recruitmentService,
+        private readonly WorkflowEngineService $workflowEngine,
         private readonly IntegrationWebhookService $webhooks,
     ) {}
 
@@ -39,6 +55,108 @@ class IntegrationApiController extends Controller
             'server_time_utc' => now('UTC')->toIso8601String(),
         ]);
     }
+
+    // --- MOBILE APP USER AUTH & /ME ---
+
+    public function mobileLogin(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        /** @var User|null $user */
+        $user = User::where('email', $validated['email'])->where('is_active', true)->first();
+        if ($user === null || ! Hash::check($validated['password'], (string) $user->password)) {
+            return response()->json(['error' => 'invalid_credentials', 'message' => 'Invalid email or password.'], 401);
+        }
+
+        $employment = DB::table('employments')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->where('persons.user_id', $user->id)
+            ->whereNull('employments.deleted_at')
+            ->select([
+                'employments.id',
+                'employments.uuid',
+                'employments.employee_number',
+                'employments.legal_entity_id',
+                'legal_entities.code as legal_entity_code',
+                'persons.first_name',
+                'persons.last_name',
+            ])
+            ->first();
+
+        return response()->json([
+            'data' => [
+                'user' => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                ],
+                'employment' => $employment,
+            ],
+        ]);
+    }
+
+    public function me(Request $request): JsonResponse
+    {
+        $email = trim((string) $request->query('email', ''));
+        $empNum = trim((string) $request->query('employee_number', ''));
+
+        if ($email === '' && $empNum === '') {
+            return response()->json(['error' => 'validation_error', 'message' => 'Provide email or employee_number query parameter.'], 422);
+        }
+
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+
+        $emp = DB::table('employments')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->leftJoin('branches', 'branches.id', '=', 'employments.branch_id')
+            ->leftJoin('departments', 'departments.id', '=', 'employments.department_id')
+            ->leftJoin('job_positions', 'job_positions.id', '=', 'employments.job_position_id')
+            ->whereNull('employments.deleted_at')
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntities))
+            ->when($empNum !== '', fn ($q) => $q->where('employments.employee_number', $empNum))
+            ->when($empNum === '' && $email !== '', fn ($q) => $q->where('persons.work_email', $email))
+            ->select([
+                'employments.id',
+                'employments.uuid',
+                'employments.employee_number',
+                'employments.hire_date',
+                'employments.work_timezone',
+                'legal_entities.code as legal_entity_code',
+                'legal_entities.legal_name as legal_entity_name',
+                'branches.name as branch_name',
+                'departments.name as department_name',
+                'job_positions.title as position_title',
+                'persons.first_name',
+                'persons.last_name',
+                'persons.work_email',
+            ])
+            ->first();
+
+        if ($emp === null) {
+            return response()->json(['error' => 'not_found', 'message' => 'Employee profile not found or outside entity scope.'], 404);
+        }
+
+        $balances = DB::table('leave_entitlements')
+            ->join('leave_types', 'leave_types.id', '=', 'leave_entitlements.leave_type_id')
+            ->where('leave_entitlements.employment_id', $emp->id)
+            ->where('leave_entitlements.leave_year', (int) now('UTC')->format('Y'))
+            ->select(['leave_types.code', 'leave_types.name', 'leave_entitlements.entitled_days', 'leave_entitlements.used_days', 'leave_entitlements.available_balance_days'])
+            ->get();
+
+        return response()->json([
+            'data' => [
+                'profile' => $emp,
+                'leave_balances' => $balances,
+            ],
+        ]);
+    }
+
+    // --- ORGANIZATION (ERP, POS, Inventory, BI) ---
 
     public function entities(Request $request): JsonResponse
     {
@@ -124,6 +242,8 @@ class IntegrationApiController extends Controller
         return $this->paginatedResponse($request, $query->paginate($perPage));
     }
 
+    // --- EMPLOYEES (READ + CREATE + UPDATE + TERMINATE) ---
+
     public function employees(Request $request): JsonResponse
     {
         $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
@@ -133,14 +253,20 @@ class IntegrationApiController extends Controller
         $query = DB::table('employments')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-            ->leftJoin('branches', 'branches.id', '=', 'employments.branch_id')
-            ->leftJoin('departments', 'departments.id', '=', 'employments.department_id')
-            ->leftJoin('job_positions', 'job_positions.id', '=', 'employments.job_position_id')
+            ->leftJoin('employee_assignments as ea', static function ($join): void {
+                $join->on('ea.employment_id', '=', 'employments.id')
+                    ->where('ea.is_primary', '=', true)
+                    ->whereNull('ea.effective_to');
+            })
+            ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
+            ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
+            ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
+            ->leftJoin('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
             ->when(Schema::hasColumn('employments', 'deleted_at'), fn ($q) => $q->whereNull('employments.deleted_at'))
             ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntities))
             ->when($request->filled('entity_id'), fn ($q) => $q->where('employments.legal_entity_id', (int) $request->query('entity_id')))
-            ->when($request->filled('branch_id'), fn ($q) => $q->where('employments.branch_id', (int) $request->query('branch_id')))
-            ->when($request->filled('status'), fn ($q) => $q->where('employments.status', (string) $request->query('status')))
+            ->when($request->filled('branch_id'), fn ($q) => $q->where('ea.branch_id', (int) $request->query('branch_id')))
+            ->when($request->filled('status'), fn ($q) => $q->where('employment_statuses.code', (string) $request->query('status')))
             ->when($search !== '', function ($q) use ($search): void {
                 $q->where(function ($sub) use ($search): void {
                     $sub->where('employments.employee_number', 'like', "%{$search}%")
@@ -153,15 +279,15 @@ class IntegrationApiController extends Controller
                 'employments.id',
                 'employments.uuid',
                 'employments.employee_number',
-                'employments.status',
+                'employment_statuses.code as status',
                 'employments.hire_date',
                 'employments.work_timezone',
                 'employments.legal_entity_id',
                 'legal_entities.code as legal_entity_code',
-                'employments.branch_id',
+                'ea.branch_id',
                 'branches.code as branch_code',
                 'branches.name as branch_name',
-                'employments.department_id',
+                'ea.department_id',
                 'departments.code as department_code',
                 'departments.name as department_name',
                 'job_positions.title as position_title',
@@ -183,14 +309,21 @@ class IntegrationApiController extends Controller
         $emp = DB::table('employments')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-            ->leftJoin('branches', 'branches.id', '=', 'employments.branch_id')
-            ->leftJoin('departments', 'departments.id', '=', 'employments.department_id')
-            ->leftJoin('job_positions', 'job_positions.id', '=', 'employments.job_position_id')
+            ->leftJoin('employee_assignments as ea', static function ($join): void {
+                $join->on('ea.employment_id', '=', 'employments.id')
+                    ->where('ea.is_primary', '=', true)
+                    ->whereNull('ea.effective_to');
+            })
+            ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
+            ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
+            ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
+            ->leftJoin('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
             ->when(Schema::hasColumn('employments', 'deleted_at'), fn ($q) => $q->whereNull('employments.deleted_at'))
             ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntities))
             ->where('employments.uuid', $uuid)
             ->select([
                 'employments.*',
+                'employment_statuses.code as status_code',
                 'legal_entities.code as legal_entity_code',
                 'legal_entities.legal_name as legal_entity_name',
                 'branches.code as branch_code',
@@ -213,6 +346,150 @@ class IntegrationApiController extends Controller
         return response()->json(['data' => $emp]);
     }
 
+    public function employeeStore(Request $request): JsonResponse
+    {
+        return $this->runIdempotent($request, function () use ($request): array {
+            $validated = $request->validate([
+                'first_name' => ['required', 'string', 'max:100'],
+                'last_name' => ['nullable', 'string', 'max:100'],
+                'work_email' => ['nullable', 'email', 'max:255'],
+                'legal_entity_code' => ['required', 'string', 'max:50'],
+                'branch_code' => ['required', 'string', 'max:50'],
+                'department_code' => ['required', 'string', 'max:50'],
+                'position_code' => ['required', 'string', 'max:50'],
+                'employee_number' => ['required', 'string', 'max:50'],
+                'hire_date' => ['nullable', 'date'],
+                'employment_type_code' => ['nullable', 'string', 'max:40'],
+            ]);
+
+            $entity = DB::table('legal_entities')->where('code', $validated['legal_entity_code'])->first();
+            if ($entity === null) {
+                return [422, ['error' => 'invalid_entity', 'message' => 'Unknown legal_entity_code.']];
+            }
+
+            $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+            if (is_array($allowedEntities) && ! in_array((int) $entity->id, $allowedEntities, true)) {
+                return [403, ['error' => 'entity_forbidden', 'message' => 'API client is not authorized for this legal entity.']];
+            }
+
+            $branch = DB::table('branches')->where('legal_entity_id', $entity->id)->where('code', $validated['branch_code'])->first();
+            $dept = DB::table('departments')->where('legal_entity_id', $entity->id)->where('code', $validated['department_code'])->first();
+            $pos = DB::table('job_positions')->where('legal_entity_id', $entity->id)->where('code', $validated['position_code'])->first();
+
+            if ($branch === null || $dept === null || $pos === null) {
+                return [422, ['error' => 'invalid_org_unit', 'message' => 'Invalid branch_code, department_code, or position_code for entity.']];
+            }
+
+            $empTypeId = (int) (DB::table('employment_types')->where('code', $validated['employment_type_code'] ?? 'full_time')->value('id')
+                ?? DB::table('employment_types')->value('id') ?? 1);
+            $actorUserId = (int) (DB::table('users')->where('is_active', true)->value('id') ?? 1);
+
+            $employment = $this->lifecycleService->hireEmployee([
+                'first_name' => $validated['first_name'],
+                'last_name' => $validated['last_name'] ?? null,
+                'work_email' => $validated['work_email'] ?? null,
+                'legal_entity_id' => (int) $entity->id,
+                'employee_number' => $validated['employee_number'],
+                'employment_type_id' => $empTypeId,
+                'hire_date' => $validated['hire_date'] ?? now('UTC')->toDateString(),
+                'branch_id' => (int) $branch->id,
+                'department_id' => (int) $dept->id,
+                'job_position_id' => (int) $pos->id,
+            ], $actorUserId);
+
+            $this->webhooks->dispatch('employee.hired', [
+                'uuid' => $employment->uuid,
+                'employee_number' => $employment->employee_number,
+                'legal_entity_code' => $entity->code,
+                'first_name' => $validated['first_name'],
+                'last_name' => $validated['last_name'] ?? null,
+            ], (int) $entity->id);
+
+            return [201, ['message' => 'Employee onboarded via API.', 'data' => ['uuid' => $employment->uuid, 'employee_number' => $employment->employee_number]]];
+        });
+    }
+
+    public function employeeUpdate(Request $request, string $uuid): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $employment = Employment::where('uuid', $uuid)
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('legal_entity_id', $allowedEntities))
+            ->first();
+
+        if ($employment === null) {
+            return response()->json(['error' => 'not_found', 'message' => 'Employee not found or outside entity scope.'], 404);
+        }
+
+        $validated = $request->validate([
+            'preferred_name' => ['nullable', 'string', 'max:100'],
+            'work_email' => ['nullable', 'email', 'max:255'],
+            'mobile_phone' => ['nullable', 'string', 'max:50'],
+            'status_code' => ['nullable', 'string', 'exists:employment_statuses,code'],
+        ]);
+
+        $personUpdates = array_filter([
+            'preferred_name' => $validated['preferred_name'] ?? null,
+            'work_email' => $validated['work_email'] ?? null,
+            'mobile_phone' => $validated['mobile_phone'] ?? null,
+        ], static fn ($v) => $v !== null);
+
+        if ($personUpdates !== []) {
+            $personUpdates['updated_at'] = now('UTC');
+            DB::table('persons')->where('id', $employment->person_id)->update($personUpdates);
+        }
+
+        if (! empty($validated['status_code'])) {
+            $statusId = (int) DB::table('employment_statuses')->where('code', $validated['status_code'])->value('id');
+            $employment->update(['employment_status_id' => $statusId]);
+        }
+
+        $this->webhooks->dispatch('employee.updated', [
+            'uuid' => $employment->uuid,
+            'employee_number' => $employment->employee_number,
+            'updated_fields' => array_keys($validated),
+        ], (int) $employment->legal_entity_id);
+
+        return response()->json(['message' => 'Employee updated.', 'data' => ['uuid' => $employment->uuid, 'employee_number' => $employment->employee_number]]);
+    }
+
+    public function employeeTerminate(Request $request, string $uuid): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $employment = Employment::where('uuid', $uuid)
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('legal_entity_id', $allowedEntities))
+            ->first();
+
+        if ($employment === null) {
+            return response()->json(['error' => 'not_found', 'message' => 'Employee not found or outside entity scope.'], 404);
+        }
+
+        $validated = $request->validate([
+            'last_working_date' => ['required', 'date'],
+            'remarks' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $reasonId = (int) (DB::table('termination_reasons')->value('id') ?? 1);
+        $actorUserId = (int) (DB::table('users')->where('is_active', true)->value('id') ?? 1);
+
+        $this->lifecycleService->terminateEmployment($employment, [
+            'termination_reason_id' => $reasonId,
+            'last_working_date' => $validated['last_working_date'],
+            'termination_effective_date' => $validated['last_working_date'],
+            'is_eligible_for_rehire' => true,
+            'remarks' => $validated['remarks'] ?? 'Terminated via API',
+        ], $actorUserId);
+
+        $this->webhooks->dispatch('employee.terminated', [
+            'uuid' => $employment->uuid,
+            'employee_number' => $employment->employee_number,
+            'last_working_date' => $validated['last_working_date'],
+        ], (int) $employment->legal_entity_id);
+
+        return response()->json(['message' => 'Employee terminated.', 'data' => ['uuid' => $employment->uuid, 'employee_number' => $employment->employee_number]]);
+    }
+
+    // --- ATTENDANCE, SHIFTS, HOLIDAYS, TIMESHEETS & OVERTIME ---
+
     public function shifts(Request $request): JsonResponse
     {
         $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
@@ -223,6 +500,30 @@ class IntegrationApiController extends Controller
             ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('shifts.legal_entity_id', $allowedEntities))
             ->select(['shifts.*', 'legal_entities.code as legal_entity_code'])
             ->orderBy('shifts.id');
+
+        return $this->paginatedResponse($request, $query->paginate($perPage));
+    }
+
+    public function holidays(Request $request): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $perPage = $this->resolvePerPage($request);
+
+        $query = DB::table('public_holidays')
+            ->join('holiday_calendars', 'holiday_calendars.id', '=', 'public_holidays.holiday_calendar_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'holiday_calendars.legal_entity_id')
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('holiday_calendars.legal_entity_id', $allowedEntities))
+            ->when($request->filled('year'), fn ($q) => $q->where('holiday_calendars.calendar_year', (int) $request->query('year')))
+            ->select([
+                'public_holidays.id',
+                'public_holidays.holiday_date',
+                'public_holidays.name',
+                'public_holidays.holiday_type',
+                'holiday_calendars.calendar_year',
+                'holiday_calendars.weekend_days',
+                'legal_entities.code as legal_entity_code',
+            ])
+            ->orderBy('public_holidays.holiday_date');
 
         return $this->paginatedResponse($request, $query->paginate($perPage));
     }
@@ -268,7 +569,7 @@ class IntegrationApiController extends Controller
             }
 
             $tsUtc = ! empty($validated['occurred_at_utc'])
-                ? \Carbon\CarbonImmutable::parse((string) $validated['occurred_at_utc'], 'UTC')->toDateTimeString()
+                ? CarbonImmutable::parse((string) $validated['occurred_at_utc'], 'UTC')->toDateTimeString()
                 : now('UTC')->toDateTimeString();
 
             $source = (string) ($validated['source'] ?? $request->attributes->get('api_system_type', 'api_integration'));
@@ -320,7 +621,7 @@ class IntegrationApiController extends Controller
                 }
 
                 $tsUtc = ! empty($item['occurred_at_utc'])
-                    ? \Carbon\CarbonImmutable::parse((string) $item['occurred_at_utc'], 'UTC')->toDateTimeString()
+                    ? CarbonImmutable::parse((string) $item['occurred_at_utc'], 'UTC')->toDateTimeString()
                     : now('UTC')->toDateTimeString();
                 $source = (string) ($item['source'] ?? 'pos_bulk');
 
@@ -336,6 +637,102 @@ class IntegrationApiController extends Controller
             return [200, ['data' => $results]];
         });
     }
+
+    public function timesheets(Request $request): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $perPage = $this->resolvePerPage($request);
+
+        $query = DB::table('timesheets')
+            ->join('employments', 'employments.id', '=', 'timesheets.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntities))
+            ->select(['timesheets.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
+            ->orderByDesc('timesheets.id');
+
+        return $this->paginatedResponse($request, $query->paginate($perPage));
+    }
+
+    public function createTimesheet(Request $request): JsonResponse
+    {
+        return $this->runIdempotent($request, function () use ($request): array {
+            $validated = $request->validate([
+                'employee_number' => ['required', 'string', 'max:80'],
+                'period_start_date' => ['required', 'date'],
+                'period_end_date' => ['required', 'date', 'after_or_equal:period_start_date'],
+                'total_regular_hours' => ['required', 'numeric', 'min:0'],
+                'total_overtime_hours' => ['nullable', 'numeric', 'min:0'],
+            ]);
+
+            $employment = $this->resolveScopedEmployment($request, $validated['employee_number']);
+            if ($employment === null) {
+                return [404, ['error' => 'not_found', 'message' => 'Employee not found or outside entity scope.']];
+            }
+
+            $uuid = (string) Str::uuid();
+            DB::table('timesheets')->insert([
+                'uuid' => $uuid,
+                'employment_id' => $employment->id,
+                'period_start_date' => $validated['period_start_date'],
+                'period_end_date' => $validated['period_end_date'],
+                'total_regular_hours' => $validated['total_regular_hours'],
+                'total_overtime_hours' => $validated['total_overtime_hours'] ?? 0,
+                'status' => 'submitted',
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+
+            return [201, ['message' => 'Timesheet submitted.', 'data' => ['uuid' => $uuid]]];
+        });
+    }
+
+    public function overtimeRequests(Request $request): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $perPage = $this->resolvePerPage($request);
+
+        $query = DB::table('overtime_requests')
+            ->join('employments', 'employments.id', '=', 'overtime_requests.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntities))
+            ->select(['overtime_requests.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
+            ->orderByDesc('overtime_requests.id');
+
+        return $this->paginatedResponse($request, $query->paginate($perPage));
+    }
+
+    public function createOvertimeRequest(Request $request): JsonResponse
+    {
+        return $this->runIdempotent($request, function () use ($request): array {
+            $validated = $request->validate([
+                'employee_number' => ['required', 'string', 'max:80'],
+                'overtime_date' => ['required', 'date'],
+                'requested_hours' => ['required', 'numeric', 'min:0.5', 'max:24'],
+                'reason' => ['nullable', 'string', 'max:500'],
+            ]);
+
+            $employment = $this->resolveScopedEmployment($request, $validated['employee_number']);
+            if ($employment === null) {
+                return [404, ['error' => 'not_found', 'message' => 'Employee not found or outside entity scope.']];
+            }
+
+            $uuid = (string) Str::uuid();
+            DB::table('overtime_requests')->insert([
+                'uuid' => $uuid,
+                'employment_id' => $employment->id,
+                'overtime_date' => $validated['overtime_date'],
+                'requested_hours' => $validated['requested_hours'],
+                'reason' => $validated['reason'] ?? 'Overtime via API',
+                'status' => 'pending',
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+
+            return [201, ['message' => 'Overtime request submitted.', 'data' => ['uuid' => $uuid]]];
+        });
+    }
+
+    // --- LEAVE (READ, SUBMIT & APPROVE/REJECT) ---
 
     public function leaveBalances(Request $request): JsonResponse
     {
@@ -424,6 +821,82 @@ class IntegrationApiController extends Controller
         });
     }
 
+    public function decideLeaveRequest(Request $request, string $uuid): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $leaveRequest = LeaveRequest::with('employment')->where('uuid', $uuid)->first();
+
+        if ($leaveRequest === null || ($leaveRequest->employment && is_array($allowedEntities) && ! in_array((int) $leaveRequest->employment->legal_entity_id, $allowedEntities, true))) {
+            return response()->json(['error' => 'not_found', 'message' => 'Leave request not found or outside entity scope.'], 404);
+        }
+
+        $validated = $request->validate([
+            'decision' => ['required', 'in:approved,rejected'],
+            'comments' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $actorUserId = (int) (DB::table('users')->where('is_active', true)->value('id') ?? 1);
+        $this->leaveService->decideLeaveRequest($leaveRequest, $validated['decision'], $actorUserId, $validated['comments'] ?? null);
+
+        $this->webhooks->dispatch('leave.decided', [
+            'uuid' => $leaveRequest->uuid,
+            'decision' => $validated['decision'],
+            'employee_number' => $leaveRequest->employment?->employee_number,
+        ], $leaveRequest->employment ? (int) $leaveRequest->employment->legal_entity_id : null);
+
+        return response()->json(['message' => "Leave request {$validated['decision']}.", 'data' => ['uuid' => $leaveRequest->uuid, 'status' => $validated['decision']]]);
+    }
+
+    // --- APPROVALS INBOX (MOBILE MANAGER APP) ---
+
+    public function approvalsIndex(Request $request): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $perPage = $this->resolvePerPage($request);
+
+        $query = DB::table('workflow_instances')
+            ->join('workflow_versions', 'workflow_versions.id', '=', 'workflow_instances.workflow_version_id')
+            ->join('workflows', 'workflows.id', '=', 'workflow_versions.workflow_id')
+            ->leftJoin('users as initiator', 'initiator.id', '=', 'workflow_instances.initiated_by_user_id')
+            ->when(is_array($allowedEntities) && Schema::hasColumn('workflow_instances', 'legal_entity_id'), fn ($q) => $q->whereIn('workflow_instances.legal_entity_id', $allowedEntities))
+            ->when($request->filled('status'), fn ($q) => $q->where('workflow_instances.status', (string) $request->query('status')))
+            ->select([
+                'workflow_instances.id',
+                'workflow_instances.uuid',
+                'workflow_instances.subject_type',
+                'workflow_instances.subject_id',
+                'workflow_instances.current_step_order',
+                'workflow_instances.status',
+                'workflow_instances.created_at',
+                'workflows.name as workflow_name',
+                'workflows.module',
+                'initiator.name as initiator_name',
+            ])
+            ->orderByDesc('workflow_instances.id');
+
+        return $this->paginatedResponse($request, $query->paginate($perPage));
+    }
+
+    public function actOnApproval(Request $request, string $uuid): JsonResponse
+    {
+        $instance = WorkflowInstance::where('uuid', $uuid)->first();
+        if ($instance === null) {
+            return response()->json(['error' => 'not_found', 'message' => 'Workflow instance not found.'], 404);
+        }
+
+        $validated = $request->validate([
+            'decision' => ['required', 'in:approved,rejected'],
+            'comments' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $actorUserId = (int) (DB::table('users')->where('is_active', true)->value('id') ?? 1);
+        $this->workflowEngine->actOnStep($instance, $actorUserId, $validated['decision'], $validated['comments'] ?? null);
+
+        return response()->json(['message' => "Approval step {$validated['decision']}.", 'data' => ['uuid' => $instance->uuid]]);
+    }
+
+    // --- PAYROLL (ERP / ACCOUNTING SYNC) ---
+
     public function payrollRuns(Request $request): JsonResponse
     {
         $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
@@ -473,6 +946,8 @@ class IntegrationApiController extends Controller
         return $this->paginatedResponse($request, $query->paginate($perPage));
     }
 
+    // --- EXPENSES (READ, SUBMIT & APPROVE) ---
+
     public function expenseClaims(Request $request): JsonResponse
     {
         $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
@@ -501,9 +976,8 @@ class IntegrationApiController extends Controller
                 'employee_number' => ['required', 'string', 'max:80'],
                 'title' => ['required', 'string', 'max:180'],
                 'amount' => ['required', 'numeric', 'min:0.01'],
-                'currency_code' => ['nullable', 'string', 'max:10'],
                 'expense_date' => ['nullable', 'date'],
-                'notes' => ['nullable', 'string', 'max:1000'],
+                'description' => ['nullable', 'string', 'max:1000'],
             ]);
 
             $employment = $this->resolveScopedEmployment($request, $validated['employee_number']);
@@ -511,40 +985,204 @@ class IntegrationApiController extends Controller
                 return [404, ['error' => 'not_found', 'message' => 'Employee not found or outside entity scope.']];
             }
 
-            $uuid = (string) Str::uuid();
-            $seq = ((int) DB::table('expense_claims')->max('id')) + 1;
-            $claimNumber = $this->settingsService->formatDocumentNumber('EXP', $seq);
+            /** @var LegalEntity $entity */
+            $entity = LegalEntity::findOrFail($employment->legal_entity_id);
+            $categoryId = (int) (DB::table('expense_categories')->where('is_active', true)->value('id') ?? 1);
+            $actorUserId = (int) (DB::table('users')->where('is_active', true)->value('id') ?? 1);
 
-            $payload = [
-                'uuid' => $uuid,
-                'employment_id' => $employment->id,
-                'claim_number' => $claimNumber,
-                'title' => $validated['title'],
-                'total_claimed_amount' => round((float) $validated['amount'], 2),
-                'currency_code' => strtoupper((string) ($validated['currency_code'] ?? 'USD')),
-                'expense_date' => $validated['expense_date'] ?? now('UTC')->toDateString(),
-                'notes' => $validated['notes'] ?? '',
-                'status' => 'submitted',
-                'created_at' => now('UTC'),
-                'updated_at' => now('UTC'),
-            ];
-
-            $columns = Schema::getColumnListing('expense_claims');
-            $filtered = array_intersect_key($payload, array_flip($columns));
-            $id = DB::table('expense_claims')->insertGetId($filtered);
+            $claim = $this->expenseService->submitClaim(
+                $employment,
+                $entity->base_currency_id,
+                $validated['title'],
+                [[
+                    'expense_category_id' => $categoryId,
+                    'expense_date' => $validated['expense_date'] ?? now('UTC')->toDateString(),
+                    'description' => $validated['description'] ?? $validated['title'],
+                    'claimed_amount' => $validated['amount'],
+                ]],
+                $actorUserId
+            );
 
             $this->webhooks->dispatch('expense.submitted', [
-                'id' => $id,
-                'uuid' => $uuid,
-                'claim_number' => $claimNumber,
+                'id' => $claim->id,
+                'uuid' => $claim->uuid,
+                'claim_number' => $claim->claim_number,
                 'employee_number' => $employment->employee_number,
-                'amount' => $payload['total_claimed_amount'],
-                'currency_code' => $payload['currency_code'],
+                'amount' => $claim->total_claimed_amount,
             ], (int) $employment->legal_entity_id);
 
-            return [201, ['message' => 'Expense claim submitted.', 'data' => ['id' => $id, 'uuid' => $uuid, 'claim_number' => $claimNumber]]];
+            return [201, ['message' => 'Expense claim submitted.', 'data' => ['id' => $claim->id, 'uuid' => $claim->uuid, 'claim_number' => $claim->claim_number]]];
         });
     }
+
+    public function decideExpenseClaim(Request $request, string $uuid): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $claim = ExpenseClaim::with('employment')->where('uuid', $uuid)->first();
+
+        if ($claim === null || ($claim->employment && is_array($allowedEntities) && ! in_array((int) $claim->employment->legal_entity_id, $allowedEntities, true))) {
+            return response()->json(['error' => 'not_found', 'message' => 'Expense claim not found or outside entity scope.'], 404);
+        }
+
+        $validated = $request->validate([
+            'decision' => ['required', 'in:approved,rejected'],
+        ]);
+
+        $actorUserId = (int) (DB::table('users')->where('is_active', true)->value('id') ?? 1);
+        if ($validated['decision'] === 'approved') {
+            $this->expenseService->approveAndQueueReimbursement($claim, $actorUserId, 'with_payroll');
+        } else {
+            $claim->update(['status' => 'rejected']);
+        }
+
+        $this->webhooks->dispatch('expense.decided', [
+            'uuid' => $claim->uuid,
+            'claim_number' => $claim->claim_number,
+            'decision' => $validated['decision'],
+        ], $claim->employment ? (int) $claim->employment->legal_entity_id : null);
+
+        return response()->json(['message' => "Expense claim {$validated['decision']}.", 'data' => ['uuid' => $claim->uuid, 'status' => $validated['decision']]]);
+    }
+
+    // --- RECRUITMENT & OFFBOARDING (CAREERS PORTAL & INVENTORY/IT CLEARANCE) ---
+
+    public function recruitmentOpenings(Request $request): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $perPage = $this->resolvePerPage($request);
+
+        $query = DB::table('job_openings')
+            ->join('job_requisitions', 'job_requisitions.id', '=', 'job_openings.job_requisition_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'job_requisitions.legal_entity_id')
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntities))
+            ->select(['job_openings.*', 'job_requisitions.requisition_code', 'legal_entities.code as legal_entity_code'])
+            ->orderByDesc('job_openings.id');
+
+        return $this->paginatedResponse($request, $query->paginate($perPage));
+    }
+
+    public function submitRecruitmentApplication(Request $request): JsonResponse
+    {
+        return $this->runIdempotent($request, function () use ($request): array {
+            $validated = $request->validate([
+                'job_opening_id' => ['required', 'integer', 'exists:job_openings,id'],
+                'first_name' => ['required', 'string', 'max:100'],
+                'last_name' => ['nullable', 'string', 'max:100'],
+                'primary_email' => ['required', 'email', 'max:191'],
+                'source' => ['nullable', 'string', 'max:80'],
+            ]);
+
+            $opening = JobOpening::findOrFail((int) $validated['job_opening_id']);
+            $application = $this->recruitmentService->submitApplication($opening, $validated);
+
+            return [201, ['message' => 'Candidate application submitted.', 'data' => ['id' => $application->id, 'uuid' => $application->uuid]]];
+        });
+    }
+
+    public function offboardings(Request $request): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $perPage = $this->resolvePerPage($request);
+
+        $query = DB::table('employee_offboarding')
+            ->join('employments', 'employments.id', '=', 'employee_offboarding.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntities))
+            ->select([
+                'employee_offboarding.*',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+            ])
+            ->orderByDesc('employee_offboarding.id');
+
+        return $this->paginatedResponse($request, $query->paginate($perPage));
+    }
+
+    // --- PERFORMANCE, CERTIFICATIONS & BI ANALYTICS REPORTS ---
+
+    public function talentGoals(Request $request): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $perPage = $this->resolvePerPage($request);
+
+        $query = DB::table('performance_goals')
+            ->join('employments', 'employments.id', '=', 'performance_goals.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntities))
+            ->select(['performance_goals.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
+            ->orderByDesc('performance_goals.id');
+
+        return $this->paginatedResponse($request, $query->paginate($perPage));
+    }
+
+    public function certifications(Request $request): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+        $perPage = $this->resolvePerPage($request);
+
+        $query = DB::table('employee_certifications')
+            ->join('employments', 'employments.id', '=', 'employee_certifications.employment_id')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntities))
+            ->select(['employee_certifications.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
+            ->orderByDesc('employee_certifications.id');
+
+        return $this->paginatedResponse($request, $query->paginate($perPage));
+    }
+
+    public function headcountReport(Request $request): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+
+        $rows = DB::table('employments')
+            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
+            ->whereNull('employments.deleted_at')
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntities))
+            ->groupBy('legal_entities.code', 'legal_entities.legal_name', 'employment_statuses.code')
+            ->select([
+                'legal_entities.code as legal_entity_code',
+                'legal_entities.legal_name',
+                'employment_statuses.code as status',
+                DB::raw('COUNT(*) as headcount'),
+            ])
+            ->get();
+
+        return response()->json([
+            'data' => $rows,
+            'meta' => [
+                'entity_scope' => $allowedEntities === null ? 'all_entities' : $allowedEntities,
+                'server_time_utc' => now('UTC')->toIso8601String(),
+            ],
+        ]);
+    }
+
+    public function payrollSummaryReport(Request $request): JsonResponse
+    {
+        $allowedEntities = $request->attributes->get('api_allowed_entity_ids');
+
+        $rows = DB::table('payroll_runs')
+            ->join('legal_entities', 'legal_entities.id', '=', 'payroll_runs.legal_entity_id')
+            ->when(is_array($allowedEntities), fn ($q) => $q->whereIn('payroll_runs.legal_entity_id', $allowedEntities))
+            ->groupBy('legal_entities.code', 'payroll_runs.status')
+            ->select([
+                'legal_entities.code as legal_entity_code',
+                'payroll_runs.status',
+                DB::raw('COUNT(*) as run_count'),
+            ])
+            ->get();
+
+        return response()->json([
+            'data' => $rows,
+            'meta' => [
+                'entity_scope' => $allowedEntities === null ? 'all_entities' : $allowedEntities,
+                'server_time_utc' => now('UTC')->toIso8601String(),
+            ],
+        ]);
+    }
+
+    // --- HELPERS ---
 
     private function resolvePerPage(Request $request): int
     {

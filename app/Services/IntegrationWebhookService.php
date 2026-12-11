@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Jobs\DeliverIntegrationWebhookJob;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
 class IntegrationWebhookService
 {
     /**
-     * Dispatch signed JSON webhooks to active API clients subscribed to $eventName.
+     * Queue signed JSON webhooks to all active API clients subscribed to $eventName.
      *
      * @param  array<string, mixed>  $data
      */
@@ -40,11 +41,13 @@ class IntegrationWebhookService
                 continue;
             }
 
-            $this->sendToClient($client, $eventName, $data);
+            DeliverIntegrationWebhookJob::dispatch((int) $client->id, $eventName, $data);
         }
     }
 
     /**
+     * Immediate synchronous ping (used by Admin Panel "Ping" button).
+     *
      * @param  array<string, mixed>  $data
      * @return array{ok: bool, status: string}
      */
