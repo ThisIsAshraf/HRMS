@@ -43,6 +43,7 @@ class PayrollController extends Controller
         $this->scopeService->authorizePermission($user, 'compensation.view');
 
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+        $workEmailTypeId = (int) (DB::table('contact_types')->where('code', 'work_email')->value('id') ?? 0);
 
         return Inertia::render('Payroll/Index', [
             'compensationComponents' => DB::table('employee_compensation_components')
@@ -73,9 +74,9 @@ class PayrollController extends Controller
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
                 ->leftJoin('users', 'users.person_id', '=', 'persons.id')
-                ->leftJoin('person_contacts', function ($join): void {
-                    $join->on('person_contacts.person_id', '=', 'persons.id')
-                        ->where('person_contacts.contact_type', '=', 'work_email');
+                ->leftJoin('person_contact_details', function ($join) use ($workEmailTypeId): void {
+                    $join->on('person_contact_details.person_id', '=', 'persons.id')
+                        ->where('person_contact_details.contact_type_id', '=', $workEmailTypeId);
                 })
                 ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNull('employments.deleted_at')
@@ -86,7 +87,7 @@ class PayrollController extends Controller
                     'persons.first_name',
                     'persons.last_name',
                     'legal_entities.code as legal_entity_code',
-                    DB::raw('COALESCE(person_contacts.value, users.email, "") as work_email'),
+                    DB::raw('COALESCE(person_contact_details.value, users.email, "") as work_email'),
                 ])
                 ->orderBy('employments.employee_number')
                 ->get(),
@@ -140,9 +141,9 @@ class PayrollController extends Controller
                 ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
                 ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
                 ->leftJoin('users', 'users.person_id', '=', 'persons.id')
-                ->leftJoin('person_contacts', function ($join): void {
-                    $join->on('person_contacts.person_id', '=', 'persons.id')
-                        ->where('person_contacts.contact_type', '=', 'work_email');
+                ->leftJoin('person_contact_details', function ($join) use ($workEmailTypeId): void {
+                    $join->on('person_contact_details.person_id', '=', 'persons.id')
+                        ->where('person_contact_details.contact_type_id', '=', $workEmailTypeId);
                 })
                 ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
@@ -162,7 +163,7 @@ class PayrollController extends Controller
                     'payroll_items.calculation_trace',
                     'currencies.code as currency_code',
                     'currencies.symbol as currency_symbol',
-                    DB::raw('COALESCE(person_contacts.value, users.email, "") as work_email'),
+                    DB::raw('COALESCE(person_contact_details.value, users.email, "") as work_email'),
                 ])
                 ->orderByDesc('payslips.id')
                 ->paginate($this->settingsService->perPage(), ['*'], 'payslips_page')

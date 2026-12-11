@@ -222,6 +222,8 @@ class PayslipDocumentService
      */
     public function buildPdfBundle(string $uuid): array
     {
+        $workEmailTypeId = (int) (DB::table('contact_types')->where('code', 'work_email')->value('id') ?? 0);
+
         $payslip = DB::table('payslips')
             ->join('employments', 'employments.id', '=', 'payslips.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -229,9 +231,9 @@ class PayslipDocumentService
             ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
             ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
             ->leftJoin('users', 'users.person_id', '=', 'persons.id')
-            ->leftJoin('person_contacts', function ($join): void {
-                $join->on('person_contacts.person_id', '=', 'persons.id')
-                    ->where('person_contacts.contact_type', '=', 'work_email');
+            ->leftJoin('person_contact_details', function ($join) use ($workEmailTypeId): void {
+                $join->on('person_contact_details.person_id', '=', 'persons.id')
+                    ->where('person_contact_details.contact_type_id', '=', $workEmailTypeId);
             })
             ->where('payslips.uuid', $uuid)
             ->select([
@@ -255,7 +257,7 @@ class PayslipDocumentService
                 'payroll_items.calculation_trace',
                 'currencies.code as currency_code',
                 'currencies.symbol as currency_symbol',
-                DB::raw('COALESCE(person_contacts.value, users.email, "") as recipient_email'),
+                DB::raw('COALESCE(person_contact_details.value, users.email, "") as recipient_email'),
             ])
             ->first();
 
