@@ -5,7 +5,13 @@ import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
 const props = defineProps<{
@@ -37,6 +43,8 @@ const props = defineProps<{
         checksum_sha256: string;
         status: string;
         completed_at: string;
+        file_exists?: boolean;
+        size_human?: string;
     }>;
 }>();
 
@@ -126,18 +134,35 @@ const parseClientMeta = (
     }
 };
 
+const orgPrefix = computed(() =>
+    (props.settings.org_prefix || "nsg").toLowerCase(),
+);
 const backupForm = useForm({
-    backup_label: `nsg_hrms_backup_${new Date().toISOString().slice(0, 10).replace(/-/g, "")}`,
+    backup_label: `${orgPrefix.value}_hrms_backup_${new Date().toISOString().slice(0, 10).replace(/-/g, "")}`,
 });
 const restoreUploadForm = useForm<{
     backup_file: File | null;
     restore_attachments: boolean;
-}>({ backup_file: null, restore_attachments: true });
+}>({
+    backup_file: null,
+    restore_attachments: true,
+});
 const scheduleForm = useForm({
     backup_frequency: props.settings.backup_frequency ?? "daily",
     backup_hour: props.settings.backup_hour ?? "02:00",
     backup_retention_days: Number(props.settings.backup_retention_days ?? 30),
 });
+
+const confirmRestore = (uuid: string, label: string): void => {
+    if (
+        !window.confirm(
+            `Restore database and attachments from '${label}'? Current table rows will be replaced with the snapshot data.`,
+        )
+    ) {
+        return;
+    }
+    router.post(`/administration/settings/backups/${uuid}/restore`);
+};
 </script>
 
 <template>
@@ -281,11 +306,16 @@ const scheduleForm = useForm({
     <div v-else class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div class="space-y-6">
             <Card>
-                <CardHeader
-                    ><CardTitle class="text-base"
-                        >On-Demand Snapshot</CardTitle
-                    ></CardHeader
-                >
+                <CardHeader>
+                    <CardTitle class="text-base"
+                        >On-Demand Full Snapshot</CardTitle
+                    >
+                    <CardDescription
+                        >Captures all MySQL tables, system settings, and
+                        uploaded branding/storage files with SHA-256
+                        verification.</CardDescription
+                    >
+                </CardHeader>
                 <CardContent>
                     <form
                         class="flex gap-2"
@@ -293,26 +323,35 @@ const scheduleForm = useForm({
                             backupForm.post('/administration/settings/backups')
                         "
                     >
-                        <Input
-                            required
-                            v-model="backupForm.backup_label"
-                        /><Button type="submit">Create Backup Now</Button>
+                        <Input required v-model="backupForm.backup_label" />
+                        <Button type="submit" :disabled="backupForm.processing"
+                            >Create Backup Now</Button
+                        >
                     </form>
                 </CardContent>
             </Card>
+
             <Card>
-                <CardHeader
-                    ><CardTitle class="text-base"
+                <CardHeader>
+                    <CardTitle class="text-base"
                         >Upload & Restore Snapshot</CardTitle
-                    ></CardHeader
-                >
+                    >
+                    <CardDescription
+                        >Upload a previously exported HRMS `.json` snapshot to
+                        restore all tables and uploaded files.</CardDescription
+                    >
+                </CardHeader>
                 <CardContent>
                     <form
                         class="space-y-3 text-xs"
                         @submit.prevent="
                             restoreUploadForm.post(
                                 '/administration/settings/backups/upload-restore',
-                                { forceFormData: true },
+                                {
+                                    forceFormData: true,
+                                    onSuccess: () =>
+                                        restoreUploadForm.reset('backup_file'),
+                                },
                             )
                         "
                     >
@@ -324,18 +363,41 @@ const scheduleForm = useForm({
                             required
                             v-model="restoreUploadForm.backup_file"
                         />
-                        <Button type="submit" variant="secondary"
-                            >Upload & Restore Database</Button
+                        <label
+                            class="flex items-center gap-2 font-medium text-slate-700 cursor-pointer"
                         >
+                            <input
+                                v-model="restoreUploadForm.restore_attachments"
+                                type="checkbox"
+                            />
+                            Also restore uploaded branding logos & public
+                            storage attachments
+                        </label>
+                        <Button
+                            type="submit"
+                            variant="secondary"
+                            :disabled="
+                                restoreUploadForm.processing ||
+                                !restoreUploadForm.backup_file
+                            "
+                        >
+                            Upload & Restore Database
+                        </Button>
                     </form>
                 </CardContent>
             </Card>
+
             <Card>
-                <CardHeader
-                    ><CardTitle class="text-base"
-                        >Automated Schedule</CardTitle
-                    ></CardHeader
-                >
+                <CardHeader>
+                    <CardTitle class="text-base"
+                        >Automated Schedule & Retention</CardTitle
+                    >
+                    <CardDescription
+                        >Runs via Laravel Scheduler (`php artisan
+                        hrms:backup-scheduled`) and automatically prunes expired
+                        archives.</CardDescription
+                    >
+                </CardHeader>
                 <CardContent>
                     <form
                         class="grid grid-cols-3 gap-2 text-xs"
@@ -346,14 +408,14 @@ const scheduleForm = useForm({
                         "
                     >
                         <div>
-                            <Label>Frequency</Label
-                            ><select
+                            <Label>Frequency</Label>
+                            <select
                                 v-model="scheduleForm.backup_frequency"
                                 class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5"
                             >
                                 <option value="hourly">Hourly</option>
                                 <option value="daily">Daily</option>
-                                <option value="weekly">Weekly</option>
+                                <option value="weekly">Weekly (Sunday)</option>
                             </select>
                         </div>
                         <div>
@@ -370,11 +432,15 @@ const scheduleForm = useForm({
                                 class="mt-1"
                                 required
                                 type="number"
+                                min="1"
                                 v-model="scheduleForm.backup_retention_days"
                             />
                         </div>
                         <div class="col-span-3 pt-1">
-                            <Button size="sm" type="submit"
+                            <Button
+                                size="sm"
+                                type="submit"
+                                :disabled="scheduleForm.processing"
                                 >Save Schedule</Button
                             >
                         </div>
@@ -382,36 +448,56 @@ const scheduleForm = useForm({
                 </CardContent>
             </Card>
         </div>
+
         <Card>
-            <CardHeader
-                ><CardTitle class="text-base"
+            <CardHeader>
+                <CardTitle class="text-base"
                     >Stored Backup Archives ({{ backups.length }})</CardTitle
-                ></CardHeader
-            >
-            <CardContent class="space-y-2 text-xs">
+                >
+                <CardDescription
+                    >Every archive is SHA-256 checksum verified prior to
+                    restore.</CardDescription
+                >
+            </CardHeader>
+            <CardContent class="space-y-2.5 text-xs">
                 <div
                     v-for="b in backups"
                     :key="b.uuid"
-                    class="p-3 rounded bg-slate-50 border flex items-center justify-between"
+                    class="p-3 rounded bg-slate-50 border flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
-                    <div>
-                        <p class="font-bold">{{ b.backup_label }}</p>
-                        <p class="text-slate-500 font-mono">
-                            {{ b.completed_at }}
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <p class="font-bold truncate">
+                                {{ b.backup_label }}
+                            </p>
+                            <Badge variant="outline" class="text-[10px]">{{
+                                b.size_human || "Verified"
+                            }}</Badge>
+                            <Badge
+                                :variant="
+                                    b.status === 'missing_file'
+                                        ? 'destructive'
+                                        : 'secondary'
+                                "
+                                class="text-[10px]"
+                                >{{ b.status }}</Badge
+                            >
+                        </div>
+                        <p class="text-slate-500 font-mono text-[11px] mt-0.5">
+                            {{ b.completed_at }} · SHA256:
+                            {{ b.checksum_sha256.slice(0, 14) }}...
                         </p>
                     </div>
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2 shrink-0">
                         <Button
-                            @click="
-                                router.post(
-                                    `/administration/settings/backups/${b.uuid}/restore`,
-                                )
-                            "
+                            :disabled="b.status === 'missing_file'"
                             size="sm"
                             variant="outline"
+                            @click="confirmRestore(b.uuid, b.backup_label)"
                             >Restore</Button
                         >
                         <a
+                            v-if="b.status !== 'missing_file'"
                             :href="`/administration/settings/backups/${b.uuid}/download`"
                             class="text-blue-700 underline font-medium"
                             >Download</a
@@ -429,6 +515,14 @@ const scheduleForm = useForm({
                         </button>
                     </div>
                 </div>
+                <p
+                    v-if="backups.length === 0"
+                    class="text-slate-500 py-4 text-center"
+                >
+                    No backup snapshots stored yet. Click
+                    <strong>Create Backup Now</strong> to generate your first
+                    archive.
+                </p>
             </CardContent>
         </Card>
     </div>

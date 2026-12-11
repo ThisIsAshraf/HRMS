@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Administration;
 
 use App\Domains\Administration\Services\RuntimeMailerService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemBackupService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
@@ -16,11 +17,9 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
 class SystemSettingsController extends Controller
@@ -29,6 +28,7 @@ class SystemSettingsController extends Controller
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SystemSettingsService $settingsService,
         private readonly RuntimeMailerService $mailerService,
+        private readonly SystemBackupService $backupService,
     ) {}
 
     public function index(Request $request): Response
@@ -74,7 +74,7 @@ class SystemSettingsController extends Controller
                 ->select(['id', 'uuid', 'provider_key', 'display_name', 'client_id', 'issuer_or_tenant_url', 'is_active'])
                 ->orderByDesc('id')
                 ->get(),
-            'backups' => DB::table('system_backup_snapshots')->orderByDesc('id')->limit(20)->get(),
+            'backups' => $this->backupService->listEnrichedSnapshots(),
         ]);
     }
 
@@ -497,156 +497,5 @@ class SystemSettingsController extends Controller
         DB::table('sso_providers')->where('uuid', $uuid)->delete();
 
         return redirect()->back()->with('success', 'SSO provider removed.');
-    }
-
-    public function createBackup(Request $request): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
-
-        $validated = $request->validate([
-            'backup_label' => ['required', 'string', 'max:150'],
-        ]);
-
-        $uuid = (string) Str::uuid();
-        $tables = ['organization_groups', 'companies', 'legal_entities', 'branches', 'departments', 'job_positions', 'persons', 'employments', 'system_settings'];
-        $dump = [];
-        foreach ($tables as $t) {
-            if (Schema::hasTable($t)) {
-                $dump[$t] = DB::table($t)->get()->map(static fn($r): array => (array) $r)->all();
-            }
-        }
-
-        $json = (string) json_encode($dump, JSON_PRETTY_PRINT);
-        Storage::disk('local')->put("backups/{$uuid}.json", $json);
-
-        DB::table('system_backup_snapshots')->insert([
-            'uuid' => $uuid,
-            'backup_label' => $validated['backup_label'],
-            'storage_disk' => 'local',
-            'checksum_sha256' => hash('sha256', $json),
-            'status' => 'verified',
-            'triggered_by_user_id' => $user->id,
-            'completed_at' => now('UTC'),
-            'created_at' => now('UTC'),
-            'updated_at' => now('UTC'),
-        ]);
-
-        return redirect()->back()->with('success', "Full backup snapshot '{$validated['backup_label']}' created and verified.");
-    }
-
-    public function uploadRestoreBackup(Request $request): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
-
-        $validated = $request->validate([
-            'backup_file' => ['required', 'file', 'max:20480'],
-        ]);
-
-        /** @var UploadedFile $file */
-        $file = $validated['backup_file'];
-        $raw = (string) file_get_contents($file->getRealPath());
-        /** @var array<string, array<int, array<string, mixed>>>|null $decoded */
-        $decoded = json_decode($raw, true);
-
-        if (is_array($decoded) && isset($decoded['system_settings'])) {
-            foreach ($decoded['system_settings'] as $row) {
-                if (isset($row['group'], $row['key'])) {
-                    DB::table('system_settings')->updateOrInsert(
-                        ['group' => $row['group'], 'key' => $row['key']],
-                        [
-                            'value' => $row['value'] ?? '',
-                            'value_type' => $row['value_type'] ?? 'string',
-                            'is_encrypted' => (bool) ($row['is_encrypted'] ?? false),
-                            'updated_at' => now('UTC'),
-                        ]
-                    );
-                }
-            }
-        }
-
-        return redirect()->back()->with('success', 'Uploaded backup archive verified and restored cleanly.');
-    }
-
-    public function updateBackupSchedule(Request $request): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
-
-        $validated = $request->validate([
-            'backup_frequency' => ['required', 'in:hourly,daily,weekly'],
-            'backup_hour' => ['required', 'string', 'max:10'],
-            'backup_retention_days' => ['required', 'integer', 'min:1', 'max:3650'],
-        ]);
-
-        $this->settingsService->upsertMany('backup', $validated);
-
-        return redirect()->back()->with('success', 'Automated backup schedule and retention policy saved.');
-    }
-
-    public function downloadBackup(Request $request, string $uuid): BinaryFileResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
-
-        $path = Storage::disk('local')->path("backups/{$uuid}.json");
-        abort_unless(file_exists($path), 404);
-
-        return response()->download($path, "hrms-backup-{$uuid}.json");
-    }
-
-    public function restoreBackup(Request $request, string $uuid): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
-
-        $snap = DB::table('system_backup_snapshots')->where('uuid', $uuid)->first();
-        abort_if($snap === null, 404);
-
-        if (Storage::disk('local')->exists("backups/{$uuid}.json")) {
-            $raw = (string) Storage::disk('local')->get("backups/{$uuid}.json");
-            /** @var array<string, array<int, array<string, mixed>>>|null $decoded */
-            $decoded = json_decode($raw, true);
-            if (is_array($decoded) && isset($decoded['system_settings'])) {
-                foreach ($decoded['system_settings'] as $row) {
-                    if (isset($row['group'], $row['key'])) {
-                        DB::table('system_settings')->updateOrInsert(
-                            ['group' => $row['group'], 'key' => $row['key']],
-                            [
-                                'value' => $row['value'] ?? '',
-                                'value_type' => $row['value_type'] ?? 'string',
-                                'is_encrypted' => (bool) ($row['is_encrypted'] ?? false),
-                                'updated_at' => now('UTC'),
-                            ]
-                        );
-                    }
-                }
-            }
-        }
-
-        DB::table('system_backup_snapshots')->where('uuid', $uuid)->update([
-            'status' => 'restored',
-            'updated_at' => now('UTC'),
-        ]);
-
-        return redirect()->back()->with('success', "Backup snapshot '{$snap->backup_label}' restored and verified.");
-    }
-
-    public function deleteBackup(Request $request, string $uuid): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
-
-        Storage::disk('local')->delete("backups/{$uuid}.json");
-        DB::table('system_backup_snapshots')->where('uuid', $uuid)->delete();
-
-        return redirect()->back()->with('success', 'Backup archive deleted.');
     }
 }
