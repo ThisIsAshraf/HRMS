@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class OrganizationController extends Controller
 {
@@ -34,26 +35,46 @@ class OrganizationController extends Controller
         $this->scopeService->authorizePermission($user, 'org.view');
 
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+        $perPage = $this->settingsService->perPage();
 
-        $legalEntities = DB::table('legal_entities')
+        $allLegalEntities = DB::table('legal_entities')
             ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
             ->join('currencies', 'currencies.id', '=', 'legal_entities.base_currency_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entities.id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entities.id', $allowedEntityIds))
             ->select([
                 'legal_entities.id',
                 'legal_entities.uuid',
                 'legal_entities.code',
                 'legal_entities.legal_name',
                 'legal_entities.timezone',
+                'legal_entities.registration_number',
                 'countries.name as country_name',
                 'currencies.code as currency_code',
             ])
             ->orderBy('legal_entities.id')
             ->get();
 
+        $legalEntities = DB::table('legal_entities')
+            ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
+            ->join('currencies', 'currencies.id', '=', 'legal_entities.base_currency_id')
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entities.id', $allowedEntityIds))
+            ->select([
+                'legal_entities.id',
+                'legal_entities.uuid',
+                'legal_entities.code',
+                'legal_entities.legal_name',
+                'legal_entities.timezone',
+                'legal_entities.registration_number',
+                'countries.name as country_name',
+                'currencies.code as currency_code',
+            ])
+            ->orderBy('legal_entities.id')
+            ->paginate($perPage, ['*'], 'entities_page')
+            ->withQueryString();
+
         $branches = DB::table('branches')
             ->join('legal_entities', 'legal_entities.id', '=', 'branches.legal_entity_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('branches.legal_entity_id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('branches.legal_entity_id', $allowedEntityIds))
             ->whereNull('branches.deleted_at')
             ->select([
                 'branches.id',
@@ -66,12 +87,26 @@ class OrganizationController extends Controller
                 'legal_entities.code as legal_entity_code',
             ])
             ->orderBy('branches.id')
-            ->paginate($this->settingsService->perPage(), ['*'], 'branches_page')
+            ->paginate($perPage, ['*'], 'branches_page')
             ->withQueryString();
+
+        $allDepartments = DB::table('departments')
+            ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
+            ->whereNull('departments.deleted_at')
+            ->select([
+                'departments.id',
+                'departments.legal_entity_id',
+                'departments.code',
+                'departments.name',
+                'legal_entities.code as legal_entity_code',
+            ])
+            ->orderBy('departments.name')
+            ->get();
 
         $departments = DB::table('departments')
             ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
             ->whereNull('departments.deleted_at')
             ->select([
                 'departments.id',
@@ -83,12 +118,13 @@ class OrganizationController extends Controller
                 'legal_entities.code as legal_entity_code',
             ])
             ->orderBy('departments.id')
-            ->paginate($this->settingsService->perPage(), ['*'], 'departments_page')
+            ->paginate($perPage, ['*'], 'departments_page')
             ->withQueryString();
 
         $teams = DB::table('teams')
             ->join('departments', 'departments.id', '=', 'teams.department_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
+            ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
             ->whereNull('teams.deleted_at')
             ->select([
                 'teams.id',
@@ -96,13 +132,22 @@ class OrganizationController extends Controller
                 'teams.code',
                 'teams.name',
                 'departments.name as department_name',
+                'legal_entities.code as legal_entity_code',
             ])
             ->orderBy('teams.id')
+            ->paginate($perPage, ['*'], 'teams_page')
+            ->withQueryString();
+
+        $allCostCentres = DB::table('cost_centres')
+            ->join('legal_entities', 'legal_entities.id', '=', 'cost_centres.legal_entity_id')
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('cost_centres.legal_entity_id', $allowedEntityIds))
+            ->select(['cost_centres.id', 'cost_centres.legal_entity_id', 'cost_centres.code', 'cost_centres.name'])
+            ->orderBy('cost_centres.code')
             ->get();
 
         $costCentres = DB::table('cost_centres')
             ->join('legal_entities', 'legal_entities.id', '=', 'cost_centres.legal_entity_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('cost_centres.legal_entity_id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('cost_centres.legal_entity_id', $allowedEntityIds))
             ->select([
                 'cost_centres.id',
                 'cost_centres.legal_entity_id',
@@ -111,16 +156,18 @@ class OrganizationController extends Controller
                 'legal_entities.code as legal_entity_code',
             ])
             ->orderBy('cost_centres.id')
-            ->get();
+            ->paginate($perPage, ['*'], 'cost_centres_page')
+            ->withQueryString();
 
         $projects = DB::table('projects')
             ->join('legal_entities', 'legal_entities.id', '=', 'projects.legal_entity_id')
             ->leftJoin('cost_centres', 'cost_centres.id', '=', 'projects.cost_centre_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('projects.legal_entity_id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('projects.legal_entity_id', $allowedEntityIds))
             ->select([
                 'projects.id',
                 'projects.uuid',
                 'projects.legal_entity_id',
+                'projects.cost_centre_id',
                 'projects.code',
                 'projects.name',
                 'projects.status',
@@ -128,13 +175,14 @@ class OrganizationController extends Controller
                 'cost_centres.code as cost_centre_code',
             ])
             ->orderByDesc('projects.id')
-            ->get();
+            ->paginate($perPage, ['*'], 'projects_page')
+            ->withQueryString();
 
         $projectAssignments = DB::table('employee_project_assignments')
             ->join('projects', 'projects.id', '=', 'employee_project_assignments.project_id')
             ->join('employments', 'employments.id', '=', 'employee_project_assignments.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('projects.legal_entity_id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('projects.legal_entity_id', $allowedEntityIds))
             ->select([
                 'employee_project_assignments.id',
                 'employee_project_assignments.role_name',
@@ -147,11 +195,12 @@ class OrganizationController extends Controller
                 'persons.last_name',
             ])
             ->orderByDesc('employee_project_assignments.id')
-            ->get();
+            ->paginate($perPage, ['*'], 'allocations_page')
+            ->withQueryString();
 
         $employments = DB::table('employments')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->whereNull('employments.deleted_at')
             ->select(['employments.id', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
             ->get();
@@ -164,13 +213,14 @@ class OrganizationController extends Controller
             ->join('legal_entities', 'legal_entities.id', '=', 'job_positions.legal_entity_id')
             ->leftJoin('departments', 'departments.id', '=', 'job_positions.department_id')
             ->leftJoin('job_grades', 'job_grades.id', '=', 'job_positions.job_grade_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('job_positions.legal_entity_id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('job_positions.legal_entity_id', $allowedEntityIds))
             ->whereNull('job_positions.deleted_at')
             ->select([
                 'job_positions.id',
                 'job_positions.uuid',
                 'job_positions.legal_entity_id',
                 'job_positions.department_id',
+                'job_positions.job_grade_id',
                 'job_positions.code',
                 'job_positions.title',
                 'job_positions.headcount_limit as budgeted_headcount',
@@ -179,12 +229,15 @@ class OrganizationController extends Controller
                 'job_grades.code as grade_code',
             ])
             ->orderBy('job_positions.id')
-            ->paginate($this->settingsService->perPage(), ['*'], 'positions_page')
+            ->paginate($perPage, ['*'], 'positions_page')
             ->withQueryString();
 
         return Inertia::render('Organization/Index', [
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->orderBy('name')->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code', 'name'])->orderBy('code')->get(),
+            'allLegalEntities' => $allLegalEntities,
+            'allDepartments' => $allDepartments,
+            'allCostCentres' => $allCostCentres,
             'legalEntities' => $legalEntities,
             'branches' => $branches,
             'departments' => $departments,
@@ -196,6 +249,105 @@ class OrganizationController extends Controller
             'jobGrades' => $jobGrades,
             'positions' => $positions,
         ]);
+    }
+
+    public function storeLegalEntity(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'org.manage');
+
+        $validated = $request->validate([
+            'country_id' => ['required', 'integer', 'exists:countries,id'],
+            'base_currency_id' => ['required', 'integer', 'exists:currencies,id'],
+            'code' => ['required', 'string', 'max:50'],
+            'legal_name' => ['required', 'string', 'max:255'],
+            'timezone' => ['required', 'string', 'max:100'],
+            'registration_number' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $companyId = (int) DB::table('companies')->value('id');
+        if ($companyId === 0) {
+            $groupId = (int) DB::table('organization_groups')->value('id');
+            if ($groupId === 0) {
+                $groupId = DB::table('organization_groups')->insertGetId([
+                    'uuid' => (string) Str::uuid(),
+                    'code' => 'GRP-01',
+                    'name' => 'Enterprise Holding Group',
+                    'created_at' => now('UTC'),
+                    'updated_at' => now('UTC'),
+                ]);
+            }
+            $companyId = DB::table('companies')->insertGetId([
+                'uuid' => (string) Str::uuid(),
+                'organization_group_id' => $groupId,
+                'code' => 'COMP-01',
+                'name' => 'Noor Staffing Group',
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        DB::table('legal_entities')->insert([
+            'uuid' => (string) Str::uuid(),
+            'company_id' => $companyId,
+            'country_id' => (int) $validated['country_id'],
+            'base_currency_id' => (int) $validated['base_currency_id'],
+            'code' => strtoupper(trim($validated['code'])),
+            'legal_name' => trim($validated['legal_name']),
+            'timezone' => trim($validated['timezone']),
+            'registration_number' => $validated['registration_number'] ?? null,
+            'status' => 'active',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Legal entity / subsidiary created.');
+    }
+
+    public function updateLegalEntity(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'org.manage', $id);
+
+        $validated = $request->validate([
+            'code' => ['nullable', 'string', 'max:50'],
+            'legal_name' => ['required', 'string', 'max:255'],
+            'timezone' => ['required', 'string', 'max:100'],
+            'registration_number' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $update = [
+            'legal_name' => trim($validated['legal_name']),
+            'timezone' => trim($validated['timezone']),
+            'updated_at' => now('UTC'),
+        ];
+        if (! empty($validated['code'])) {
+            $update['code'] = strtoupper(trim($validated['code']));
+        }
+        if (array_key_exists('registration_number', $validated)) {
+            $update['registration_number'] = $validated['registration_number'];
+        }
+
+        DB::table('legal_entities')->where('id', $id)->update($update);
+
+        return redirect()->back()->with('success', 'Legal entity updated.');
+    }
+
+    public function destroyLegalEntity(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'org.manage', $id);
+
+        try {
+            DB::table('legal_entities')->where('id', $id)->delete();
+
+            return redirect()->back()->with('success', 'Legal entity deleted.');
+        } catch (Throwable) {
+            return redirect()->back()->with('error', 'Cannot delete legal entity while linked branches, departments, or employees exist.');
+        }
     }
 
     public function storeBranch(Request $request): RedirectResponse
@@ -218,14 +370,47 @@ class OrganizationController extends Controller
         Branch::create([
             'legal_entity_id' => $entityId,
             'country_id' => $entity?->country_id,
-            'code' => $validated['code'],
-            'name' => $validated['name'],
-            'timezone' => $validated['timezone'] ?? ($entity->timezone ?? 'UTC'),
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
+            'timezone' => trim((string) ($validated['timezone'] ?: ($entity->timezone ?? 'UTC'))),
             'is_head_office' => (bool) ($validated['is_head_office'] ?? false),
             'status' => 'active',
         ]);
 
         return redirect()->back()->with('success', 'Branch created successfully.');
+    }
+
+    public function updateBranch(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $branch = Branch::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $branch->legal_entity_id);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:50'],
+            'name' => ['required', 'string', 'max:150'],
+            'timezone' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $branch->update([
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
+            'timezone' => trim((string) ($validated['timezone'] ?: $branch->timezone)),
+        ]);
+
+        return redirect()->back()->with('success', 'Branch updated.');
+    }
+
+    public function destroyBranch(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $branch = Branch::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $branch->legal_entity_id);
+        $branch->delete();
+
+        return redirect()->back()->with('success', 'Branch deleted.');
     }
 
     public function storeDepartment(Request $request): RedirectResponse
@@ -245,12 +430,42 @@ class OrganizationController extends Controller
         Department::create([
             'legal_entity_id' => $entityId,
             'branch_id' => $validated['branch_id'] ?? null,
-            'code' => $validated['code'],
-            'name' => $validated['name'],
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
             'status' => 'active',
         ]);
 
         return redirect()->back()->with('success', 'Department created successfully.');
+    }
+
+    public function updateDepartment(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $dept = Department::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:50'],
+            'name' => ['required', 'string', 'max:150'],
+        ]);
+        $dept->update([
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
+        ]);
+
+        return redirect()->back()->with('success', 'Department updated.');
+    }
+
+    public function destroyDepartment(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $dept = Department::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
+        $dept->delete();
+
+        return redirect()->back()->with('success', 'Department deleted.');
     }
 
     public function storeTeam(Request $request): RedirectResponse
@@ -268,12 +483,45 @@ class OrganizationController extends Controller
 
         Team::create([
             'department_id' => $dept->id,
-            'code' => $validated['code'],
-            'name' => $validated['name'],
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
             'status' => 'active',
         ]);
 
         return redirect()->back()->with('success', 'Team created successfully.');
+    }
+
+    public function updateTeam(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $team = Team::findOrFail($id);
+        $dept = Department::findOrFail($team->department_id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:50'],
+            'name' => ['required', 'string', 'max:150'],
+        ]);
+
+        $team->update([
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
+        ]);
+
+        return redirect()->back()->with('success', 'Team updated.');
+    }
+
+    public function destroyTeam(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $team = Team::findOrFail($id);
+        $dept = Department::findOrFail($team->department_id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
+        $team->delete();
+
+        return redirect()->back()->with('success', 'Team deleted.');
     }
 
     public function storeCostCentre(Request $request): RedirectResponse
@@ -291,12 +539,43 @@ class OrganizationController extends Controller
 
         CostCentre::create([
             'legal_entity_id' => $entityId,
-            'code' => $validated['code'],
-            'name' => $validated['name'],
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
             'status' => 'active',
         ]);
 
         return redirect()->back()->with('success', 'Cost Centre created successfully.');
+    }
+
+    public function updateCostCentre(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $cc = CostCentre::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $cc->legal_entity_id);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:50'],
+            'name' => ['required', 'string', 'max:150'],
+        ]);
+
+        $cc->update([
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
+        ]);
+
+        return redirect()->back()->with('success', 'Cost Centre updated.');
+    }
+
+    public function destroyCostCentre(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $cc = CostCentre::findOrFail($id);
+        $this->scopeService->authorizePermission($user, 'org.manage', $cc->legal_entity_id);
+        $cc->delete();
+
+        return redirect()->back()->with('success', 'Cost Centre deleted.');
     }
 
     public function storeProject(Request $request): RedirectResponse
@@ -317,9 +596,9 @@ class OrganizationController extends Controller
         DB::table('projects')->insert([
             'uuid' => (string) Str::uuid(),
             'legal_entity_id' => $entityId,
-            'cost_centre_id' => $validated['cost_centre_id'] ?? null,
-            'code' => $validated['code'],
-            'name' => $validated['name'],
+            'cost_centre_id' => $validated['cost_centre_id'] ?: null,
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
             'start_date' => $validated['start_date'] ?? now('UTC')->toDateString(),
             'status' => 'active',
             'created_at' => now('UTC'),
@@ -327,6 +606,42 @@ class OrganizationController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Project created successfully.');
+    }
+
+    public function updateProject(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $proj = DB::table('projects')->where('id', $id)->first();
+        abort_if($proj === null, 404);
+        $this->scopeService->authorizePermission($user, 'org.manage', (int) $proj->legal_entity_id);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:50'],
+            'name' => ['required', 'string', 'max:150'],
+            'status' => ['nullable', 'in:active,completed,on_hold'],
+        ]);
+
+        DB::table('projects')->where('id', $id)->update([
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
+            'status' => $validated['status'] ?? $proj->status,
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Project updated.');
+    }
+
+    public function destroyProject(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $proj = DB::table('projects')->where('id', $id)->first();
+        abort_if($proj === null, 404);
+        $this->scopeService->authorizePermission($user, 'org.manage', (int) $proj->legal_entity_id);
+        DB::table('projects')->where('id', $id)->delete();
+
+        return redirect()->back()->with('success', 'Project deleted.');
     }
 
     public function assignProject(Request $request): RedirectResponse
@@ -348,7 +663,7 @@ class OrganizationController extends Controller
         DB::table('employee_project_assignments')->insert([
             'project_id' => (int) $validated['project_id'],
             'employment_id' => (int) $validated['employment_id'],
-            'role_name' => $validated['role_name'],
+            'role_name' => trim($validated['role_name']),
             'allocation_percentage' => (int) $validated['allocation_percentage'],
             'effective_from' => $validated['effective_from'],
             'created_at' => now('UTC'),
@@ -356,6 +671,17 @@ class OrganizationController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Employee assigned to project.');
+    }
+
+    public function destroyProjectAssignment(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'org.manage');
+
+        DB::table('employee_project_assignments')->where('id', $id)->delete();
+
+        return redirect()->back()->with('success', 'Project allocation removed.');
     }
 
     public function storeJobGrade(Request $request): RedirectResponse
@@ -373,10 +699,10 @@ class OrganizationController extends Controller
         $orgGroupId = (int) DB::table('organization_groups')->value('id');
 
         DB::table('job_grades')->updateOrInsert(
-            ['organization_group_id' => $orgGroupId, 'code' => $validated['code']],
+            ['organization_group_id' => $orgGroupId, 'code' => strtoupper(trim($validated['code']))],
             [
                 'uuid' => (string) Str::uuid(),
-                'name' => $validated['name'],
+                'name' => trim($validated['name']),
                 'rank_order' => (int) $validated['rank_order'],
                 'created_at' => now('UTC'),
                 'updated_at' => now('UTC'),
@@ -384,6 +710,39 @@ class OrganizationController extends Controller
         );
 
         return redirect()->back()->with('success', 'Job Grade saved.');
+    }
+
+    public function updateJobGrade(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'org.manage');
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:40'],
+            'name' => ['required', 'string', 'max:120'],
+            'rank_order' => ['required', 'integer', 'min:1', 'max:50'],
+        ]);
+
+        DB::table('job_grades')->where('id', $id)->update([
+            'code' => strtoupper(trim($validated['code'])),
+            'name' => trim($validated['name']),
+            'rank_order' => (int) $validated['rank_order'],
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Job Grade updated.');
+    }
+
+    public function destroyJobGrade(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'org.manage');
+
+        DB::table('job_grades')->where('id', $id)->delete();
+
+        return redirect()->back()->with('success', 'Job Grade deleted.');
     }
 
     public function storeJobPosition(Request $request): RedirectResponse
@@ -404,104 +763,15 @@ class OrganizationController extends Controller
 
         JobPosition::create([
             'legal_entity_id' => $entityId,
-            'department_id' => $validated['department_id'] ?? null,
-            'job_grade_id' => $validated['job_grade_id'] ?? null,
-            'code' => $validated['code'],
-            'title' => $validated['title'],
+            'department_id' => $validated['department_id'] ?: null,
+            'job_grade_id' => $validated['job_grade_id'] ?: null,
+            'code' => strtoupper(trim($validated['code'])),
+            'title' => trim($validated['title']),
             'headcount_limit' => (int) ($validated['budgeted_headcount'] ?? 1),
             'status' => 'active',
         ]);
 
         return redirect()->back()->with('success', 'Job Position created successfully.');
-    }
-
-    public function updateBranch(Request $request, int $id): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $branch = Branch::findOrFail($id);
-        $this->scopeService->authorizePermission($user, 'org.manage', $branch->legal_entity_id);
-
-        $validated = $request->validate([
-            'code' => ['required', 'string', 'max:50'],
-            'name' => ['required', 'string', 'max:150'],
-        ]);
-        $branch->update($validated);
-
-        return redirect()->back()->with('success', 'Branch updated.');
-    }
-
-    public function destroyBranch(Request $request, int $id): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $branch = Branch::findOrFail($id);
-        $this->scopeService->authorizePermission($user, 'org.manage', $branch->legal_entity_id);
-        $branch->delete();
-
-        return redirect()->back()->with('success', 'Branch deleted.');
-    }
-
-    public function updateDepartment(Request $request, int $id): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $dept = Department::findOrFail($id);
-        $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
-
-        $validated = $request->validate([
-            'code' => ['required', 'string', 'max:50'],
-            'name' => ['required', 'string', 'max:150'],
-        ]);
-        $dept->update($validated);
-
-        return redirect()->back()->with('success', 'Department updated.');
-    }
-
-    public function destroyDepartment(Request $request, int $id): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $dept = Department::findOrFail($id);
-        $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
-        $dept->delete();
-
-        return redirect()->back()->with('success', 'Department deleted.');
-    }
-
-    public function destroyTeam(Request $request, int $id): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $team = Team::findOrFail($id);
-        $dept = Department::findOrFail($team->department_id);
-        $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
-        $team->delete();
-
-        return redirect()->back()->with('success', 'Team deleted.');
-    }
-
-    public function destroyCostCentre(Request $request, int $id): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $cc = CostCentre::findOrFail($id);
-        $this->scopeService->authorizePermission($user, 'org.manage', $cc->legal_entity_id);
-        $cc->delete();
-
-        return redirect()->back()->with('success', 'Cost Centre deleted.');
-    }
-
-    public function destroyProject(Request $request, int $id): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $proj = DB::table('projects')->where('id', $id)->first();
-        abort_if($proj === null, 404);
-        $this->scopeService->authorizePermission($user, 'org.manage', (int) $proj->legal_entity_id);
-        DB::table('projects')->where('id', $id)->delete();
-
-        return redirect()->back()->with('success', 'Project deleted.');
     }
 
     public function updateJobPosition(Request $request, int $id): RedirectResponse
@@ -514,8 +784,14 @@ class OrganizationController extends Controller
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:50'],
             'title' => ['required', 'string', 'max:150'],
+            'budgeted_headcount' => ['nullable', 'integer', 'min:1'],
         ]);
-        $pos->update($validated);
+
+        $pos->update([
+            'code' => strtoupper(trim($validated['code'])),
+            'title' => trim($validated['title']),
+            'headcount_limit' => (int) ($validated['budgeted_headcount'] ?? $pos->headcount_limit),
+        ]);
 
         return redirect()->back()->with('success', 'Job Position updated.');
     }
@@ -529,59 +805,5 @@ class OrganizationController extends Controller
         $pos->delete();
 
         return redirect()->back()->with('success', 'Job Position deleted.');
-    }
-
-    public function storeLegalEntity(Request $request): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'org.manage');
-
-        $validated = $request->validate([
-            'country_id' => ['required', 'integer', 'exists:countries,id'],
-            'base_currency_id' => ['required', 'integer', 'exists:currencies,id'],
-            'code' => ['required', 'string', 'max:50'],
-            'legal_name' => ['required', 'string', 'max:255'],
-            'timezone' => ['required', 'string', 'max:100'],
-            'registration_number' => ['nullable', 'string', 'max:100'],
-        ]);
-
-        $companyId = (int) DB::table('companies')->value('id');
-
-        DB::table('legal_entities')->insert([
-            'uuid' => (string) \Illuminate\Support\Str::uuid(),
-            'company_id' => $companyId,
-            'country_id' => (int) $validated['country_id'],
-            'base_currency_id' => (int) $validated['base_currency_id'],
-            'code' => strtoupper($validated['code']),
-            'legal_name' => $validated['legal_name'],
-            'timezone' => $validated['timezone'],
-            'registration_number' => $validated['registration_number'] ?? null,
-            'status' => 'active',
-            'created_at' => now('UTC'),
-            'updated_at' => now('UTC'),
-        ]);
-
-        return redirect()->back()->with('success', 'Legal entity / subsidiary created.');
-    }
-
-    public function updateLegalEntity(Request $request, int $id): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'org.manage', $id);
-
-        $validated = $request->validate([
-            'legal_name' => ['required', 'string', 'max:255'],
-            'timezone' => ['required', 'string', 'max:100'],
-        ]);
-
-        DB::table('legal_entities')->where('id', $id)->update([
-            'legal_name' => $validated['legal_name'],
-            'timezone' => $validated['timezone'],
-            'updated_at' => now('UTC'),
-        ]);
-
-        return redirect()->back()->with('success', 'Legal entity updated.');
     }
 }

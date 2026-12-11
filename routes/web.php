@@ -65,10 +65,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/approvals/{uuid}/act', [WorkflowAndConfigController::class, 'actOnApproval'])->name('approvals.act');
     Route::post('/administration/delegations', [WorkflowAndConfigController::class, 'storeDelegation'])->name('administration.delegations.store');
 
-    // Organization Management
+    // Organization Management (Full CRUD + Paginated Views)
     Route::get('/organization', [OrganizationController::class, 'index'])->name('organization.index');
     Route::post('/organization/legal-entities', [OrganizationController::class, 'storeLegalEntity'])->name('organization.legal-entities.store');
     Route::patch('/organization/legal-entities/{id}', [OrganizationController::class, 'updateLegalEntity'])->name('organization.legal-entities.update');
+    Route::delete('/organization/legal-entities/{id}', [OrganizationController::class, 'destroyLegalEntity'])->name('organization.legal-entities.destroy');
     Route::post('/organization/branches', [OrganizationController::class, 'storeBranch'])->name('organization.branches.store');
     Route::patch('/organization/branches/{id}', [OrganizationController::class, 'updateBranch'])->name('organization.branches.update');
     Route::delete('/organization/branches/{id}', [OrganizationController::class, 'destroyBranch'])->name('organization.branches.destroy');
@@ -76,13 +77,19 @@ Route::middleware('auth')->group(function (): void {
     Route::patch('/organization/departments/{id}', [OrganizationController::class, 'updateDepartment'])->name('organization.departments.update');
     Route::delete('/organization/departments/{id}', [OrganizationController::class, 'destroyDepartment'])->name('organization.departments.destroy');
     Route::post('/organization/teams', [OrganizationController::class, 'storeTeam'])->name('organization.teams.store');
+    Route::patch('/organization/teams/{id}', [OrganizationController::class, 'updateTeam'])->name('organization.teams.update');
     Route::delete('/organization/teams/{id}', [OrganizationController::class, 'destroyTeam'])->name('organization.teams.destroy');
     Route::post('/organization/cost-centres', [OrganizationController::class, 'storeCostCentre'])->name('organization.cost-centres.store');
+    Route::patch('/organization/cost-centres/{id}', [OrganizationController::class, 'updateCostCentre'])->name('organization.cost-centres.update');
     Route::delete('/organization/cost-centres/{id}', [OrganizationController::class, 'destroyCostCentre'])->name('organization.cost-centres.destroy');
     Route::post('/organization/projects', [OrganizationController::class, 'storeProject'])->name('organization.projects.store');
+    Route::patch('/organization/projects/{id}', [OrganizationController::class, 'updateProject'])->name('organization.projects.update');
     Route::delete('/organization/projects/{id}', [OrganizationController::class, 'destroyProject'])->name('organization.projects.destroy');
     Route::post('/organization/projects/assign', [OrganizationController::class, 'assignProject'])->name('organization.projects.assign');
+    Route::delete('/organization/projects/assignments/{id}', [OrganizationController::class, 'destroyProjectAssignment'])->name('organization.projects.assignments.destroy');
     Route::post('/organization/job-grades', [OrganizationController::class, 'storeJobGrade'])->name('organization.job-grades.store');
+    Route::patch('/organization/job-grades/{id}', [OrganizationController::class, 'updateJobGrade'])->name('organization.job-grades.update');
+    Route::delete('/organization/job-grades/{id}', [OrganizationController::class, 'destroyJobGrade'])->name('organization.job-grades.destroy');
     Route::post('/organization/job-positions', [OrganizationController::class, 'storeJobPosition'])->name('organization.job-positions.store');
     Route::patch('/organization/job-positions/{id}', [OrganizationController::class, 'updateJobPosition'])->name('organization.job-positions.update');
     Route::delete('/organization/job-positions/{id}', [OrganizationController::class, 'destroyJobPosition'])->name('organization.job-positions.destroy');
