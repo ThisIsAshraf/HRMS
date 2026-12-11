@@ -232,9 +232,30 @@ class OrganizationController extends Controller
             ->paginate($perPage, ['*'], 'positions_page')
             ->withQueryString();
 
+
         return Inertia::render('Organization/Index', [
-            'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->orderBy('name')->get(),
-            'currencies' => DB::table('currencies')->select(['id', 'code', 'name'])->orderBy('code')->get(),
+            'countries' => DB::table('countries')->select(['id', 'iso2', 'name', 'default_currency_id', 'default_timezone'])->orderBy('name')->get(),
+            'currencies' => DB::table('currencies')->select(['id', 'code', 'name', 'symbol'])->orderBy('code')->get(),
+            'paginatedCountries' => DB::table('countries')
+                ->leftJoin('currencies', 'currencies.id', '=', 'countries.default_currency_id')
+                ->select([
+                    'countries.id',
+                    'countries.iso2',
+                    'countries.iso3',
+                    'countries.name',
+                    'countries.phone_code',
+                    'countries.default_currency_id',
+                    'countries.default_timezone',
+                    'currencies.code as currency_code',
+                ])
+                ->orderBy('countries.name')
+                ->paginate($perPage, ['*'], 'countries_page')
+                ->withQueryString(),
+            'paginatedCurrencies' => DB::table('currencies')
+                ->select(['id', 'code', 'name', 'symbol', 'decimal_places'])
+                ->orderBy('code')
+                ->paginate($perPage, ['*'], 'currencies_page')
+                ->withQueryString(),
             'allLegalEntities' => $allLegalEntities,
             'allDepartments' => $allDepartments,
             'allCostCentres' => $allCostCentres,

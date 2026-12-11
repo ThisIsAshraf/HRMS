@@ -4,6 +4,7 @@ import { Link, router, useForm } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import ModuleSectionSwitcher from "@/components/ModuleSectionSwitcher.vue";
 import CostCentresProjectsSection from "@/components/Organization/CostCentresProjectsSection.vue";
+import CountriesCurrenciesSection from "@/components/Organization/CountriesCurrenciesSection.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -25,7 +26,29 @@ interface Paginated<T> {
 
 const props = defineProps<{
     countries?: Array<{ id: number; iso2: string; name: string }>;
-    currencies?: Array<{ id: number; code: string; name: string }>;
+    currencies?: Array<{
+        id: number;
+        code: string;
+        name: string;
+        symbol?: string;
+    }>;
+    paginatedCountries?: Paginated<{
+        id: number;
+        iso2: string;
+        iso3: string;
+        name: string;
+        phone_code: string;
+        default_currency_id: number | null;
+        default_timezone: string;
+        currency_code: string | null;
+    }>;
+    paginatedCurrencies?: Paginated<{
+        id: number;
+        code: string;
+        name: string;
+        symbol: string;
+        decimal_places: number;
+    }>;
     allLegalEntities: Array<{
         id: number;
         code: string;
@@ -159,6 +182,11 @@ const sections = computed(() => [
         key: "projects",
         label: "Cost Centres & Projects",
         count: props.projects.total,
+    },
+    {
+        key: "geo",
+        label: "Countries & Currencies",
+        count: props.paginatedCountries?.total ?? props.countries?.length ?? 0,
     },
 ]);
 
@@ -1283,6 +1311,18 @@ const posForm = useForm({
                 :projects="projects"
                 :project-assignments="projectAssignments"
                 :employments="employments"
+            />
+
+            <!-- 7. COUNTRIES & CURRENCIES -->
+            <CountriesCurrenciesSection
+                v-if="
+                    activeSection === 'geo' &&
+                    paginatedCountries &&
+                    paginatedCurrencies
+                "
+                :currencies="currencies ?? []"
+                :paginated-countries="paginatedCountries"
+                :paginated-currencies="paginatedCurrencies"
             />
         </div>
     </AppLayout>

@@ -23,6 +23,7 @@ use App\Http\Controllers\Recruitment\OfferLetterController;
 use App\Http\Controllers\Recruitment\RecruitmentAndLifecycleController;
 use App\Http\Controllers\Reporting\ReportingController;
 use App\Http\Controllers\TalentExpenses\TalentAndExpensesController;
+use App\Http\Controllers\Organization\GeoMasterController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn() => redirect()->route('dashboard'));
@@ -93,6 +94,12 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/organization/job-positions', [OrganizationController::class, 'storeJobPosition'])->name('organization.job-positions.store');
     Route::patch('/organization/job-positions/{id}', [OrganizationController::class, 'updateJobPosition'])->name('organization.job-positions.update');
     Route::delete('/organization/job-positions/{id}', [OrganizationController::class, 'destroyJobPosition'])->name('organization.job-positions.destroy');
+    Route::post('/organization/countries', [GeoMasterController::class, 'storeCountry'])->name('organization.countries.store');
+    Route::patch('/organization/countries/{id}', [GeoMasterController::class, 'updateCountry'])->name('organization.countries.update');
+    Route::delete('/organization/countries/{id}', [GeoMasterController::class, 'destroyCountry'])->name('organization.countries.destroy');
+    Route::post('/organization/currencies', [GeoMasterController::class, 'storeCurrency'])->name('organization.currencies.store');
+    Route::patch('/organization/currencies/{id}', [GeoMasterController::class, 'updateCurrency'])->name('organization.currencies.update');
+    Route::delete('/organization/currencies/{id}', [GeoMasterController::class, 'destroyCurrency'])->name('organization.currencies.destroy');
 
     // Employee Core & 360° Lifecycle
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
