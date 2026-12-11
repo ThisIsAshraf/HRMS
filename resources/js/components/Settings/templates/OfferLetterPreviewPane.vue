@@ -18,21 +18,15 @@ const sampleRef = computed(
 
 const interpolate = (text: string): string =>
     (text || "")
-        .replace(/\{\{candidate_name\}\}/g, "Aiatul Al-Amin Ador")
-        .replace(/\{\{position\}\}/g, "Credentialer")
-        .replace(
-            /\{\{start_date\}\}/g,
-            "Monday, November 10, 2025 at 9:00 am EST (New York)",
-        )
-        .replace(
-            /\{\{reporting_to\}\}/g,
-            "Project Lead, Min Filban and Yeiner Atehortua",
-        )
-        .replace(/\{\{monthly_rate\}\}/g, "USD 350/month")
+        .replace(/\{\{candidate_name\}\}/g, "{{EMP_NAME}}")
+        .replace(/\{\{position\}\}/g, "{{EMP_POSITION}}")
+        .replace(/\{\{start_date\}\}/g, "{{START_DATE_TIME}}")
+        .replace(/\{\{reporting_to\}\}/g, "{{REPORTING_LEADS}}")
+        .replace(/\{\{monthly_rate\}\}/g, "{{MONTHLY_RATE}}")
         .replace(/\{\{offer_number\}\}/g, sampleRef.value)
         .replace(
             /\{\{company_name\}\}/g,
-            props.settings.site_title || "Noor Staffing Group",
+            props.settings.site_title || "{{COMPANY_NAME}}",
         );
 
 const logoAlignClass = computed(() => {
@@ -132,15 +126,19 @@ const signatureStyle = computed(() => ({
                 <template v-if="previewPage === 1">
                     <div class="flex justify-between font-bold">
                         <span>{{ form.offer_confidential_label }}</span>
-                        <span>11/05/2025</span>
+                        <span>&#123;&#123;OFFER_DATE&#125;&#125;</span>
                     </div>
-                    <div class="leading-snug pb-1">
-                        <p class="font-bold">Aiatul Al-Amin Ador</p>
-                        <p>60 Agasadek Road, Bangshal, Dhaka 1100</p>
-                        <p>aiatulador75@gmail.com</p>
-                        <p>+88 01799589913</p>
+                    <div class="leading-snug pb-1 font-mono text-[10.5px]">
+                        <p class="font-bold">
+                            &#123;&#123;EMP_NAME&#125;&#125;
+                        </p>
+                        <p>&#123;&#123;EMP_ADDRESS&#125;&#125;</p>
+                        <p>&#123;&#123;EMP_EMAIL&#125;&#125;</p>
+                        <p>&#123;&#123;EMP_PHONE&#125;&#125;</p>
                     </div>
-                    <p>Dear <strong>Aiatul Al-Amin Ador</strong>,</p>
+                    <p>
+                        Dear <strong>&#123;&#123;EMP_NAME&#125;&#125;</strong>,
+                    </p>
                     <p>{{ interpolate(form.offer_intro_p1) }}</p>
                     <p>{{ interpolate(form.offer_intro_p2) }}</p>
                     <p>
@@ -278,14 +276,15 @@ const signatureStyle = computed(() => ({
                             <em>{{ form.offer_signer_title }}</em>
                         </p>
                         <p class="pt-2">
-                            Accepted by: <strong>Aiatul Al-Amin Ador</strong>
+                            Accepted by:
+                            <strong>&#123;&#123;EMP_NAME&#125;&#125;</strong>
                         </p>
                         <div class="grid grid-cols-12 gap-3 pt-4">
                             <div class="col-span-5">
                                 <div
-                                    class="border-b border-black h-8 flex items-end italic text-blue-700 text-lg"
+                                    class="border-b border-black h-8 flex items-end italic text-blue-700 text-sm"
                                 >
-                                    Aiatul Ador
+                                    &#123;&#123;EMP_SIGN&#125;&#125;
                                 </div>
                                 <p class="pt-0.5">Signature</p>
                             </div>
@@ -293,7 +292,7 @@ const signatureStyle = computed(() => ({
                                 <div
                                     class="border-b border-black h-8 flex items-end font-mono text-[10px]"
                                 >
-                                    Aiatul Al-amin Ador
+                                    &#123;&#123;EMP_NAME&#125;&#125;
                                 </div>
                                 <p class="pt-0.5">Print Name</p>
                             </div>
@@ -301,7 +300,7 @@ const signatureStyle = computed(() => ({
                                 <div
                                     class="border-b border-black h-8 flex items-end font-mono text-[10px]"
                                 >
-                                    Nov-05-2025
+                                    &#123;&#123;SIGN_DATE&#125;&#125;
                                 </div>
                                 <p class="pt-0.5">Date</p>
                             </div>
@@ -345,14 +344,14 @@ const signatureStyle = computed(() => ({
                     <div :style="signatureStyle">
                         <p class="pt-2">
                             Acknowledged by:
-                            <strong>Aiatul Al-Amin Ador</strong>
+                            <strong>&#123;&#123;EMP_NAME&#125;&#125;</strong>
                         </p>
                         <div class="grid grid-cols-12 gap-3 pt-4">
                             <div class="col-span-5">
                                 <div
-                                    class="border-b border-black h-8 flex items-end italic text-blue-700 text-lg"
+                                    class="border-b border-black h-8 flex items-end italic text-blue-700 text-sm"
                                 >
-                                    Aiatul Ador
+                                    &#123;&#123;EMP_SIGN&#125;&#125;
                                 </div>
                                 <p class="pt-0.5">Signature</p>
                             </div>
@@ -360,7 +359,7 @@ const signatureStyle = computed(() => ({
                                 <div
                                     class="border-b border-black h-8 flex items-end font-mono text-[10px]"
                                 >
-                                    Aiatul Al-amin Ador
+                                    &#123;&#123;EMP_NAME&#125;&#125;
                                 </div>
                                 <p class="pt-0.5">Print Name</p>
                             </div>
@@ -368,7 +367,7 @@ const signatureStyle = computed(() => ({
                                 <div
                                     class="border-b border-black h-8 flex items-end font-mono text-[10px]"
                                 >
-                                    Nov-05-2025
+                                    &#123;&#123;SIGN_DATE&#125;&#125;
                                 </div>
                                 <p class="pt-0.5">Date</p>
                             </div>

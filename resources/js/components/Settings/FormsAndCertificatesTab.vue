@@ -83,6 +83,8 @@ const orgPrefix = computed(() =>
 const sampleDocNumber = computed(
     () => `${orgPrefix.value}-PAY-${new Date().getFullYear()}-0001`,
 );
+const payslipPlaceholderHint =
+    "Placeholders: {{employee_name}}, {{employee_id}}, {{month}}, {{payslip_number}}, {{net_pay}}, {{check_date}}, {{company_name}}";
 </script>
 
 <template>
@@ -239,8 +241,8 @@ const sampleDocNumber = computed(
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
-                                <Label>Logo Max Height (px)</Label>
-                                <Input
+                                <Label>Logo Max Height (px)</Label
+                                ><Input
                                     v-model="form.payslip_logo_height"
                                     type="number"
                                     min="20"
@@ -249,8 +251,8 @@ const sampleDocNumber = computed(
                                 />
                             </div>
                             <div>
-                                <Label>Logo Max Width (px)</Label>
-                                <Input
+                                <Label>Logo Max Width (px)</Label
+                                ><Input
                                     v-model="form.payslip_logo_width"
                                     type="number"
                                     min="40"
@@ -259,8 +261,8 @@ const sampleDocNumber = computed(
                                 />
                             </div>
                             <div>
-                                <Label>Default Rate Column Label</Label>
-                                <Input
+                                <Label>Default Rate Column Label</Label
+                                ><Input
                                     v-model="form.payslip_rate_label"
                                     placeholder="Per Month"
                                     class="mt-1"
@@ -278,8 +280,8 @@ const sampleDocNumber = computed(
                         </div>
 
                         <div>
-                            <Label>Statement Banner Title</Label>
-                            <Input
+                            <Label>Statement Banner Title</Label
+                            ><Input
                                 v-model="form.payslip_statement_title"
                                 class="mt-1"
                                 required
@@ -288,8 +290,8 @@ const sampleDocNumber = computed(
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
-                                <Label>Accounting Disclaimer Badge</Label>
-                                <Input
+                                <Label>Accounting Disclaimer Badge</Label
+                                ><Input
                                     v-model="form.payslip_disclaimer_code"
                                     placeholder="[E&OE]"
                                     class="mt-1 font-mono"
@@ -299,8 +301,7 @@ const sampleDocNumber = computed(
                                 <Label
                                     >Bottom Auto-Generated Slip Footer
                                     Note</Label
-                                >
-                                <Input
+                                ><Input
                                     v-model="form.payslip_footer_note"
                                     class="mt-1"
                                     required
@@ -316,8 +317,8 @@ const sampleDocNumber = computed(
                                 with PDF Attachment)
                             </p>
                             <div>
-                                <Label>Email Subject</Label>
-                                <Input
+                                <Label>Email Subject</Label
+                                ><Input
                                     v-model="form.payslip_email_subject"
                                     class="mt-1"
                                     required
@@ -333,14 +334,7 @@ const sampleDocNumber = computed(
                                 <p
                                     class="mt-1 text-[11px] text-rose-700 font-mono"
                                 >
-                                    Placeholders:
-                                    &#123;&#123;employee_name&#125;&#125;,
-                                    &#123;&#123;employee_id&#125;&#125;,
-                                    &#123;&#123;month&#125;&#125;,
-                                    &#123;&#123;payslip_number&#125;&#125;,
-                                    &#123;&#123;net_pay&#125;&#125;,
-                                    &#123;&#123;check_date&#125;&#125;,
-                                    &#123;&#123;company_name&#125;&#125;
+                                    {{ payslipPlaceholderHint }}
                                 </p>
                             </div>
                         </div>
@@ -348,7 +342,7 @@ const sampleDocNumber = computed(
                 </Card>
             </form>
 
-            <!-- Live A4 Preview -->
+            <!-- Compliance-Safe Live A4 Preview -->
             <div
                 class="xl:col-span-5 rounded-xl border border-slate-300 bg-slate-200/70 p-4 space-y-3"
             >
@@ -454,16 +448,20 @@ const sampleDocNumber = computed(
                                 >
                                     Name
                                 </td>
-                                <td class="border border-slate-700 px-2 py-1">
-                                    : Ashraful Alam Shihab
+                                <td
+                                    class="border border-slate-700 px-2 py-1 font-mono"
+                                >
+                                    : &#123;&#123;EMP_NAME&#125;&#125;
                                 </td>
                                 <td
                                     class="border border-slate-700 px-2 py-1 font-bold"
                                 >
                                     Payment Month
                                 </td>
-                                <td class="border border-slate-700 px-2 py-1">
-                                    : Oct-24
+                                <td
+                                    class="border border-slate-700 px-2 py-1 font-mono"
+                                >
+                                    : &#123;&#123;PAY_MONTH&#125;&#125;
                                 </td>
                             </tr>
                             <tr>
@@ -482,8 +480,10 @@ const sampleDocNumber = computed(
                                 >
                                     Check Date
                                 </td>
-                                <td class="border border-slate-700 px-2 py-1">
-                                    : 10/27/2024
+                                <td
+                                    class="border border-slate-700 px-2 py-1 font-mono"
+                                >
+                                    : &#123;&#123;CHECK_DATE&#125;&#125;
                                 </td>
                             </tr>
                             <tr>
@@ -492,16 +492,20 @@ const sampleDocNumber = computed(
                                 >
                                     Email
                                 </td>
-                                <td class="border border-slate-700 px-2 py-1">
-                                    : ashihab@noorstaffing.com
+                                <td
+                                    class="border border-slate-700 px-2 py-1 font-mono"
+                                >
+                                    : &#123;&#123;EMP_EMAIL&#125;&#125;
                                 </td>
                                 <td
                                     class="border border-slate-700 px-2 py-1 font-bold"
                                 >
                                     Check No#
                                 </td>
-                                <td class="border border-slate-700 px-2 py-1">
-                                    : 100913
+                                <td
+                                    class="border border-slate-700 px-2 py-1 font-mono"
+                                >
+                                    : &#123;&#123;CHECK_NO&#125;&#125;
                                 </td>
                             </tr>
                         </tbody>
@@ -545,27 +549,29 @@ const sampleDocNumber = computed(
                                     01
                                 </td>
                                 <td
-                                    class="border border-slate-700 px-1.5 py-1 text-center"
+                                    class="border border-slate-700 px-1.5 py-1 text-center font-mono"
                                 >
-                                    Oct-24
+                                    &#123;&#123;PAY_MONTH&#125;&#125;
                                 </td>
                                 <td
-                                    class="border border-slate-700 px-1.5 py-1 text-center"
-                                ></td>
+                                    class="border border-slate-700 px-1.5 py-1 text-center font-mono"
+                                >
+                                    &#123;&#123;HOURS&#125;&#125;
+                                </td>
                                 <td
                                     class="border border-slate-700 px-1.5 py-1 text-center"
                                 >
                                     {{ form.payslip_rate_label }}
                                 </td>
                                 <td
-                                    class="border border-slate-700 px-1.5 py-1 text-right font-semibold"
+                                    class="border border-slate-700 px-1.5 py-1 text-right font-mono font-semibold"
                                 >
-                                    $ 247.00
+                                    &#123;&#123;GROSS_PAY&#125;&#125;
                                 </td>
                                 <td
-                                    class="border border-slate-700 px-1.5 py-1 text-right"
+                                    class="border border-slate-700 px-1.5 py-1 text-right font-mono"
                                 >
-                                    $ 247.00
+                                    &#123;&#123;YTD_PAY&#125;&#125;
                                 </td>
                             </tr>
                             <tr>
@@ -576,9 +582,9 @@ const sampleDocNumber = computed(
                                     Total Amount for the Month :
                                 </td>
                                 <td
-                                    class="border border-slate-700 px-1.5 py-1 text-right font-bold"
+                                    class="border border-slate-700 px-1.5 py-1 text-right font-mono font-bold"
                                 >
-                                    $ 247.00
+                                    &#123;&#123;GROSS_PAY&#125;&#125;
                                 </td>
                                 <td
                                     class="border border-slate-700 px-1.5 py-1"
@@ -592,8 +598,10 @@ const sampleDocNumber = computed(
                                     Less: Deductions for the Month :
                                 </td>
                                 <td
-                                    class="border border-slate-700 px-1.5 py-1 text-right"
-                                ></td>
+                                    class="border border-slate-700 px-1.5 py-1 text-right font-mono"
+                                >
+                                    &#123;&#123;DEDUCTIONS&#125;&#125;
+                                </td>
                                 <td
                                     class="border border-slate-700 px-1.5 py-1"
                                 ></td>
@@ -606,12 +614,12 @@ const sampleDocNumber = computed(
                                     Net Payment for the Month :
                                 </td>
                                 <td
-                                    class="border border-slate-700 px-1.5 py-1 text-right font-bold"
+                                    class="border border-slate-700 px-1.5 py-1 text-right font-mono font-bold"
                                     :style="{
                                         color: form.payslip_heading_color,
                                     }"
                                 >
-                                    $ 247.00
+                                    &#123;&#123;NET_PAY&#125;&#125;
                                 </td>
                                 <td
                                     class="border border-slate-700 px-1.5 py-1"
@@ -625,9 +633,9 @@ const sampleDocNumber = computed(
                                     Total YTD Payments :
                                 </td>
                                 <td
-                                    class="border border-slate-700 px-1.5 py-1 text-right font-bold"
+                                    class="border border-slate-700 px-1.5 py-1 text-right font-mono font-bold"
                                 >
-                                    $ 247.00
+                                    &#123;&#123;YTD_PAY&#125;&#125;
                                 </td>
                                 <td
                                     class="border border-slate-700 px-1.5 py-1"
@@ -656,7 +664,6 @@ const sampleDocNumber = computed(
             </div>
         </div>
 
-        <!-- Template 2: 4-Page Offer Letter & Remote IT Policy -->
         <OfferLetterTemplateForm
             v-else-if="selectedTemplate === 'offer_letter'"
             :settings="settings"

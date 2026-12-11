@@ -55,10 +55,10 @@ const offerDocForm = useForm<{
     candidate_address: "",
     candidate_email: "",
     candidate_phone: "",
-    position: "Credentialer",
-    start_date: "Monday, November 10, 2025 at 9:00 am EST (New York)",
-    reporting_to: "Project Lead, Min Filban and Yeiner Atehortua",
-    monthly_rate: "USD 350/month",
+    position: "",
+    start_date: "",
+    reporting_to: "",
+    monthly_rate: "",
     offer_date: new Date().toISOString().slice(0, 10),
     cc_emails: "",
     bcc_emails: "",
@@ -168,9 +168,9 @@ const submitEmailDrawer = (): void => {
                 E-Signature Link + Email)</CardTitle
             >
             <CardDescription>
-                Generates the exact 4-page serif Offer Letter & Remote IT Policy
-                configured in Site Settings → Forms & Certificates, with an
-                automatic E-Sign URL.
+                Generates the 4-page Offer Letter & Remote IT Policy configured
+                in Site Settings → Forms & Certificates, with an automatic
+                E-Sign URL.
             </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4 text-xs">
@@ -211,7 +211,7 @@ const submitEmailDrawer = (): void => {
                         <Label>Candidate Full Name *</Label>
                         <Input
                             v-model="offerDocForm.candidate_name"
-                            placeholder="e.g., Aiatul Al-Amin Ador"
+                            placeholder="{{EMP_NAME}}"
                             class="mt-1"
                             required
                         />
@@ -221,7 +221,7 @@ const submitEmailDrawer = (): void => {
                         <Input
                             v-model="offerDocForm.candidate_email"
                             type="email"
-                            placeholder="candidate@gmail.com"
+                            placeholder="{{EMP_EMAIL}}"
                             class="mt-1"
                             required
                         />
@@ -230,7 +230,7 @@ const submitEmailDrawer = (): void => {
                         <Label>Candidate Phone *</Label>
                         <Input
                             v-model="offerDocForm.candidate_phone"
-                            placeholder="+88 01799589913"
+                            placeholder="{{EMP_PHONE}}"
                             class="mt-1"
                             required
                         />
@@ -242,7 +242,7 @@ const submitEmailDrawer = (): void => {
                         <Label>Candidate Residential Address *</Label>
                         <Input
                             v-model="offerDocForm.candidate_address"
-                            placeholder="60 Agasadek Road, Bangshal, Dhaka 1100"
+                            placeholder="{{EMP_ADDRESS}}"
                             class="mt-1"
                             required
                         />
@@ -251,7 +251,7 @@ const submitEmailDrawer = (): void => {
                         <Label>Position / Role Title *</Label>
                         <Input
                             v-model="offerDocForm.position"
-                            placeholder="Credentialer"
+                            placeholder="{{EMP_POSITION}}"
                             class="mt-1"
                             required
                         />
@@ -260,7 +260,7 @@ const submitEmailDrawer = (): void => {
                         <Label>Monthly Rate *</Label>
                         <Input
                             v-model="offerDocForm.monthly_rate"
-                            placeholder="USD 350/month"
+                            placeholder="{{MONTHLY_RATE}}"
                             class="mt-1"
                             required
                         />
@@ -272,7 +272,7 @@ const submitEmailDrawer = (): void => {
                         <Label>Start Date & Timezone *</Label>
                         <Input
                             v-model="offerDocForm.start_date"
-                            placeholder="Monday, November 10, 2025 at 9:00 am EST (New York)"
+                            placeholder="Day, Month DD, YYYY at HH:MM am/pm TZ"
                             class="mt-1"
                             required
                         />
@@ -281,7 +281,7 @@ const submitEmailDrawer = (): void => {
                         <Label>Reporting To (Project Lead / Managers) *</Label>
                         <Input
                             v-model="offerDocForm.reporting_to"
-                            placeholder="Project Lead, Min Filban and Yeiner Atehortua"
+                            placeholder="Project Lead / Supervisor Name(s)"
                             class="mt-1"
                             required
                         />
@@ -304,7 +304,7 @@ const submitEmailDrawer = (): void => {
                         <Label>CC Recipients (Optional)</Label>
                         <Input
                             v-model="offerDocForm.cc_emails"
-                            placeholder="hr@noorstaffing.com, lead@noorstaffing.com"
+                            placeholder="cc1@company.com, cc2@company.com"
                             class="mt-1"
                         />
                     </div>
@@ -312,7 +312,7 @@ const submitEmailDrawer = (): void => {
                         <Label>BCC Recipients (Optional)</Label>
                         <Input
                             v-model="offerDocForm.bcc_emails"
-                            placeholder="legal@noorstaffing.com"
+                            placeholder="bcc@company.com"
                             class="mt-1"
                         />
                     </div>
@@ -383,7 +383,7 @@ const submitEmailDrawer = (): void => {
                             <Label>CC (Comma-separated)</Label>
                             <Input
                                 v-model="emailDispatchForm.cc_emails"
-                                placeholder="hr@noorstaffing.com"
+                                placeholder="cc@company.com"
                                 class="mt-1 bg-white"
                             />
                         </div>
@@ -391,7 +391,7 @@ const submitEmailDrawer = (): void => {
                             <Label>BCC (Comma-separated)</Label>
                             <Input
                                 v-model="emailDispatchForm.bcc_emails"
-                                placeholder="legal@noorstaffing.com"
+                                placeholder="bcc@company.com"
                                 class="mt-1 bg-white"
                             />
                         </div>
