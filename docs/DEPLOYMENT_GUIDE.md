@@ -34,7 +34,7 @@ This guide provides complete, end-to-end production deployment instructions for 
 # 1. Update OS packages and enable EPEL + Remi repositories
 sudo dnf update -y
 sudo dnf install -y epel-release
-sudo dnf install -y [https://rpms.remirepo.net/enterprise/remi-release-9.rpm](https://rpms.remirepo.net/enterprise/remi-release-9.rpm)
+sudo dnf install -y https://rpms.remirepo.net/enterprise/remi-release-9.rpm or https://rpms.remirepo.net/enterprise/remi-release-9.rpm
 sudo dnf module reset php -y
 sudo dnf module enable php:remi-8.3 -y
 
@@ -44,7 +44,7 @@ sudo dnf install -y php-fpm php-cli php-mysqlnd php-pdo php-mbstring php-xml \
                     php-gd php-zip php-intl php-bcmath php-curl php-opcache php-json
 
 # 3. Install Node.js 20 LTS (required to compile Vue 3 + TypeScript frontend assets)
-curl -fsSL [https://rpm.nodesource.com/setup_20.x](https://rpm.nodesource.com/setup_20.x) | sudo -E bash -
+curl -fsSL https://rpm.nodesource.com/setup_20.x | sudo -E bash -
 sudo dnf install -y nodejs
 
 # 4. Verify PHP CLI version, loaded PHP extensions, Node.js, and NPM
@@ -74,7 +74,7 @@ sudo apt install -y php8.3-fpm php8.3-cli php8.3-mysql php8.3-mbstring php8.3-xm
                     php8.3-gd php8.3-zip php8.3-intl php8.3-bcmath php8.3-curl php8.3-opcache
 
 # 3. Install Node.js 20 LTS (required to compile Vue 3 + TypeScript frontend assets)
-curl -fsSL [https://deb.nodesource.com/setup_20.x](https://deb.nodesource.com/setup_20.x) | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt install -y nodejs
 
 # 4. Verify PHP CLI version, loaded PHP extensions, Node.js, and NPM
@@ -97,7 +97,7 @@ Install Composer on both RHEL-family and Ubuntu/Debian servers so PHP dependenci
 
 ```bash
 cd /tmp
-curl -sS [https://getcomposer.org/installer](https://getcomposer.org/installer) -o composer-setup.php
+curl -sS https://getcomposer.org/installer -o composer-setup.php
 sudo php composer-setup.php --install-dir=/usr/local/bin --filename=composer
 rm -f composer-setup.php
 
