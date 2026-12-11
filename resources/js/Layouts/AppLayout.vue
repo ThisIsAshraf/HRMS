@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { Link, router, usePage } from '@inertiajs/vue3';
+import { computed, ref, watch } from "vue";
+import { Link, router, usePage } from "@inertiajs/vue3";
 import {
     Building2,
     Users,
@@ -30,45 +30,58 @@ import {
     ChevronDown,
     ChevronUp,
     Layers,
-} from '@lucide/vue';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import type { PageProps } from '@/types';
+} from "@lucide/vue";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import type { PageProps } from "@/types";
 
-const page = usePage<PageProps & { platformSettings?: Record<string, string> }>();
+const page = usePage<
+    PageProps & { platformSettings?: Record<string, string> }
+>();
 const user = computed(() => page.props.auth.user);
 const cfg = computed(() => page.props.platformSettings ?? {});
 
-type PortalMode = 'admin' | 'manager' | 'ess';
+type PortalMode = "admin" | "manager" | "ess";
 
-const userRoles = computed<string[]>(() => (page.props.auth.user as { roles?: string[] } | null)?.roles ?? []);
-const isEssOnlyUser = computed(() => userRoles.value.length > 0 && userRoles.value.every((r) => r === 'employee_ess'));
-const isManagerOnlyUser = computed(() => !userRoles.value.includes('global_super_admin') && !userRoles.value.includes('regional_hr_manager') && userRoles.value.includes('department_manager'));
+const userRoles = computed<string[]>(
+    () => (page.props.auth.user as { roles?: string[] } | null)?.roles ?? [],
+);
+const isEssOnlyUser = computed(
+    () =>
+        userRoles.value.length > 0 &&
+        userRoles.value.every((r) => r === "employee_ess"),
+);
+const isManagerOnlyUser = computed(
+    () =>
+        !userRoles.value.includes("global_super_admin") &&
+        !userRoles.value.includes("regional_hr_manager") &&
+        userRoles.value.includes("department_manager"),
+);
 
 const resolveInitialPortal = (): PortalMode => {
-    if (isEssOnlyUser.value || page.url.startsWith('/ess')) {
-        return 'ess';
+    if (isEssOnlyUser.value || page.url.startsWith("/ess")) {
+        return "ess";
     }
     try {
-        const saved = window.sessionStorage.getItem('hrms_active_portal');
-        if (saved === 'admin' || saved === 'manager' || saved === 'ess') {
+        const saved = window.sessionStorage.getItem("hrms_active_portal");
+        if (saved === "admin" || saved === "manager" || saved === "ess") {
             return saved;
         }
     } catch {
         // Ignore storage restrictions
     }
     if (isManagerOnlyUser.value) {
-        return 'manager';
+        return "manager";
     }
-    return 'admin';
+    return "admin";
 };
 
 const activePortal = ref<PortalMode>(resolveInitialPortal());
-const settingsMenuOpen = ref(page.url.startsWith('/administration/settings'));
+const settingsMenuOpen = ref(page.url.startsWith("/administration/settings"));
 
 watch(activePortal, (mode) => {
     try {
-        window.sessionStorage.setItem('hrms_active_portal', mode);
+        window.sessionStorage.setItem("hrms_active_portal", mode);
     } catch {
         // Ignore storage restrictions
     }
@@ -77,91 +90,200 @@ watch(activePortal, (mode) => {
 watch(
     () => page.url,
     (url) => {
-        if (url.startsWith('/ess')) {
-            activePortal.value = 'ess';
+        if (url.startsWith("/ess")) {
+            activePortal.value = "ess";
         }
-        if (url.startsWith('/administration/settings')) {
+        if (url.startsWith("/administration/settings")) {
             settingsMenuOpen.value = true;
         }
-    }
+    },
 );
 
 const selectPortal = (mode: PortalMode): void => {
     activePortal.value = mode;
-    if (mode === 'ess' && !page.url.startsWith('/ess')) {
-        router.visit('/ess');
-    } else if (mode === 'manager' && page.url.startsWith('/ess')) {
-        router.visit('/approvals');
-    } else if (mode === 'admin' && page.url.startsWith('/ess')) {
-        router.visit('/dashboard');
+    if (mode === "ess" && !page.url.startsWith("/ess")) {
+        router.visit("/ess");
+    } else if (mode === "manager" && page.url.startsWith("/ess")) {
+        router.visit("/approvals");
+    } else if (mode === "admin" && page.url.startsWith("/ess")) {
+        router.visit("/dashboard");
     }
 };
 
 const settingsSubItems = [
-    { label: 'Branding & Theme', tab: 'branding', icon: Palette },
-    { label: 'Date & Timezone', tab: 'datetime', icon: Clock },
-    { label: 'Currency & Rates', tab: 'currency', icon: Coins },
-    { label: 'Pages & Pagination', tab: 'pages', icon: Layers },
-    { label: 'Outgoing SMTP Mail', tab: 'smtp', icon: Mail },
-    { label: 'Google & Microsoft SSO', tab: 'sso', icon: ShieldCheck },
-    { label: 'API Keys & RBAC', tab: 'api', icon: Key },
-    { label: 'Backup & Recovery', tab: 'backup', icon: DatabaseBackup },
+    { label: "Branding & Theme", tab: "branding", icon: Palette },
+    { label: "Date & Timezone", tab: "datetime", icon: Clock },
+    { label: "Currency & Rates", tab: "currency", icon: Coins },
+    { label: "Forms & Certificates", tab: "forms", icon: FileText },
+    { label: "Pages & Pagination", tab: "pages", icon: Layers },
+    { label: "Outgoing SMTP Mail", tab: "smtp", icon: Mail },
+    { label: "Google & Microsoft SSO", tab: "sso", icon: ShieldCheck },
+    { label: "API Keys & RBAC", tab: "api", icon: Key },
+    { label: "Backup & Recovery", tab: "backup", icon: DatabaseBackup },
 ];
 
 const navItems = computed(() => {
     const s = cfg.value;
-    if (activePortal.value === 'ess') {
+    if (activePortal.value === "ess") {
         return [
-            { label: 'My Self-Service Hub', href: '/ess', icon: LayoutDashboard },
-            { label: 'Leave & Attendance', href: '/leave-attendance', icon: CalendarCheck },
-            { label: 'Payslips & Compensation', href: '/payroll', icon: Wallet },
-            { label: 'Goals & Expense Claims', href: '/talent-expenses', icon: Receipt },
-            { label: 'My Approvals & Alerts', href: '/approvals', icon: Inbox },
-            { label: 'Two-Factor Security', href: '/auth/mfa/setup', icon: ShieldCheck },
+            {
+                label: "My Self-Service Hub",
+                href: "/ess",
+                icon: LayoutDashboard,
+            },
+            {
+                label: "Leave & Attendance",
+                href: "/leave-attendance",
+                icon: CalendarCheck,
+            },
+            {
+                label: "Payslips & Compensation",
+                href: "/payroll",
+                icon: Wallet,
+            },
+            {
+                label: "Goals & Expense Claims",
+                href: "/talent-expenses",
+                icon: Receipt,
+            },
+            { label: "My Approvals & Alerts", href: "/approvals", icon: Inbox },
+            {
+                label: "Two-Factor Security",
+                href: "/auth/mfa/setup",
+                icon: ShieldCheck,
+            },
         ];
     }
 
-    if (activePortal.value === 'manager') {
+    if (activePortal.value === "manager") {
         return [
-            { label: 'Unified Approvals Inbox', href: '/approvals', icon: Inbox },
-            { label: 'Team Directory', href: '/employees', icon: Users },
-            { label: 'Leave & Attendance', href: '/leave-attendance', icon: UserCheck },
-            { label: 'Hiring Pipeline', href: '/recruitment', icon: Briefcase },
-            { label: 'KPIs & Expenses', href: '/talent-expenses', icon: GraduationCap },
-            { label: 'Team Reports', href: '/reports', icon: BarChart3 },
+            {
+                label: "Unified Approvals Inbox",
+                href: "/approvals",
+                icon: Inbox,
+            },
+            { label: "Team Directory", href: "/employees", icon: Users },
+            {
+                label: "Leave & Attendance",
+                href: "/leave-attendance",
+                icon: UserCheck,
+            },
+            { label: "Hiring Pipeline", href: "/recruitment", icon: Briefcase },
+            {
+                label: "KPIs & Expenses",
+                href: "/talent-expenses",
+                icon: GraduationCap,
+            },
+            { label: "Team Reports", href: "/reports", icon: BarChart3 },
         ];
     }
 
     const items = [
-        { label: 'Command Dashboard', href: '/dashboard', icon: LayoutDashboard, enabled: true },
-        { label: 'Employee Self-Service (ESS)', href: '/ess', icon: UserCheck, enabled: (s.module_ess ?? '1') === '1' },
-        { label: 'Unified Approvals Inbox', href: '/approvals', icon: Inbox, enabled: true },
-        { label: s.label_organization ?? 'Organization & Entities', href: '/organization', icon: Building2, enabled: (s.module_organization ?? '1') === '1' },
-        { label: s.label_employees ?? 'Employees, Docs & Banking', href: '/employees', icon: Users, enabled: (s.module_employees ?? '1') === '1' },
-        { label: s.label_leave_attendance ?? 'Leave & Attendance', href: '/leave-attendance', icon: CalendarCheck, enabled: (s.module_leave_attendance ?? '1') === '1' },
-        { label: s.label_payroll ?? 'Compensation & Payroll', href: '/payroll', icon: Wallet, enabled: (s.module_payroll ?? '1') === '1' },
-        { label: s.label_recruitment ?? 'Recruitment & Lifecycle', href: '/recruitment', icon: Briefcase, enabled: (s.module_recruitment ?? '1') === '1' },
-        { label: s.label_talent_expenses ?? 'Performance, Training & Expenses', href: '/talent-expenses', icon: GraduationCap, enabled: (s.module_talent_expenses ?? '1') === '1' },
-        { label: s.label_reports ?? 'Reports & Analytics', href: '/reports', icon: BarChart3, enabled: (s.module_reports ?? '1') === '1' },
-        { label: 'Users, Roles & Entity Scopes', href: '/administration/users', icon: KeyRound, enabled: true },
-        { label: 'Workflows, Delegations & Fields', href: '/administration/config', icon: Sliders, enabled: true },
-        { label: 'Immutable Security & Audit', href: '/administration/audit', icon: FileSearch, enabled: true },
-        { label: 'TOTP MFA Setup', href: '/auth/mfa/setup', icon: ShieldCheck, enabled: true },
+        {
+            label: "Command Dashboard",
+            href: "/dashboard",
+            icon: LayoutDashboard,
+            enabled: true,
+        },
+        {
+            label: "Employee Self-Service (ESS)",
+            href: "/ess",
+            icon: UserCheck,
+            enabled: (s.module_ess ?? "1") === "1",
+        },
+        {
+            label: "Unified Approvals Inbox",
+            href: "/approvals",
+            icon: Inbox,
+            enabled: true,
+        },
+        {
+            label: s.label_organization ?? "Organization & Entities",
+            href: "/organization",
+            icon: Building2,
+            enabled: (s.module_organization ?? "1") === "1",
+        },
+        {
+            label: s.label_employees ?? "Employees, Docs & Banking",
+            href: "/employees",
+            icon: Users,
+            enabled: (s.module_employees ?? "1") === "1",
+        },
+        {
+            label: s.label_leave_attendance ?? "Leave & Attendance",
+            href: "/leave-attendance",
+            icon: CalendarCheck,
+            enabled: (s.module_leave_attendance ?? "1") === "1",
+        },
+        {
+            label: s.label_payroll ?? "Compensation & Payroll",
+            href: "/payroll",
+            icon: Wallet,
+            enabled: (s.module_payroll ?? "1") === "1",
+        },
+        {
+            label: s.label_recruitment ?? "Recruitment & Lifecycle",
+            href: "/recruitment",
+            icon: Briefcase,
+            enabled: (s.module_recruitment ?? "1") === "1",
+        },
+        {
+            label:
+                s.label_talent_expenses ?? "Performance, Training & Expenses",
+            href: "/talent-expenses",
+            icon: GraduationCap,
+            enabled: (s.module_talent_expenses ?? "1") === "1",
+        },
+        {
+            label: s.label_reports ?? "Reports & Analytics",
+            href: "/reports",
+            icon: BarChart3,
+            enabled: (s.module_reports ?? "1") === "1",
+        },
+        {
+            label: "Users, Roles & Entity Scopes",
+            href: "/administration/users",
+            icon: KeyRound,
+            enabled: true,
+        },
+        {
+            label: "Workflows, Delegations & Fields",
+            href: "/administration/config",
+            icon: Sliders,
+            enabled: true,
+        },
+        {
+            label: "Immutable Security & Audit",
+            href: "/administration/audit",
+            icon: FileSearch,
+            enabled: true,
+        },
+        {
+            label: "TOTP MFA Setup",
+            href: "/auth/mfa/setup",
+            icon: ShieldCheck,
+            enabled: true,
+        },
     ];
 
     return items.filter((i) => i.enabled);
 });
 
 const logout = (): void => {
-    router.post('/logout');
+    router.post("/logout");
 };
 </script>
 
 <template>
-    <div class="min-h-screen w-full overflow-x-hidden flex bg-slate-50 text-slate-900">
+    <div
+        class="min-h-screen w-full overflow-x-hidden flex bg-slate-50 text-slate-900"
+    >
         <aside
             class="w-72 flex flex-col shrink-0"
-            :style="{ backgroundColor: cfg.sidebar_color || '#7d1c2f', color: cfg.sidebar_text_color || '#e2e8f0' }"
+            :style="{
+                backgroundColor: cfg.sidebar_color || '#7d1c2f',
+                color: cfg.sidebar_text_color || '#e2e8f0',
+            }"
         >
             <div class="p-5 border-b border-white/15">
                 <div class="flex items-center gap-2.5">
@@ -169,21 +291,45 @@ const logout = (): void => {
                         v-if="cfg.logo_url && (cfg.show_logo ?? '1') === '1'"
                         :src="cfg.logo_url"
                         alt="Logo"
-                        :style="{ maxHeight: `${cfg.logo_max_height || 38}px`, maxWidth: `${cfg.logo_max_width || 170}px` }"
+                        :style="{
+                            maxHeight: `${cfg.logo_max_height || 38}px`,
+                            maxWidth: `${cfg.logo_max_width || 170}px`,
+                        }"
                         class="rounded object-contain bg-white p-0.5"
                     />
-                    <Globe v-else class="w-6 h-6 shrink-0" :style="{ color: cfg.accent_color || '#0284c7' }" />
+                    <Globe
+                        v-else
+                        class="w-6 h-6 shrink-0"
+                        :style="{ color: cfg.accent_color || '#0284c7' }"
+                    />
                     <div class="min-w-0">
-                        <p class="font-semibold text-sm tracking-tight text-white truncate">{{ cfg.site_title || 'Noor Staffing Group' }}</p>
-                        <p class="text-xs opacity-80 truncate">{{ cfg.site_subtitle || 'Enterprise HRMS' }}</p>
+                        <p
+                            class="font-semibold text-sm tracking-tight text-white truncate"
+                        >
+                            {{ cfg.site_title || "Noor Staffing Group" }}
+                        </p>
+                        <p class="text-xs opacity-80 truncate">
+                            {{ cfg.site_subtitle || "Enterprise HRMS" }}
+                        </p>
                     </div>
                 </div>
 
-                <div v-if="!isEssOnlyUser" class="mt-4 grid grid-cols-3 gap-1 bg-black/25 p-1 rounded-lg text-xs">
+                <div
+                    v-if="!isEssOnlyUser"
+                    class="mt-4 grid grid-cols-3 gap-1 bg-black/25 p-1 rounded-lg text-xs"
+                >
                     <button
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
-                        :style="activePortal === 'admin' ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
+                        :style="
+                            activePortal === 'admin'
+                                ? {
+                                      backgroundColor:
+                                          cfg.primary_color || '#0284c7',
+                                      color: '#ffffff',
+                                  }
+                                : {}
+                        "
                         @click="selectPortal('admin')"
                     >
                         Global HR
@@ -191,7 +337,15 @@ const logout = (): void => {
                     <button
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
-                        :style="activePortal === 'manager' ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
+                        :style="
+                            activePortal === 'manager'
+                                ? {
+                                      backgroundColor:
+                                          cfg.primary_color || '#0284c7',
+                                      color: '#ffffff',
+                                  }
+                                : {}
+                        "
                         @click="selectPortal('manager')"
                     >
                         Manager
@@ -199,7 +353,15 @@ const logout = (): void => {
                     <button
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
-                        :style="activePortal === 'ess' ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
+                        :style="
+                            activePortal === 'ess'
+                                ? {
+                                      backgroundColor:
+                                          cfg.primary_color || '#0284c7',
+                                      color: '#ffffff',
+                                  }
+                                : {}
+                        "
                         @click="selectPortal('ess')"
                     >
                         My ESS
@@ -213,25 +375,50 @@ const logout = (): void => {
                     :key="item.label"
                     :href="item.href"
                     class="flex items-center gap-3 px-3 py-2 rounded-md text-sm hover:bg-white/10 transition"
-                    :style="page.url === item.href ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
+                    :style="
+                        page.url === item.href
+                            ? {
+                                  backgroundColor:
+                                      cfg.primary_color || '#0284c7',
+                                  color: '#ffffff',
+                              }
+                            : {}
+                    "
                 >
-                    <component :is="item.icon" class="w-4 h-4 shrink-0 opacity-90" />
+                    <component
+                        :is="item.icon"
+                        class="w-4 h-4 shrink-0 opacity-90"
+                    />
                     <span class="truncate">{{ item.label }}</span>
                 </Link>
 
                 <!-- Collapsible Site Settings Sub-Menu -->
-                <div v-if="activePortal === 'admin'" class="pt-2 border-t border-white/15">
+                <div
+                    v-if="activePortal === 'admin'"
+                    class="pt-2 border-t border-white/15"
+                >
                     <button
                         type="button"
                         class="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm font-medium hover:bg-white/10 transition"
-                        :style="page.url.startsWith('/administration/settings') ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff' } : {}"
+                        :style="
+                            page.url.startsWith('/administration/settings')
+                                ? {
+                                      backgroundColor:
+                                          cfg.primary_color || '#0284c7',
+                                      color: '#ffffff',
+                                  }
+                                : {}
+                        "
                         @click="settingsMenuOpen = !settingsMenuOpen"
                     >
                         <span class="flex items-center gap-3">
                             <Settings class="w-4 h-4 shrink-0" />
                             <span>Site Settings</span>
                         </span>
-                        <component :is="settingsMenuOpen ? ChevronUp : ChevronDown" class="w-4 h-4" />
+                        <component
+                            :is="settingsMenuOpen ? ChevronUp : ChevronDown"
+                            class="w-4 h-4"
+                        />
                     </button>
 
                     <div v-if="settingsMenuOpen" class="mt-1 space-y-0.5 pl-3">
@@ -240,9 +427,21 @@ const logout = (): void => {
                             :key="sub.tab"
                             :href="`/administration/settings?tab=${sub.tab}`"
                             class="flex items-center gap-2.5 px-3 py-1.5 rounded-md text-xs hover:bg-white/10 transition"
-                            :style="page.url.includes(`tab=${sub.tab}`) ? { backgroundColor: cfg.primary_color || '#0284c7', color: '#ffffff', fontWeight: '600' } : {}"
+                            :style="
+                                page.url.includes(`tab=${sub.tab}`)
+                                    ? {
+                                          backgroundColor:
+                                              cfg.primary_color || '#0284c7',
+                                          color: '#ffffff',
+                                          fontWeight: '600',
+                                      }
+                                    : {}
+                            "
                         >
-                            <component :is="sub.icon" class="w-3.5 h-3.5 shrink-0" />
+                            <component
+                                :is="sub.icon"
+                                class="w-3.5 h-3.5 shrink-0"
+                            />
                             <span class="truncate">{{ sub.label }}</span>
                         </Link>
                     </div>
@@ -251,18 +450,34 @@ const logout = (): void => {
 
             <div class="p-4 border-t border-white/15 space-y-3">
                 <div class="text-xs">
-                    <p class="font-medium text-white truncate">{{ user?.name }}</p>
+                    <p class="font-medium text-white truncate">
+                        {{ user?.name }}
+                    </p>
                     <p class="opacity-80 truncate">{{ user?.email }}</p>
                     <div class="mt-1.5 flex flex-wrap gap-1">
                         <Badge variant="secondary" class="text-[10px]">
-                            {{ user?.has_global_scope ? 'Global Scope' : 'Entity Scoped' }}
+                            {{
+                                user?.has_global_scope
+                                    ? "Global Scope"
+                                    : "Entity Scoped"
+                            }}
                         </Badge>
-                        <Badge :variant="user?.mfa_enabled ? 'default' : 'destructive'" class="text-[10px]">
-                            {{ user?.mfa_enabled ? 'MFA Active' : 'MFA Off' }}
+                        <Badge
+                            :variant="
+                                user?.mfa_enabled ? 'default' : 'destructive'
+                            "
+                            class="text-[10px]"
+                        >
+                            {{ user?.mfa_enabled ? "MFA Active" : "MFA Off" }}
                         </Badge>
                     </div>
                 </div>
-                <Button variant="outline" size="sm" class="w-full text-slate-900 bg-white" @click="logout">
+                <Button
+                    variant="outline"
+                    size="sm"
+                    class="w-full text-slate-900 bg-white"
+                    @click="logout"
+                >
                     <LogOut class="w-4 h-4 mr-2" />
                     Sign Out
                 </Button>
@@ -270,22 +485,55 @@ const logout = (): void => {
         </aside>
 
         <div class="flex-1 min-w-0 flex flex-col overflow-x-hidden">
-            <header class="min-h-14 bg-white border-b border-slate-200 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+            <header
+                class="min-h-14 bg-white border-b border-slate-200 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2"
+            >
                 <div class="text-sm text-slate-500 min-w-0">
                     Active Portal:
                     <span class="font-semibold text-slate-900">
-                        {{ activePortal === 'admin' ? 'Global Administration Portal' : activePortal === 'manager' ? 'Manager Portal' : 'Employee Self-Service Portal' }}
+                        {{
+                            activePortal === "admin"
+                                ? "Global Administration Portal"
+                                : activePortal === "manager"
+                                  ? "Manager Portal"
+                                  : "Employee Self-Service Portal"
+                        }}
                     </span>
                 </div>
-                <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                    <Link href="/administration/settings?tab=branding" class="font-medium hover:underline whitespace-nowrap" :style="{ color: cfg.primary_color || '#0284c7' }">Site Settings</Link>
-                    <Link href="/approvals" class="font-medium hover:underline whitespace-nowrap" :style="{ color: cfg.primary_color || '#0284c7' }">Approvals Inbox</Link>
-                    <span class="whitespace-nowrap">TZ: <span class="font-mono text-slate-800">{{ cfg.default_timezone || user?.timezone || 'UTC' }}</span></span>
-                    <span class="whitespace-nowrap">Prefix: <span class="font-mono font-semibold text-slate-800">{{ cfg.org_prefix || 'NSG' }}</span></span>
+                <div
+                    class="flex flex-wrap items-center gap-3 text-xs text-slate-500"
+                >
+                    <Link
+                        href="/administration/settings?tab=branding"
+                        class="font-medium hover:underline whitespace-nowrap"
+                        :style="{ color: cfg.primary_color || '#0284c7' }"
+                        >Site Settings</Link
+                    >
+                    <Link
+                        href="/approvals"
+                        class="font-medium hover:underline whitespace-nowrap"
+                        :style="{ color: cfg.primary_color || '#0284c7' }"
+                        >Approvals Inbox</Link
+                    >
+                    <span class="whitespace-nowrap"
+                        >TZ:
+                        <span class="font-mono text-slate-800">{{
+                            cfg.default_timezone || user?.timezone || "UTC"
+                        }}</span></span
+                    >
+                    <span class="whitespace-nowrap"
+                        >Prefix:
+                        <span class="font-mono font-semibold text-slate-800">{{
+                            cfg.org_prefix || "NSG"
+                        }}</span></span
+                    >
                 </div>
             </header>
 
-            <div v-if="cfg.ess_banner_text" class="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2 text-xs text-amber-900 font-medium">
+            <div
+                v-if="cfg.ess_banner_text"
+                class="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2 text-xs text-amber-900 font-medium"
+            >
                 {{ cfg.ess_banner_text }}
             </div>
 
@@ -306,9 +554,16 @@ const logout = (): void => {
                 <slot />
             </main>
 
-            <footer class="border-t bg-white px-4 sm:px-6 py-3 text-xs text-slate-400 flex flex-wrap justify-between gap-2">
-                <span>{{ cfg.footer_text || 'Enterprise Multi-Country HRMS' }}</span>
-                <span>Format: {{ cfg.date_format || 'Y-m-d' }} · Pagination: {{ cfg.per_page || '15' }} rows/page</span>
+            <footer
+                class="border-t bg-white px-4 sm:px-6 py-3 text-xs text-slate-400 flex flex-wrap justify-between gap-2"
+            >
+                <span>{{
+                    cfg.footer_text || "Enterprise Multi-Country HRMS"
+                }}</span>
+                <span
+                    >Format: {{ cfg.date_format || "Y-m-d" }} · Pagination:
+                    {{ cfg.per_page || "15" }} rows/page</span
+                >
             </footer>
         </div>
     </div>

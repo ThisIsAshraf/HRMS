@@ -14,15 +14,18 @@ use App\Domains\Organization\Models\LegalEntity;
 use App\Domains\Payroll\Models\PayrollPeriod;
 use App\Domains\Payroll\Models\PayrollRun;
 use App\Domains\Payroll\Services\PayrollProcessingService;
+use App\Domains\Payroll\Services\PayslipDocumentService;
 use App\Http\Controllers\Controller;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class PayrollController extends Controller
 {
@@ -30,6 +33,7 @@ class PayrollController extends Controller
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SystemSettingsService $settingsService,
         private readonly PayrollProcessingService $payrollService,
+        private readonly PayslipDocumentService $payslipDocumentService,
     ) {}
 
     public function index(Request $request): Response
@@ -47,7 +51,7 @@ class PayrollController extends Controller
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('salary_components', 'salary_components.id', '=', 'employee_compensation_components.salary_component_id')
                 ->join('component_types', 'component_types.id', '=', 'salary_components.component_type_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employee_compensations.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employee_compensations.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'employee_compensation_components.id',
                     'employee_compensation_components.amount',
@@ -62,21 +66,35 @@ class PayrollController extends Controller
                 ->get(),
             'legalEntities' => DB::table('legal_entities')
                 ->join('currencies', 'currencies.id', '=', 'legal_entities.base_currency_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entities.id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entities.id', $allowedEntityIds))
                 ->select(['legal_entities.id', 'legal_entities.code', 'legal_entities.legal_name', 'currencies.code as currency_code', 'currencies.symbol as currency_symbol'])
                 ->get(),
             'employments' => DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->leftJoin('users', 'users.person_id', '=', 'persons.id')
+                ->leftJoin('person_contacts', function ($join): void {
+                    $join->on('person_contacts.person_id', '=', 'persons.id')
+                        ->where('person_contacts.contact_type', '=', 'work_email');
+                })
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNull('employments.deleted_at')
-                ->select(['employments.id', 'employments.employee_number', 'employments.legal_entity_id', 'persons.first_name', 'persons.last_name', 'legal_entities.code as legal_entity_code'])
+                ->select([
+                    'employments.id',
+                    'employments.employee_number',
+                    'employments.legal_entity_id',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'legal_entities.code as legal_entity_code',
+                    DB::raw('COALESCE(person_contacts.value, users.email, "") as work_email'),
+                ])
+                ->orderBy('employments.employee_number')
                 ->get(),
             'compensations' => DB::table('employee_compensations')
                 ->join('employments', 'employments.id', '=', 'employee_compensations.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('currencies', 'currencies.id', '=', 'employee_compensations.currency_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employee_compensations.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employee_compensations.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'employee_compensations.*',
                     'employments.employee_number',
@@ -89,7 +107,7 @@ class PayrollController extends Controller
                 ->withQueryString(),
             'periods' => DB::table('payroll_periods')
                 ->join('legal_entities', 'legal_entities.id', '=', 'payroll_periods.legal_entity_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('payroll_periods.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('payroll_periods.legal_entity_id', $allowedEntityIds))
                 ->select(['payroll_periods.*', 'legal_entities.code as legal_entity_code'])
                 ->orderByDesc('payroll_periods.id')
                 ->get(),
@@ -97,7 +115,7 @@ class PayrollController extends Controller
                 ->join('legal_entities', 'legal_entities.id', '=', 'payroll_runs.legal_entity_id')
                 ->join('payroll_periods', 'payroll_periods.id', '=', 'payroll_runs.payroll_period_id')
                 ->join('currencies', 'currencies.id', '=', 'payroll_runs.currency_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('payroll_runs.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('payroll_runs.legal_entity_id', $allowedEntityIds))
                 ->select(['payroll_runs.*', 'legal_entities.code as legal_entity_code', 'payroll_periods.name as period_name', 'currencies.code as currency_code'])
                 ->orderByDesc('payroll_runs.id')
                 ->get(),
@@ -105,7 +123,7 @@ class PayrollController extends Controller
                 ->join('employments', 'employments.id', '=', 'payroll_adjustments.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('currencies', 'currencies.id', '=', 'payroll_adjustments.currency_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'payroll_adjustments.*',
                     'employments.employee_number',
@@ -121,20 +139,30 @@ class PayrollController extends Controller
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
                 ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->leftJoin('users', 'users.person_id', '=', 'persons.id')
+                ->leftJoin('person_contacts', function ($join): void {
+                    $join->on('person_contacts.person_id', '=', 'persons.id')
+                        ->where('person_contacts.contact_type', '=', 'work_email');
+                })
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'payslips.uuid',
                     'payslips.payslip_number',
                     'payslips.is_published',
+                    'payslips.published_at',
                     'employments.employee_number',
                     'persons.first_name',
                     'persons.last_name',
                     'payroll_items.basic_amount',
                     'payroll_items.total_earnings_amount',
+                    'payroll_items.total_deductions_amount',
                     'payroll_items.tax_amount',
                     'payroll_items.statutory_employee_amount',
                     'payroll_items.net_pay_amount',
+                    'payroll_items.calculation_trace',
                     'currencies.code as currency_code',
+                    'currencies.symbol as currency_symbol',
+                    DB::raw('COALESCE(person_contacts.value, users.email, "") as work_email'),
                 ])
                 ->orderByDesc('payslips.id')
                 ->paginate($this->settingsService->perPage(), ['*'], 'payslips_page')
@@ -142,7 +170,7 @@ class PayrollController extends Controller
             'paymentBatches' => DB::table('payroll_payment_batches')
                 ->join('payroll_runs', 'payroll_runs.id', '=', 'payroll_payment_batches.payroll_run_id')
                 ->join('currencies', 'currencies.id', '=', 'payroll_payment_batches.currency_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('payroll_runs.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('payroll_runs.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'payroll_payment_batches.*',
                     'payroll_runs.run_number',
@@ -151,6 +179,135 @@ class PayrollController extends Controller
                 ->orderByDesc('payroll_payment_batches.id')
                 ->get(),
         ]);
+    }
+
+    public function generateIndividualPayslips(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'payroll.process');
+
+        $validated = $request->validate([
+            'target_mode' => ['required', 'in:single,all'],
+            'employment_id' => ['nullable', 'integer', 'exists:employments,id'],
+            'month_label' => ['required', 'string', 'max:30'],
+            'check_date' => ['required', 'date'],
+            'check_number' => ['nullable', 'string', 'max:50'],
+            'hours_worked' => ['nullable', 'string', 'max:30'],
+            'rate_label' => ['nullable', 'string', 'max:80'],
+            'gross_amount' => ['nullable', 'numeric', 'min:0'],
+            'deductions_amount' => ['nullable', 'numeric', 'min:0'],
+            'send_email_immediately' => ['nullable', 'boolean'],
+        ]);
+
+        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+
+        $employments = Employment::query()
+            ->whereNull('deleted_at')
+            ->when($validated['target_mode'] === 'single', fn($q) => $q->where('id', (int) $validated['employment_id']))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+            ->get();
+
+        if ($employments->isEmpty()) {
+            return redirect()->back()->with('error', 'No eligible registered employees found for payslip generation.');
+        }
+
+        $generatedCount = 0;
+        $emailedCount = 0;
+
+        foreach ($employments as $emp) {
+            $uuid = $this->payslipDocumentService->generateForEmployment($emp, $user->id, [
+                'month_label' => $validated['month_label'],
+                'check_date' => $validated['check_date'],
+                'check_number' => $validated['target_mode'] === 'single' ? ($validated['check_number'] ?? null) : null,
+                'hours_worked' => $validated['hours_worked'] ?? null,
+                'rate_label' => $validated['rate_label'] ?? null,
+                'gross_amount' => $validated['target_mode'] === 'single' ? ($validated['gross_amount'] ?? null) : null,
+                'deductions_amount' => $validated['target_mode'] === 'single' ? ($validated['deductions_amount'] ?? null) : null,
+            ]);
+            $generatedCount++;
+
+            if (! empty($validated['send_email_immediately'])) {
+                try {
+                    $this->payslipDocumentService->emailPayslip($uuid);
+                    $emailedCount++;
+                } catch (Throwable) {
+                    // Continue batch even if one employee lacks an email address
+                }
+            }
+        }
+
+        $emailSuffix = ! empty($validated['send_email_immediately']) ? " and emailed to {$emailedCount} employee(s)." : '.';
+
+        return redirect()->back()->with('success', "Generated {$generatedCount} monthly payslip(s) for {$validated['month_label']}{$emailSuffix}");
+    }
+
+    public function downloadPayslipPdf(Request $request, string $uuid): HttpResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $bundle = $this->payslipDocumentService->buildPdfBundle($uuid);
+        $this->scopeService->authorizeLegalEntity($user, (int) $bundle['payslip']->legal_entity_id, 'view_payslip');
+
+        return $bundle['pdf']->download($bundle['filename']);
+    }
+
+    public function emailSinglePayslip(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $bundle = $this->payslipDocumentService->buildPdfBundle($uuid);
+        $this->scopeService->authorizeLegalEntity($user, (int) $bundle['payslip']->legal_entity_id, 'view_payslip');
+
+        $validated = $request->validate([
+            'override_email' => ['nullable', 'email', 'max:180'],
+        ]);
+
+        try {
+            $sentTo = $this->payslipDocumentService->emailPayslip($uuid, $validated['override_email'] ?? null);
+
+            return redirect()->back()->with('success', "Payslip PDF ({$bundle['filename']}) emailed to {$sentTo}.");
+        } catch (Throwable $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+    }
+
+    public function bulkEmailPayslips(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'payroll.process');
+
+        $validated = $request->validate([
+            'month_label' => ['required', 'string', 'max:30'],
+        ]);
+
+        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+
+        $payslips = DB::table('payslips')
+            ->join('employments', 'employments.id', '=', 'payslips.employment_id')
+            ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->where('payroll_items.calculation_trace', 'like', '%"month_label":"' . trim($validated['month_label']) . '"%')
+            ->select(['payslips.uuid'])
+            ->get();
+
+        if ($payslips->isEmpty()) {
+            return redirect()->back()->with('error', "No generated payslips found matching month '{$validated['month_label']}'.");
+        }
+
+        $sent = 0;
+        $skipped = 0;
+        foreach ($payslips as $ps) {
+            try {
+                $this->payslipDocumentService->emailPayslip((string) $ps->uuid);
+                $sent++;
+            } catch (Throwable) {
+                $skipped++;
+            }
+        }
+
+        return redirect()->back()->with('success', "Bulk payslip dispatch complete for {$validated['month_label']}: {$sent} sent, {$skipped} skipped (missing email).");
     }
 
     public function storeCompensation(Request $request): RedirectResponse
@@ -317,7 +474,7 @@ class PayrollController extends Controller
                 'uuid' => (string) Str::uuid(),
                 'payroll_payment_method_id' => $methodId,
                 'currency_id' => $run->currency_id,
-                'batch_reference' => 'BATCH-'.$run->run_number,
+                'batch_reference' => 'BATCH-' . $run->run_number,
                 'total_amount' => $run->total_net_amount,
                 'status' => 'initiated',
                 'initiated_at' => now('UTC'),
@@ -325,6 +482,24 @@ class PayrollController extends Controller
                 'updated_at' => now('UTC'),
             ]
         );
+
+        $autoEmail = ($this->settingsService->allSettings()['payslip_auto_email_on_publish'] ?? '0') === '1';
+        if ($autoEmail) {
+            $runPayslips = DB::table('payslips')
+                ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
+                ->join('payroll_run_employees', 'payroll_run_employees.id', '=', 'payroll_items.payroll_run_employee_id')
+                ->where('payroll_run_employees.payroll_run_id', $run->id)
+                ->select(['payslips.uuid'])
+                ->get();
+
+            foreach ($runPayslips as $ps) {
+                try {
+                    $this->payslipDocumentService->emailPayslip((string) $ps->uuid);
+                } catch (Throwable) {
+                    // Continue even if an employee lacks an email
+                }
+            }
+        }
 
         return redirect()->back()->with('success', "Payroll run {$run->run_number} finalized, payslips published, and payment batch initiated.");
     }
@@ -379,42 +554,12 @@ class PayrollController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-
-        $payslip = DB::table('payslips')
-            ->join('employments', 'employments.id', '=', 'payslips.employment_id')
-            ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-            ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
-            ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
-            ->where('payslips.uuid', $uuid)
-            ->select([
-                'payslips.uuid',
-                'payslips.payslip_number',
-                'payslips.published_at',
-                'employments.legal_entity_id',
-                'employments.employee_number',
-                'persons.first_name',
-                'persons.last_name',
-                'legal_entities.legal_name',
-                'legal_entities.code as legal_entity_code',
-                'payroll_items.basic_amount',
-                'payroll_items.total_earnings_amount',
-                'payroll_items.total_deductions_amount',
-                'payroll_items.tax_amount',
-                'payroll_items.statutory_employee_amount',
-                'payroll_items.statutory_employer_amount',
-                'payroll_items.net_pay_amount',
-                'payroll_items.calculation_trace',
-                'currencies.code as currency_code',
-                'currencies.symbol as currency_symbol',
-            ])
-            ->first();
-
-        abort_if($payslip === null, 404);
-        $this->scopeService->authorizeLegalEntity($user, (int) $payslip->legal_entity_id, 'view_payslip');
+        $bundle = $this->payslipDocumentService->buildPdfBundle($uuid);
+        $this->scopeService->authorizeLegalEntity($user, (int) $bundle['payslip']->legal_entity_id, 'view_payslip');
 
         return Inertia::render('Payroll/PayslipShow', [
-            'payslip' => $payslip,
+            'payslip' => $bundle['payslip'],
+            'template' => $bundle['template'],
         ]);
     }
 

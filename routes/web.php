@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Administration\AuditController;
+use App\Http\Controllers\Administration\FormsAndCertificatesController;
 use App\Http\Controllers\Administration\SystemSettingsController;
 use App\Http\Controllers\Administration\UserAccessController;
 use App\Http\Controllers\Administration\WorkflowAndConfigController;
@@ -22,7 +23,7 @@ use App\Http\Controllers\Reporting\ReportingController;
 use App\Http\Controllers\TalentExpenses\TalentAndExpensesController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn () => redirect()->route('dashboard'));
+Route::get('/', fn() => redirect()->route('dashboard'));
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [LoginController::class, 'create'])->name('login');
@@ -44,7 +45,6 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/organization/legal-entities/{uuid}', [DashboardController::class, 'showLegalEntity'])
         ->name('organization.legal-entities.show');
-
 
     // Employee Self-Service (ESS) Portal & Announcements
     Route::get('/ess', [EssPortalController::class, 'index'])->name('ess.index');
@@ -141,10 +141,13 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/privacy-controls', [AuditController::class, 'storePrivacyControl'])->name('administration.privacy.store');
     Route::post('/administration/notification-rules', [AuditController::class, 'storeNotificationRule'])->name('administration.notifications.store');
     Route::post('/administration/backups', [AuditController::class, 'triggerBackupSnapshot'])->name('administration.backups.store');
+
+    // Site Settings + Dedicated Forms & Certificates Designer
     Route::get('/administration/settings', [SystemSettingsController::class, 'index'])->name('administration.settings.index');
     Route::post('/administration/settings/branding', [SystemSettingsController::class, 'updateBranding'])->name('administration.settings.branding');
     Route::post('/administration/settings/datetime', [SystemSettingsController::class, 'updateDateTime'])->name('administration.settings.datetime');
     Route::post('/administration/settings/currency', [SystemSettingsController::class, 'updateCurrencyRates'])->name('administration.settings.currency');
+    Route::post('/administration/settings/forms/payslip', [FormsAndCertificatesController::class, 'updatePayslipTemplate'])->name('administration.settings.forms.payslip');
     Route::post('/administration/settings/api-clients/{uuid}/toggle', [SystemSettingsController::class, 'toggleApiClient'])->name('administration.settings.api.toggle');
     Route::post('/administration/settings/api-clients/{uuid}/test-webhook', [SystemSettingsController::class, 'testApiWebhook'])->name('administration.settings.api.test-webhook');
     Route::get('/administration/settings/api-logs/export', [SystemSettingsController::class, 'exportApiLogsCsv'])->name('administration.settings.api.export');
@@ -182,7 +185,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/leave-attendance/timesheets', [LeaveAndAttendanceController::class, 'storeTimesheet'])->name('attendance.timesheets.store');
     Route::post('/leave-attendance/timesheets/{uuid}/approve', [LeaveAndAttendanceController::class, 'approveTimesheet'])->name('attendance.timesheets.approve');
 
-    // Compensation, Adjustments, Payment Batches & Multi-Country Payroll
+    // Compensation, Adjustments, Payment Batches, Multi-Country Payroll & Payslip PDF/Email
     Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index');
     Route::post('/payroll/compensations', [PayrollController::class, 'storeCompensation'])->name('payroll.compensations.store');
     Route::post('/payroll/components', [PayrollController::class, 'storeSalaryComponent'])->name('payroll.components.store');
@@ -190,7 +193,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/payroll/runs', [PayrollController::class, 'storePeriodAndRun'])->name('payroll.runs.store');
     Route::post('/payroll/runs/{uuid}/approve', [PayrollController::class, 'approveRun'])->name('payroll.runs.approve');
     Route::get('/payroll/runs/{uuid}/export', [PayrollController::class, 'exportRunCsv'])->name('payroll.runs.export');
+    Route::post('/payroll/payslips/generate', [PayrollController::class, 'generateIndividualPayslips'])->name('payroll.payslips.generate');
+    Route::post('/payroll/payslips/bulk-email', [PayrollController::class, 'bulkEmailPayslips'])->name('payroll.payslips.bulk-email');
     Route::get('/payroll/payslips/{uuid}', [PayrollController::class, 'showPayslip'])->name('payroll.payslips.show');
+    Route::get('/payroll/payslips/{uuid}/pdf', [PayrollController::class, 'downloadPayslipPdf'])->name('payroll.payslips.pdf');
+    Route::post('/payroll/payslips/{uuid}/email', [PayrollController::class, 'emailSinglePayslip'])->name('payroll.payslips.email');
 
     // Recruitment (ATS), Interviews, Offers, Onboarding & Offboarding
     Route::get('/recruitment', [RecruitmentAndLifecycleController::class, 'index'])->name('recruitment.index');
