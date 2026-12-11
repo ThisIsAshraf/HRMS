@@ -294,8 +294,10 @@ class OrganizationController extends Controller
             if ($groupId === 0) {
                 $groupId = DB::table('organization_groups')->insertGetId([
                     'uuid' => (string) Str::uuid(),
-                    'code' => 'GRP-01',
-                    'name' => 'Enterprise Holding Group',
+                    'code' => 'NOOR-GRP',
+                    'name' => 'Noor Staffing Group',
+                    'default_currency_id' => (int) $validated['base_currency_id'],
+                    'status' => 'active',
                     'created_at' => now('UTC'),
                     'updated_at' => now('UTC'),
                 ]);
@@ -303,8 +305,10 @@ class OrganizationController extends Controller
             $companyId = DB::table('companies')->insertGetId([
                 'uuid' => (string) Str::uuid(),
                 'organization_group_id' => $groupId,
-                'code' => 'COMP-01',
+                'code' => 'NSG-HQ',
                 'name' => 'Noor Staffing Group',
+                'company_type' => 'parent',
+                'status' => 'active',
                 'created_at' => now('UTC'),
                 'updated_at' => now('UTC'),
             ]);
@@ -749,6 +753,19 @@ class OrganizationController extends Controller
         ]);
 
         $orgGroupId = (int) DB::table('organization_groups')->value('id');
+        if ($orgGroupId === 0) {
+            $usdId = (int) (DB::table('currencies')->where('code', 'USD')->value('id') ?? DB::table('currencies')->value('id'));
+            $orgGroupId = DB::table('organization_groups')->insertGetId([
+                'uuid' => (string) Str::uuid(),
+                'code' => 'NOOR-GRP',
+                'name' => 'Noor Staffing Group',
+                'default_currency_id' => $usdId,
+                'status' => 'active',
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
         $code = strtoupper(trim((string) ($validated['code'] ?? '')));
         if ($code === '') {
             $code = 'L' . (int) $validated['rank_order'];
