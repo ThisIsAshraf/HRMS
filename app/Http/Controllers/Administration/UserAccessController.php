@@ -28,8 +28,24 @@ class UserAccessController extends Controller
         $this->scopeService->authorizePermission($user, 'rbac.manage');
 
         $users = DB::table('users')
-            ->select(['id', 'uuid', 'name', 'email', 'timezone', 'is_active', 'mfa_enabled', 'last_login_at'])
-            ->orderByDesc('id')
+            ->leftJoin('persons', 'persons.id', '=', 'users.person_id')
+            ->leftJoin('employments', static function ($join): void {
+                $join->on('employments.person_id', '=', 'persons.id')
+                    ->whereNull('employments.deleted_at');
+            })
+            ->select([
+                'users.id',
+                'users.uuid',
+                'users.person_id',
+                'users.name',
+                'users.email',
+                'users.timezone',
+                'users.is_active',
+                'users.mfa_enabled',
+                'users.last_login_at',
+                'employments.employee_number',
+            ])
+            ->orderByDesc('users.id')
             ->get()
             ->map(static function ($u): array {
                 $scopes = DB::table('user_scope_assignments')
@@ -58,6 +74,8 @@ class UserAccessController extends Controller
                 return [
                     'id' => $u->id,
                     'uuid' => $u->uuid,
+                    'person_id' => $u->person_id,
+                    'employee_number' => $u->employee_number,
                     'name' => $u->name,
                     'email' => $u->email,
                     'timezone' => $u->timezone,
@@ -95,10 +113,29 @@ class UserAccessController extends Controller
                 ];
             });
 
+        $employees = DB::table('employments')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->whereNull('employments.deleted_at')
+            ->select([
+                'employments.id as employment_id',
+                'persons.id as person_id',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+                'persons.work_email',
+                'employments.legal_entity_id',
+                'legal_entities.code as legal_entity_code',
+                'employments.work_timezone',
+            ])
+            ->orderBy('employments.employee_number')
+            ->get();
+
         return Inertia::render('Administration/UsersAndScopes', [
             'users' => $users,
             'roles' => $roles,
             'permissions' => $permissions,
+            'employees' => $employees,
             'legalEntities' => DB::table('legal_entities')->select(['id', 'code', 'legal_name', 'timezone'])->orderBy('id')->get(),
             'branches' => DB::table('branches')->select(['id', 'code', 'name'])->orderBy('id')->get(),
             'departments' => DB::table('departments')->select(['id', 'code', 'name'])->orderBy('id')->get(),
@@ -112,6 +149,7 @@ class UserAccessController extends Controller
         $this->scopeService->authorizePermission($actor, 'rbac.manage');
 
         $validated = $request->validate([
+            'person_id' => ['nullable', 'integer', 'exists:persons,id'],
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'email', 'max:191', 'unique:users,email'],
             'password' => ['required', 'string', 'min:10'],
@@ -125,8 +163,11 @@ class UserAccessController extends Controller
 
         DB::transaction(function () use ($validated): void {
             $now = now('UTC');
+            $personId = ! empty($validated['person_id']) ? (int) $validated['person_id'] : null;
+
             $user = User::create([
                 'uuid' => (string) Str::uuid(),
+                'person_id' => $personId,
                 'name' => $validated['name'],
                 'email' => $validated['email'],
                 'email_verified_at' => $now,
@@ -134,6 +175,13 @@ class UserAccessController extends Controller
                 'timezone' => $validated['timezone'],
                 'is_active' => true,
             ]);
+
+            if ($personId !== null) {
+                DB::table('persons')->where('id', $personId)->update([
+                    'user_id' => $user->id,
+                    'updated_at' => $now,
+                ]);
+            }
 
             $roleId = (int) $validated['role_id'];
             DB::table('user_roles')->insert([
@@ -165,7 +213,7 @@ class UserAccessController extends Controller
             );
         });
 
-        return redirect()->back()->with('success', 'User account created and enabled.');
+        return redirect()->back()->with('success', 'User account created, linked, and enabled.');
     }
 
     public function updateUserAccess(Request $request, int $userId): RedirectResponse

@@ -41,8 +41,12 @@ const cfg = computed(() => page.props.platformSettings ?? {});
 
 type PortalMode = 'admin' | 'manager' | 'ess';
 
+const userRoles = computed<string[]>(() => (page.props.auth.user as { roles?: string[] } | null)?.roles ?? []);
+const isEssOnlyUser = computed(() => userRoles.value.length > 0 && userRoles.value.every((r) => r === 'employee_ess'));
+const isManagerOnlyUser = computed(() => !userRoles.value.includes('global_super_admin') && !userRoles.value.includes('regional_hr_manager') && userRoles.value.includes('department_manager'));
+
 const resolveInitialPortal = (): PortalMode => {
-    if (page.url.startsWith('/ess')) {
+    if (isEssOnlyUser.value || page.url.startsWith('/ess')) {
         return 'ess';
     }
     try {
@@ -52,6 +56,9 @@ const resolveInitialPortal = (): PortalMode => {
         }
     } catch {
         // Ignore storage restrictions
+    }
+    if (isManagerOnlyUser.value) {
+        return 'manager';
     }
     return 'admin';
 };
@@ -172,7 +179,7 @@ const logout = (): void => {
                     </div>
                 </div>
 
-                <div class="mt-4 grid grid-cols-3 gap-1 bg-black/25 p-1 rounded-lg text-xs">
+                <div v-if="!isEssOnlyUser" class="mt-4 grid grid-cols-3 gap-1 bg-black/25 p-1 rounded-lg text-xs">
                     <button
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"

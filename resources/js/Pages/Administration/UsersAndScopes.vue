@@ -11,6 +11,8 @@ import { Badge } from '@/components/ui/badge';
 const props = defineProps<{
     users: Array<{
         id: number;
+        person_id?: number | null;
+        employee_number?: string | null;
         name: string;
         email: string;
         timezone: string;
@@ -33,10 +35,22 @@ const props = defineProps<{
         name: string;
         description?: string;
     }>;
+    employees?: Array<{
+        employment_id: number;
+        person_id: number;
+        employee_number: string;
+        first_name: string;
+        last_name: string | null;
+        work_email: string | null;
+        legal_entity_id: number;
+        legal_entity_code: string;
+        work_timezone: string | null;
+    }>;
     legalEntities: Array<{ id: number; code: string; legal_name: string; timezone: string }>;
 }>();
 
 const form = useForm({
+    person_id: '' as number | string,
     name: '',
     email: '',
     password: '',
@@ -47,6 +61,27 @@ const form = useForm({
     signin_mode: 'password_sso',
     include_children: true,
 });
+
+const onSelectEmployee = (): void => {
+    if (!form.person_id) return;
+    const emp = (props.employees ?? []).find((e) => Number(e.person_id) === Number(form.person_id));
+    if (!emp) return;
+    form.name = `${emp.first_name} ${emp.last_name ?? ''}`.trim();
+    if (emp.work_email) {
+        form.email = emp.work_email;
+    }
+    if (emp.work_timezone) {
+        form.timezone = emp.work_timezone;
+    }
+    if (emp.legal_entity_id) {
+        form.scope_type = 'legal_entity';
+        form.scope_id = emp.legal_entity_id;
+    }
+    const essRole = props.roles.find((r) => r.code === 'employee_ess');
+    if (essRole) {
+        form.role_id = essRole.id;
+    }
+};
 
 // Inline Access & Password modals/panels per user
 const editingAccessUserId = ref<number | null>(null);
@@ -126,7 +161,7 @@ const saveRolePermissions = (): void => {
         <div class="space-y-6">
             <div>
                 <h1 class="text-2xl font-bold tracking-tight text-slate-900">User & Access Management</h1>
-                <p class="text-sm text-slate-500">Provision operators, configure Password & Google/Microsoft SSO access, and manage granular RBAC role permissions.</p>
+                <p class="text-sm text-slate-500">Provision Administrators, Managers, and Employee ESS logins, link employee profiles, and manage granular RBAC role permissions.</p>
             </div>
 
             <!-- TOP ROW: Create User Account (Left 1/3) + System Operators & Administrators (Right 2/3) -->
@@ -134,16 +169,25 @@ const saveRolePermissions = (): void => {
                 <Card>
                     <CardHeader>
                         <CardTitle class="text-base">Create User Account</CardTitle>
-                        <CardDescription>Supports Password, Google Workspace, and Microsoft Entra ID sign-in policies.</CardDescription>
+                        <CardDescription>Link an existing employee/manager profile or create a standalone operator login.</CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <form class="space-y-3 text-xs" @submit.prevent="form.post('/administration/users', { onSuccess: () => form.reset('name', 'email', 'password') })">
+                        <form class="space-y-3 text-xs" @submit.prevent="form.post('/administration/users', { onSuccess: () => form.reset('person_id', 'name', 'email', 'password') })">
+                            <div>
+                                <Label>Link Employee / Manager Profile (Optional)</Label>
+                                <select v-model="form.person_id" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs" @change="onSelectEmployee">
+                                    <option value="">-- Standalone / Admin User (No Employee Link) --</option>
+                                    <option v-for="emp in employees ?? []" :key="emp.employment_id" :value="emp.person_id">
+                                        {{ emp.employee_number }} — {{ emp.first_name }} {{ emp.last_name ?? '' }} ({{ emp.legal_entity_code }})
+                                    </option>
+                                </select>
+                            </div>
                             <div>
                                 <Label>Full Name *</Label>
                                 <Input v-model="form.name" placeholder="e.g. Alex Johnson" class="mt-1" required />
                             </div>
                             <div>
-                                <Label>Email Address (Gmail, Outlook, or Work) *</Label>
+                                <Label>Email Address (Login ID) *</Label>
                                 <Input v-model="form.email" type="email" placeholder="operator@noorstaffing.com" class="mt-1" required />
                             </div>
                             <div>
@@ -190,7 +234,7 @@ const saveRolePermissions = (): void => {
 
                 <Card class="lg:col-span-2">
                     <CardHeader class="flex flex-row items-center justify-between">
-                        <CardTitle class="text-base">System Operators & Administrators</CardTitle>
+                        <CardTitle class="text-base">System Operators, Managers & ESS Logins</CardTitle>
                         <Badge variant="secondary">{{ users.length }} Account(s)</Badge>
                     </CardHeader>
                     <CardContent class="overflow-x-auto">
@@ -208,7 +252,10 @@ const saveRolePermissions = (): void => {
                                 <template v-for="u in users" :key="u.id">
                                     <tr>
                                         <td class="p-2.5">
-                                            <p class="font-bold text-slate-900">{{ u.name }}</p>
+                                            <p class="font-bold text-slate-900">
+                                                {{ u.name }}
+                                                <Badge v-if="u.employee_number" variant="outline" class="ml-1 font-mono text-[10px]">{{ u.employee_number }}</Badge>
+                                            </p>
                                             <p class="text-slate-500">{{ u.email }}</p>
                                         </td>
                                         <td class="p-2.5">
