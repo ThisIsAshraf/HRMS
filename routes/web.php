@@ -18,6 +18,7 @@ use App\Http\Controllers\Ess\EssPortalController;
 use App\Http\Controllers\LeaveAttendance\LeaveAndAttendanceController;
 use App\Http\Controllers\Organization\OrganizationController;
 use App\Http\Controllers\Payroll\PayrollController;
+use App\Http\Controllers\Recruitment\OfferLetterController;
 use App\Http\Controllers\Recruitment\RecruitmentAndLifecycleController;
 use App\Http\Controllers\Reporting\ReportingController;
 use App\Http\Controllers\TalentExpenses\TalentAndExpensesController;
@@ -148,6 +149,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/settings/datetime', [SystemSettingsController::class, 'updateDateTime'])->name('administration.settings.datetime');
     Route::post('/administration/settings/currency', [SystemSettingsController::class, 'updateCurrencyRates'])->name('administration.settings.currency');
     Route::post('/administration/settings/forms/payslip', [FormsAndCertificatesController::class, 'updatePayslipTemplate'])->name('administration.settings.forms.payslip');
+    Route::post('/administration/settings/forms/offer-letter', [FormsAndCertificatesController::class, 'updateOfferLetterTemplate'])->name('administration.settings.forms.offer-letter');
     Route::post('/administration/settings/api-clients/{uuid}/toggle', [SystemSettingsController::class, 'toggleApiClient'])->name('administration.settings.api.toggle');
     Route::post('/administration/settings/api-clients/{uuid}/test-webhook', [SystemSettingsController::class, 'testApiWebhook'])->name('administration.settings.api.test-webhook');
     Route::get('/administration/settings/api-logs/export', [SystemSettingsController::class, 'exportApiLogsCsv'])->name('administration.settings.api.export');
@@ -199,7 +201,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/payroll/payslips/{uuid}/pdf', [PayrollController::class, 'downloadPayslipPdf'])->name('payroll.payslips.pdf');
     Route::post('/payroll/payslips/{uuid}/email', [PayrollController::class, 'emailSinglePayslip'])->name('payroll.payslips.email');
 
-    // Recruitment (ATS), Interviews, Offers, Onboarding & Offboarding
+    // Recruitment (ATS), Offer Letter 4-Page PDF/Email, Interviews, Onboarding & Offboarding
     Route::get('/recruitment', [RecruitmentAndLifecycleController::class, 'index'])->name('recruitment.index');
     Route::post('/recruitment/openings', [RecruitmentAndLifecycleController::class, 'storeOpening'])->name('recruitment.openings.store');
     Route::delete('/recruitment/openings/{id}', [RecruitmentAndLifecycleController::class, 'destroyOpening'])->name('recruitment.openings.destroy');
@@ -208,6 +210,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/recruitment/interviews', [RecruitmentAndLifecycleController::class, 'scheduleInterview'])->name('recruitment.interviews.store');
     Route::post('/recruitment/offers', [RecruitmentAndLifecycleController::class, 'extendOffer'])->name('recruitment.offers.store');
     Route::post('/recruitment/offers/{offerUuid}/hire', [RecruitmentAndLifecycleController::class, 'hireFromOffer'])->name('recruitment.offers.hire');
+    Route::post('/recruitment/offer-letters', [OfferLetterController::class, 'store'])->name('recruitment.offer-letters.store');
+    Route::get('/recruitment/offer-letters/{uuid}/pdf', [OfferLetterController::class, 'downloadPdf'])->name('recruitment.offer-letters.pdf');
+    Route::post('/recruitment/offer-letters/{uuid}/email', [OfferLetterController::class, 'email'])->name('recruitment.offer-letters.email');
     Route::post('/recruitment/onboarding-tasks/{taskAssignmentId}/complete', [RecruitmentAndLifecycleController::class, 'completeOnboardingTask'])->name('recruitment.onboarding.complete');
     Route::post('/recruitment/exit-clearances/{clearanceId}/clear', [RecruitmentAndLifecycleController::class, 'clearExitItem'])->name('recruitment.clearances.clear');
     Route::post('/recruitment/offboardings/{offboardingUuid}/settlement', [RecruitmentAndLifecycleController::class, 'calculateSettlement'])->name('recruitment.settlements.store');

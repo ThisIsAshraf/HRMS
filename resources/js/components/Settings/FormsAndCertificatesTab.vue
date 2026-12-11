@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useForm } from "@inertiajs/vue3";
+import OfferLetterTemplateForm from "@/components/Settings/templates/OfferLetterTemplateForm.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,7 +22,6 @@ interface FormTemplateOption {
     key: string;
     label: string;
     shortLabel: string;
-    ready: boolean;
 }
 
 const templateOptions: FormTemplateOption[] = [
@@ -29,25 +29,21 @@ const templateOptions: FormTemplateOption[] = [
         key: "monthly_payslip",
         label: "1. Monthly Payslip / Consulting Fee Statement (PDF + Email)",
         shortLabel: "Monthly Payslip",
-        ready: true,
     },
     {
         key: "offer_letter",
-        label: "2. Employment Offer & Appointment Letter (Coming Soon)",
-        shortLabel: "Offer Letter",
-        ready: false,
+        label: "2. Employment Offer Letter & Remote IT Policy (4-Page PDF + Email)",
+        shortLabel: "Offer Letter (4-Page)",
     },
     {
         key: "experience_cert",
         label: "3. Experience & No-Objection Certificate (NOC) (Coming Soon)",
         shortLabel: "NOC / Experience",
-        ready: false,
     },
     {
         key: "clearance_cert",
         label: "4. Offboarding Clearance & Final Settlement Sheet (Coming Soon)",
         shortLabel: "Offboarding",
-        ready: false,
     },
 ];
 
@@ -661,12 +657,17 @@ const sampleDocNumber = computed(
             </div>
         </div>
 
+        <!-- Template 2: 4-Page Offer Letter & Remote IT Policy -->
+        <OfferLetterTemplateForm
+            v-else-if="selectedTemplate === 'offer_letter'"
+            :settings="settings"
+        />
+
         <Card v-else>
             <CardContent class="py-10 text-center text-sm text-slate-500">
                 This template slot is reserved for your upcoming document form.
-                Select
-                <strong>1. Monthly Payslip / Consulting Fee Statement</strong>
-                above to configure or preview.
+                Select <strong>1. Monthly Payslip</strong> or
+                <strong>2. Employment Offer Letter</strong> above.
             </CardContent>
         </Card>
     </div>

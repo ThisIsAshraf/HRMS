@@ -44,25 +44,25 @@ class RecruitmentAndLifecycleController extends Controller
 
         return Inertia::render('Recruitment/Index', [
             'legalEntities' => DB::table('legal_entities')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('id', $allowedEntityIds))
                 ->select(['id', 'code', 'legal_name', 'base_currency_id'])
                 ->get(),
             'branches' => DB::table('branches')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
                 ->select(['id', 'legal_entity_id', 'name'])
                 ->get(),
             'departments' => DB::table('departments')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
                 ->select(['id', 'legal_entity_id', 'name'])
                 ->get(),
             'jobPositions' => DB::table('job_positions')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
                 ->select(['id', 'legal_entity_id', 'title'])
                 ->get(),
             'openings' => DB::table('job_openings')
                 ->join('job_requisitions', 'job_requisitions.id', '=', 'job_openings.job_requisition_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'job_requisitions.legal_entity_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
                 ->select(['job_openings.*', 'job_requisitions.requisition_code', 'legal_entities.code as legal_entity_code'])
                 ->orderByDesc('job_openings.id')
                 ->paginate($this->settingsService->perPage(), ['*'], 'openings_page')
@@ -72,7 +72,7 @@ class RecruitmentAndLifecycleController extends Controller
                 ->join('job_openings', 'job_openings.id', '=', 'applications.job_opening_id')
                 ->join('job_requisitions', 'job_requisitions.id', '=', 'job_openings.job_requisition_id')
                 ->join('application_stages', 'application_stages.id', '=', 'applications.current_stage_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'applications.*',
                     'candidates.first_name',
@@ -90,7 +90,7 @@ class RecruitmentAndLifecycleController extends Controller
                 ->join('candidates', 'candidates.id', '=', 'applications.candidate_id')
                 ->join('job_openings', 'job_openings.id', '=', 'applications.job_opening_id')
                 ->join('job_requisitions', 'job_requisitions.id', '=', 'job_openings.job_requisition_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'interviews.*',
                     'candidates.first_name',
@@ -105,7 +105,7 @@ class RecruitmentAndLifecycleController extends Controller
                 ->join('job_openings', 'job_openings.id', '=', 'applications.job_opening_id')
                 ->join('job_requisitions', 'job_requisitions.id', '=', 'job_openings.job_requisition_id')
                 ->join('currencies', 'currencies.id', '=', 'job_offers.currency_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('job_requisitions.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'job_offers.*',
                     'candidates.first_name',
@@ -115,12 +115,17 @@ class RecruitmentAndLifecycleController extends Controller
                 ])
                 ->orderByDesc('job_offers.id')
                 ->get(),
+            'offerLetters' => DB::table('audit_logs')
+                ->where('action', 'offer_letter.generated')
+                ->orderByDesc('id')
+                ->paginate($this->settingsService->perPage(), ['*'], 'offers_doc_page')
+                ->withQueryString(),
             'onboardingTasks' => DB::table('onboarding_task_assignments')
                 ->join('employee_onboarding', 'employee_onboarding.id', '=', 'onboarding_task_assignments.employee_onboarding_id')
                 ->join('onboarding_tasks', 'onboarding_tasks.id', '=', 'onboarding_task_assignments.onboarding_task_id')
                 ->join('employments', 'employments.id', '=', 'employee_onboarding.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'onboarding_task_assignments.id',
                     'onboarding_task_assignments.status',
@@ -137,7 +142,7 @@ class RecruitmentAndLifecycleController extends Controller
                 ->join('employee_offboarding', 'employee_offboarding.id', '=', 'exit_clearances.employee_offboarding_id')
                 ->join('employments', 'employments.id', '=', 'employee_offboarding.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'exit_clearances.*',
                     'employee_offboarding.uuid as offboarding_uuid',
@@ -150,7 +155,7 @@ class RecruitmentAndLifecycleController extends Controller
                 ->get(),
             'employments' => DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNull('employments.deleted_at')
                 ->select(['employments.id', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
                 ->get(),
@@ -162,21 +167,21 @@ class RecruitmentAndLifecycleController extends Controller
             'equipmentAssignments' => DB::table('onboarding_equipment_assignments')
                 ->join('employments', 'employments.id', '=', 'onboarding_equipment_assignments.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['onboarding_equipment_assignments.*', 'employments.employee_number', 'persons.first_name'])
                 ->orderByDesc('onboarding_equipment_assignments.id')
                 ->get(),
             'resignations' => DB::table('resignation_requests')
                 ->join('employments', 'employments.id', '=', 'resignation_requests.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['resignation_requests.*', 'employments.employee_number', 'persons.first_name'])
                 ->orderByDesc('resignation_requests.id')
                 ->get(),
             'offboardings' => DB::table('employee_offboarding')
                 ->join('employments', 'employments.id', '=', 'employee_offboarding.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['employee_offboarding.id', 'employee_offboarding.uuid', 'employee_offboarding.status', 'employments.employee_number', 'persons.first_name'])
                 ->orderByDesc('employee_offboarding.id')
                 ->get(),
@@ -185,7 +190,7 @@ class RecruitmentAndLifecycleController extends Controller
                 ->join('employments', 'employments.id', '=', 'employee_offboarding.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('currencies', 'currencies.id', '=', 'final_settlements.currency_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'final_settlements.*',
                     'employments.employee_number',

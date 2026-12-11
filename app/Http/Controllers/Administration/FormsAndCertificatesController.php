@@ -60,4 +60,57 @@ class FormsAndCertificatesController extends Controller
 
         return redirect()->back()->with('success', 'Monthly Payslip / Consulting Fee Statement template & email settings saved.');
     }
+
+    public function updateOfferLetterTemplate(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $validated = $request->validate([
+            'offer_show_logo' => ['required', 'in:0,1'],
+            'offer_heading_color' => ['required', 'string', 'max:20'],
+            'offer_logo_height' => ['required', 'integer', 'min:20', 'max:160'],
+            'offer_logo_width' => ['required', 'integer', 'min:40', 'max:400'],
+            'offer_confidential_label' => ['nullable', 'string', 'max:120'],
+            'offer_salutation' => ['required', 'string', 'max:180'],
+            'offer_intro_p1' => ['required', 'string', 'max:1000'],
+            'offer_intro_p2' => ['required', 'string', 'max:1000'],
+            'offer_clause_a' => ['required', 'string', 'max:3000'],
+            'offer_clause_b' => ['required', 'string', 'max:2000'],
+            'offer_clause_c' => ['required', 'string', 'max:1500'],
+            'offer_clause_d' => ['required', 'string', 'max:1500'],
+            'offer_clause_e_intro' => ['required', 'string', 'max:1500'],
+            'offer_holidays_heading' => ['required', 'string', 'max:180'],
+            'offer_holidays_list' => ['required', 'string', 'max:3000'],
+            'offer_clause_e_outro' => ['required', 'string', 'max:3000'],
+            'offer_clause_f' => ['required', 'string', 'max:2000'],
+            'offer_clause_g' => ['required', 'string', 'max:2500'],
+            'offer_clause_h' => ['required', 'string', 'max:2500'],
+            'offer_clause_i' => ['required', 'string', 'max:1500'],
+            'offer_clause_j' => ['required', 'string', 'max:2500'],
+            'offer_closing_legal' => ['required', 'string', 'max:2500'],
+            'offer_closing_welcome' => ['required', 'string', 'max:300'],
+            'offer_signer_closing' => ['required', 'string', 'max:120'],
+            'offer_signer_name' => ['required', 'string', 'max:200'],
+            'offer_it_title' => ['required', 'string', 'max:250'],
+            'offer_it_intro' => ['required', 'string', 'max:1500'],
+            'offer_it_criteria_intro' => ['required', 'string', 'max:500'],
+            'offer_it_criteria_list' => ['required', 'string', 'max:2500'],
+            'offer_it_standards_intro' => ['required', 'string', 'max:500'],
+            'offer_it_standards_list' => ['required', 'string', 'max:3500'],
+            'offer_it_ack_closing' => ['required', 'string', 'max:1000'],
+            'offer_email_subject' => ['required', 'string', 'max:220'],
+            'offer_email_body' => ['required', 'string', 'max:2500'],
+        ]);
+
+        $pairs = [];
+        foreach ($validated as $k => $v) {
+            $pairs[$k] = (string) ($v ?? '');
+        }
+
+        $this->settingsService->upsertMany('forms_templates', $pairs);
+
+        return redirect()->back()->with('success', '4-Page Employment Offer Letter & Remote IT Policy template saved.');
+    }
 }
