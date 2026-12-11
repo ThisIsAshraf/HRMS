@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
 import { Link, useForm } from "@inertiajs/vue3";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,21 @@ interface Paginated<T> {
     links: Array<{ url: string | null; label: string; active: boolean }>;
 }
 
+interface EmployeeQuickFill {
+    id: number;
+    employee_number: string;
+    hire_date?: string;
+    first_name: string;
+    last_name: string | null;
+    position_title?: string | null;
+    gross_salary_amount?: string | null;
+    currency_code?: string | null;
+    personal_email?: string | null;
+    work_email?: string | null;
+    mobile_phone?: string | null;
+    residential_address?: string | null;
+}
+
 const props = defineProps<{
     candidates: Array<{
         id: number;
@@ -28,6 +43,8 @@ const props = defineProps<{
         last_name: string | null;
         primary_email: string;
     }>;
+    employments?: EmployeeQuickFill[];
+    preselectedEmploymentId?: number;
     offerLetters?: Paginated<{
         id: number;
         uuid: string;
@@ -62,7 +79,7 @@ const offerDocForm = useForm<{
     offer_date: new Date().toISOString().slice(0, 10),
     cc_emails: "",
     bcc_emails: "",
-    send_email_immediately: false,
+    send_email_immediately: true,
     extra_attachments: [],
 });
 
@@ -78,6 +95,29 @@ const prefillFromCandidate = (candId: string): void => {
         `${found.first_name} ${found.last_name ?? ""}`.trim();
     offerDocForm.candidate_email = found.primary_email;
 };
+
+const prefillFromEmployee = (empId: string): void => {
+    const emp = (props.employments ?? []).find((e) => String(e.id) === empId);
+    if (!emp) return;
+    offerDocForm.candidate_name =
+        `${emp.first_name} ${emp.last_name ?? ""}`.trim();
+    offerDocForm.candidate_email = emp.personal_email || emp.work_email || "";
+    offerDocForm.candidate_phone = emp.mobile_phone || "";
+    offerDocForm.candidate_address = emp.residential_address || "";
+    offerDocForm.position = emp.position_title || "";
+    if (emp.hire_date) {
+        offerDocForm.start_date = emp.hire_date;
+    }
+    if (emp.gross_salary_amount) {
+        offerDocForm.monthly_rate = `${emp.currency_code || "USD"} ${Number(emp.gross_salary_amount).toFixed(2)}/month`;
+    }
+};
+
+onMounted(() => {
+    if (props.preselectedEmploymentId && props.preselectedEmploymentId > 0) {
+        prefillFromEmployee(String(props.preselectedEmploymentId));
+    }
+});
 
 interface OfferDocSnapshot {
     uuid: string;
@@ -168,9 +208,9 @@ const submitEmailDrawer = (): void => {
                 E-Signature Link + Email)</CardTitle
             >
             <CardDescription>
-                Generates the 4-page Offer Letter & Remote IT Policy configured
-                in Site Settings → Forms & Certificates, with an automatic
-                E-Sign URL.
+                Quick-fill from an Onboarded Employee (uses their Personal
+                Email) or an ATS Candidate, and dispatch the 4-page PDF + E-Sign
+                URL.
             </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4 text-xs">
@@ -182,20 +222,53 @@ const submitEmailDrawer = (): void => {
                     })
                 "
             >
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div
+                    class="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-lg border bg-slate-50"
+                >
                     <div>
-                        <Label>Quick-Fill from Candidate (Optional)</Label>
+                        <Label class="font-semibold"
+                            >Quick-Fill from Registered Employee (Uses Personal
+                            Email)</Label
+                        >
                         <select
-                            class="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2"
+                            :value="preselectedEmploymentId || ''"
+                            class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2"
+                            @change="
+                                prefillFromEmployee(
+                                    ($event.target as HTMLSelectElement).value,
+                                )
+                            "
+                        >
+                            <option value="">
+                                -- Select Onboarded Employee --
+                            </option>
+                            <option
+                                v-for="emp in employments ?? []"
+                                :key="emp.id"
+                                :value="emp.id"
+                            >
+                                {{ emp.employee_number }} · {{ emp.first_name }}
+                                {{ emp.last_name }} ({{
+                                    emp.personal_email ||
+                                    emp.work_email ||
+                                    "No email"
+                                }})
+                            </option>
+                        </select>
+                    </div>
+                    <div>
+                        <Label class="font-semibold"
+                            >Or Quick-Fill from ATS Candidate</Label
+                        >
+                        <select
+                            class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2"
                             @change="
                                 prefillFromCandidate(
                                     ($event.target as HTMLSelectElement).value,
                                 )
                             "
                         >
-                            <option value="">
-                                -- Enter Manually or Select --
-                            </option>
+                            <option value="">-- Select ATS Candidate --</option>
                             <option
                                 v-for="c in candidates"
                                 :key="c.id"
@@ -207,8 +280,11 @@ const submitEmailDrawer = (): void => {
                             </option>
                         </select>
                     </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div>
-                        <Label>Candidate Full Name *</Label>
+                        <Label>Employee / Candidate Full Name *</Label>
                         <Input
                             v-model="offerDocForm.candidate_name"
                             placeholder="{{EMP_NAME}}"
@@ -217,7 +293,10 @@ const submitEmailDrawer = (): void => {
                         />
                     </div>
                     <div>
-                        <Label>Candidate Email *</Label>
+                        <Label
+                            >Personal Email (Receives Offer Letter & E-Sign
+                            Link) *</Label
+                        >
                         <Input
                             v-model="offerDocForm.candidate_email"
                             type="email"
@@ -227,7 +306,7 @@ const submitEmailDrawer = (): void => {
                         />
                     </div>
                     <div>
-                        <Label>Candidate Phone *</Label>
+                        <Label>Mobile Phone *</Label>
                         <Input
                             v-model="offerDocForm.candidate_phone"
                             placeholder="{{EMP_PHONE}}"
@@ -239,7 +318,7 @@ const submitEmailDrawer = (): void => {
 
                 <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
                     <div class="md:col-span-2">
-                        <Label>Candidate Residential Address *</Label>
+                        <Label>Residential Address *</Label>
                         <Input
                             v-model="offerDocForm.candidate_address"
                             placeholder="{{EMP_ADDRESS}}"
@@ -340,7 +419,7 @@ const submitEmailDrawer = (): void => {
                             type="checkbox"
                         />
                         Email Offer Letter PDF + E-Sign Link immediately to
-                        candidate (with CC/BCC & attachments)
+                        personal email (with CC/BCC & attachments)
                     </label>
                     <Button type="submit" :disabled="offerDocForm.processing"
                         >Generate 4-Page Offer Letter & E-Sign Link</Button
@@ -371,8 +450,8 @@ const submitEmailDrawer = (): void => {
                 <form class="space-y-3" @submit.prevent="submitEmailDrawer">
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                         <div>
-                            <Label>To *</Label>
-                            <Input
+                            <Label>To *</Label
+                            ><Input
                                 v-model="emailDispatchForm.to_email"
                                 type="email"
                                 class="mt-1 bg-white"
@@ -380,16 +459,16 @@ const submitEmailDrawer = (): void => {
                             />
                         </div>
                         <div>
-                            <Label>CC (Comma-separated)</Label>
-                            <Input
+                            <Label>CC (Comma-separated)</Label
+                            ><Input
                                 v-model="emailDispatchForm.cc_emails"
                                 placeholder="cc@company.com"
                                 class="mt-1 bg-white"
                             />
                         </div>
                         <div>
-                            <Label>BCC (Comma-separated)</Label>
-                            <Input
+                            <Label>BCC (Comma-separated)</Label
+                            ><Input
                                 v-model="emailDispatchForm.bcc_emails"
                                 placeholder="bcc@company.com"
                                 class="mt-1 bg-white"
@@ -398,11 +477,8 @@ const submitEmailDrawer = (): void => {
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
-                            <Label
-                                >Subject Override (Leave blank to use Admin
-                                Template)</Label
-                            >
-                            <Input
+                            <Label>Subject Override (Optional)</Label
+                            ><Input
                                 v-model="emailDispatchForm.subject"
                                 placeholder="Uses Admin Panel subject template if blank"
                                 class="mt-1 bg-white"
@@ -412,8 +488,7 @@ const submitEmailDrawer = (): void => {
                             <Label
                                 >Additional Attachments (Optional,
                                 Multiple)</Label
-                            >
-                            <input
+                            ><input
                                 type="file"
                                 multiple
                                 class="mt-1 block w-full text-xs text-slate-700 bg-white border rounded p-1.5"
@@ -422,10 +497,7 @@ const submitEmailDrawer = (): void => {
                         </div>
                     </div>
                     <div>
-                        <Label
-                            >Body Override (Leave blank to use Admin Template
-                            with E-Sign Link)</Label
-                        >
+                        <Label>Body Override (Optional)</Label>
                         <textarea
                             v-model="emailDispatchForm.body"
                             rows="2"

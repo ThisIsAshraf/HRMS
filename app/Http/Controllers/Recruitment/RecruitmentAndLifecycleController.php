@@ -153,11 +153,37 @@ class RecruitmentAndLifecycleController extends Controller
                 ->orderByDesc('exit_clearances.id')
                 ->limit(30)
                 ->get(),
+            'preselectedEmploymentId' => (int) $request->query('employment_id', 0),
             'employments' => DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->leftJoin('employee_assignments as ea', static function ($join): void {
+                    $join->on('ea.employment_id', '=', 'employments.id')
+                        ->where('ea.is_primary', '=', true)
+                        ->whereNull('ea.effective_to');
+                })
+                ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
+                ->leftJoin('employee_compensations as ec', static function ($join): void {
+                    $join->on('ec.employment_id', '=', 'employments.id')
+                        ->where('ec.status', '=', 'active');
+                })
+                ->leftJoin('currencies', 'currencies.id', '=', 'ec.currency_id')
                 ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNull('employments.deleted_at')
-                ->select(['employments.id', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
+                ->select([
+                    'employments.id',
+                    'employments.employee_number',
+                    'employments.hire_date',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'job_positions.title as position_title',
+                    'ec.gross_salary_amount',
+                    'currencies.code as currency_code',
+                    DB::raw("(SELECT pcd.value FROM person_contact_details pcd JOIN contact_types ct ON ct.id = pcd.contact_type_id WHERE pcd.person_id = persons.id AND ct.code = 'personal_email' ORDER BY pcd.id DESC LIMIT 1) as personal_email"),
+                    DB::raw("(SELECT pcd.value FROM person_contact_details pcd JOIN contact_types ct ON ct.id = pcd.contact_type_id WHERE pcd.person_id = persons.id AND ct.code = 'work_email' ORDER BY pcd.id DESC LIMIT 1) as work_email"),
+                    DB::raw("(SELECT pcd.value FROM person_contact_details pcd JOIN contact_types ct ON ct.id = pcd.contact_type_id WHERE pcd.person_id = persons.id AND ct.code IN ('mobile','mobile_phone') ORDER BY pcd.id DESC LIMIT 1) as mobile_phone"),
+                    DB::raw('(SELECT CONCAT_WS(", ", NULLIF(pa.address_line_1, ""), NULLIF(pa.postal_code, "")) FROM person_addresses pa WHERE pa.person_id = persons.id ORDER BY pa.id DESC LIMIT 1) as residential_address'),
+                ])
+                ->orderByDesc('employments.id')
                 ->get(),
             'candidates' => DB::table('candidates')
                 ->leftJoin('candidate_documents', 'candidate_documents.candidate_id', '=', 'candidates.id')

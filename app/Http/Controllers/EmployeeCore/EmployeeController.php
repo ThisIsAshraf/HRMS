@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EmployeeController extends Controller
@@ -67,7 +68,7 @@ class EmployeeController extends Controller
             ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
             ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
             ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->when($search !== '', static function ($q) use ($search): void {
                 $q->where(static function ($sub) use ($search): void {
                     $sub->where('employments.employee_number', 'like', "%{$search}%")
@@ -122,18 +123,50 @@ class EmployeeController extends Controller
                 return;
             }
             fputcsv($out, [
-                'employee_number', 'first_name', 'last_name', 'preferred_name', 'gender_code',
-                'marital_status', 'blood_group', 'work_email', 'personal_phone',
-                'legal_entity_code', 'branch_code', 'department_code', 'position_code',
-                'hire_date', 'basic_salary', 'gross_salary', 'address_line_1',
-                'emergency_name', 'emergency_phone', 'dependent_name',
+                'employee_number',
+                'first_name',
+                'last_name',
+                'preferred_name',
+                'gender_code',
+                'marital_status',
+                'blood_group',
+                'personal_email',
+                'work_email',
+                'personal_phone',
+                'legal_entity_code',
+                'branch_code',
+                'department_code',
+                'position_code',
+                'hire_date',
+                'basic_salary',
+                'gross_salary',
+                'address_line_1',
+                'emergency_name',
+                'emergency_phone',
+                'dependent_name',
             ]);
             fputcsv($out, [
-                'EMP-BULK-001', 'Amina', 'Rahman', 'Amina', 'female',
-                'married', 'O+', 'amina.rahman@example.com', '+8801711000001',
-                'LE-BD-01', 'BR-DHK-HQ', 'ENG', 'SWE',
-                '2026-03-01', '60000', '100000', 'House 12, Gulshan 2, Dhaka',
-                'Tariq Rahman', '+8801711000002', 'Zara Rahman',
+                'EMP-BULK-001',
+                'FirstName',
+                'LastName',
+                'Preferred',
+                'female',
+                'single',
+                'O+',
+                'candidate.personal@example.com',
+                'employee.work@company.com',
+                '+10000000001',
+                'LE-BD-01',
+                'BR-DHK-HQ',
+                'ENG',
+                'SWE',
+                '2026-03-01',
+                '350',
+                '350',
+                'Street Address, City',
+                'Emergency Contact Name',
+                '+10000000002',
+                'Dependent Name',
             ]);
             fclose($out);
         }, 'employee-bulk-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
@@ -160,7 +193,7 @@ class EmployeeController extends Controller
 
             return redirect()->back()->with('error', 'CSV file is empty.');
         }
-        $headers = array_map(static fn ($h): string => trim((string) $h), $headers);
+        $headers = array_map(static fn($h): string => trim((string) $h), $headers);
 
         $ftId = (int) DB::table('employment_types')->where('code', 'full_time')->value('id');
         $monthlyFreqId = (int) DB::table('pay_frequencies')->where('code', 'monthly')->value('id');
@@ -244,7 +277,7 @@ class EmployeeController extends Controller
                     'last_name' => $data['last_name'] !== '' ? $data['last_name'] : null,
                     'gender_code' => $data['gender_code'] !== '' ? $data['gender_code'] : null,
                     'marital_status' => $data['marital_status'] !== '' ? $data['marital_status'] : null,
-                    'work_email' => $data['work_email'] !== '' ? $data['work_email'] : null,
+                    'work_email' => ($data['work_email'] ?? '') !== '' ? $data['work_email'] : null,
                     'legal_entity_id' => (int) $entity->id,
                     'employee_number' => $data['employee_number'],
                     'employment_type_id' => $ftId,
@@ -258,6 +291,28 @@ class EmployeeController extends Controller
                     'preferred_name' => $data['preferred_name'] !== '' ? $data['preferred_name'] : null,
                     'blood_group' => $data['blood_group'] !== '' ? $data['blood_group'] : null,
                 ]);
+
+                if (($data['personal_email'] ?? '') !== '') {
+                    $this->upsertPersonContact($employment->person_id, 'personal_email', $data['personal_email'], true);
+                }
+
+                if (($data['personal_phone'] ?? '') !== '') {
+                    $this->upsertPersonContact($employment->person_id, 'mobile', $data['personal_phone'], true);
+                }
+
+                if (($data['address_line_1'] ?? '') !== '') {
+                    $addrTypeId = (int) (DB::table('address_types')->where('code', 'permanent')->value('id')
+                        ?? DB::table('address_types')->insertGetId(['code' => 'permanent', 'name' => 'Permanent', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]));
+                    DB::table('person_addresses')->insert([
+                        'person_id' => $employment->person_id,
+                        'address_type_id' => $addrTypeId,
+                        'country_id' => (int) $entity->country_id,
+                        'address_line_1' => $data['address_line_1'],
+                        'is_primary' => true,
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+                }
 
                 if (($data['gross_salary'] ?? '') !== '' && is_numeric($data['gross_salary'])) {
                     $basic = is_numeric($data['basic_salary'] ?? '') ? $data['basic_salary'] : $data['gross_salary'];
@@ -337,7 +392,7 @@ class EmployeeController extends Controller
             default => abort(404),
         };
 
-        return redirect()->back()->with('success', ucfirst($type).' record removed.');
+        return redirect()->back()->with('success', ucfirst($type) . ' record removed.');
     }
 
     public function create(Request $request): Response
@@ -350,19 +405,19 @@ class EmployeeController extends Controller
 
         return Inertia::render('Employees/Create', [
             'legalEntities' => DB::table('legal_entities')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('id', $allowedEntityIds))
                 ->select(['id', 'code', 'legal_name', 'country_id', 'timezone'])
                 ->get(),
             'branches' => DB::table('branches')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
                 ->select(['id', 'legal_entity_id', 'code', 'name'])
                 ->get(),
             'departments' => DB::table('departments')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
                 ->select(['id', 'legal_entity_id', 'code', 'name'])
                 ->get(),
             'jobPositions' => DB::table('job_positions')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
                 ->select(['id', 'legal_entity_id', 'department_id', 'code', 'title'])
                 ->get(),
             'employmentTypes' => DB::table('employment_types')->select(['id', 'code', 'name'])->get(),
@@ -393,6 +448,7 @@ class EmployeeController extends Controller
             'blood_group' => ['nullable', 'string', 'max:10'],
             'identifier_type_id' => ['nullable', 'integer', 'exists:identifier_types,id'],
             'identifier_value' => ['nullable', 'string', 'max:100'],
+            'personal_email' => ['required_without:work_email', 'nullable', 'email', 'max:255'],
             'work_email' => ['nullable', 'email', 'max:255'],
             'personal_phone' => ['nullable', 'string', 'max:50'],
             'address_country_id' => ['nullable', 'integer', 'exists:countries,id'],
@@ -414,6 +470,7 @@ class EmployeeController extends Controller
             'job_position_id' => ['required', 'integer', 'exists:job_positions,id'],
             'manager_employment_id' => ['nullable', 'integer', 'exists:employments,id'],
             'create_user_account' => ['boolean'],
+            'redirect_to_offer_letter' => ['nullable', 'boolean'],
             'photo' => ['nullable', 'image', 'max:4096'],
             'documents' => ['nullable', 'array'],
             'documents.*.document_type_id' => ['nullable', 'integer', 'exists:document_types,id'],
@@ -433,14 +490,21 @@ class EmployeeController extends Controller
             'updated_at' => now('UTC'),
         ]);
 
+        if (! empty($validated['personal_email'])) {
+            $this->upsertPersonContact($employment->person_id, 'personal_email', $validated['personal_email'], true);
+        }
+
+        if (! empty($validated['personal_phone'])) {
+            $this->upsertPersonContact($employment->person_id, 'mobile', $validated['personal_phone'], true);
+        }
+
         $photo = $request->file('photo');
         if ($photo instanceof UploadedFile) {
-            $key = 'avatars/'.$employment->uuid.'.'.$photo->getClientOriginalExtension();
+            $key = 'avatars/' . $employment->uuid . '.' . $photo->getClientOriginalExtension();
             $photo->storeAs('avatars', basename($key), 'local');
             DB::table('persons')->where('id', $employment->person_id)->update(['profile_photo_path' => $key]);
         }
 
-        // Store any Resume / CV, Passport, NID, Offer Letter, or Supporting Documents uploaded during onboarding
         $uploadedDocsCount = 0;
         $rawDocs = $request->input('documents', []);
         if (is_array($rawDocs)) {
@@ -466,20 +530,6 @@ class EmployeeController extends Controller
                 ], $user->id);
                 $uploadedDocsCount++;
             }
-        }
-
-        if (! empty($validated['personal_phone'])) {
-            $typeId = (int) (DB::table('contact_types')->where('code', 'mobile_phone')->value('id')
-                ?? DB::table('contact_types')->insertGetId(['code' => 'mobile_phone', 'name' => 'Mobile Phone', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]));
-            DB::table('person_contact_details')->insert([
-                'person_id' => $employment->person_id,
-                'contact_type_id' => $typeId,
-                'value' => $validated['personal_phone'],
-                'is_primary' => true,
-                'is_verified' => true,
-                'created_at' => now('UTC'),
-                'updated_at' => now('UTC'),
-            ]);
         }
 
         if (! empty($validated['address_line_1']) && ! empty($validated['address_country_id'])) {
@@ -521,6 +571,12 @@ class EmployeeController extends Controller
         }
 
         $docMsg = $uploadedDocsCount > 0 ? " with {$uploadedDocsCount} encrypted document(s)" : '';
+
+        if (! empty($validated['redirect_to_offer_letter'])) {
+            return redirect()
+                ->route('recruitment.index', ['employment_id' => $employment->id])
+                ->with('success', "Employee {$employment->employee_number} onboarded{$docMsg}. Pre-filled Offer Letter generator below so you can send the E-Sign link to {$validated['personal_email']}.");
+        }
 
         return redirect()
             ->route('employees.show', $employment->uuid)
@@ -629,22 +685,22 @@ class EmployeeController extends Controller
         }
 
         $currentAssignment = $employment->assignments->first(
-            static fn ($a): bool => (bool) $a->is_primary && $a->effective_to === null
+            static fn($a): bool => (bool) $a->is_primary && $a->effective_to === null
         ) ?? $employment->assignments->first();
 
         $managers = $currentAssignment !== null
             ? DB::table('assignment_managers')
-                ->join('employments as mgr_emp', 'mgr_emp.id', '=', 'assignment_managers.manager_employment_id')
-                ->join('persons as mgr_person', 'mgr_person.id', '=', 'mgr_emp.person_id')
-                ->where('assignment_managers.employee_assignment_id', $currentAssignment->id)
-                ->select([
-                    'assignment_managers.id',
-                    'assignment_managers.reporting_type as manager_type',
-                    'mgr_emp.employee_number',
-                    'mgr_person.first_name',
-                    'mgr_person.last_name',
-                ])
-                ->get()
+            ->join('employments as mgr_emp', 'mgr_emp.id', '=', 'assignment_managers.manager_employment_id')
+            ->join('persons as mgr_person', 'mgr_person.id', '=', 'mgr_emp.person_id')
+            ->where('assignment_managers.employee_assignment_id', $currentAssignment->id)
+            ->select([
+                'assignment_managers.id',
+                'assignment_managers.reporting_type as manager_type',
+                'mgr_emp.employee_number',
+                'mgr_person.first_name',
+                'mgr_person.last_name',
+            ])
+            ->get()
             : collect();
 
         $splitInstructions = DB::table('employee_payment_instructions')
@@ -676,6 +732,22 @@ class EmployeeController extends Controller
 
         $photoPath = DB::table('persons')->where('id', $employment->person_id)->value('profile_photo_path');
 
+        $contactRows = DB::table('person_contact_details')
+            ->leftJoin('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
+            ->where('person_contact_details.person_id', $employment->person_id)
+            ->select([
+                'person_contact_details.id',
+                'contact_types.code as contact_code',
+                'contact_types.name as contact_type',
+                'person_contact_details.value',
+                'person_contact_details.is_primary',
+            ])
+            ->get();
+
+        $personalEmail = (string) ($contactRows->firstWhere('contact_code', 'personal_email')?->value ?? '');
+        $workEmail = (string) ($contactRows->firstWhere('contact_code', 'work_email')?->value ?? '');
+        $primaryEmailRaw = $personalEmail !== '' ? $personalEmail : $workEmail;
+
         $banks = DB::table('banks')
             ->join('countries', 'countries.id', '=', 'banks.country_id')
             ->select(['banks.id', 'banks.name', 'banks.code', 'countries.iso2 as country_iso2'])
@@ -702,7 +774,7 @@ class EmployeeController extends Controller
                 ],
                 'status' => ['code' => $statusCode, 'name' => $statusName],
                 'type' => ['name' => $typeName],
-                'assignments' => $employment->assignments->map(static fn ($a): array => [
+                'assignments' => $employment->assignments->map(static fn($a): array => [
                     'id' => $a->id,
                     'effective_from' => $a->effective_from instanceof CarbonInterface ? $a->effective_from->toDateString() : (string) $a->effective_from,
                     'effective_to' => $a->effective_to instanceof CarbonInterface ? $a->effective_to->toDateString() : $a->effective_to,
@@ -724,8 +796,8 @@ class EmployeeController extends Controller
                 'marital_status' => $person?->marital_status,
                 'blood_group' => $person?->blood_group,
                 'has_photo' => ! empty($photoPath),
-                'primary_email_masked' => '***@corporate',
-                'primary_email_unmasked' => null,
+                'primary_email_masked' => $primaryEmailRaw !== '' ? preg_replace('/(^.).*(@.*$)/', '$1***$2', $primaryEmailRaw) : '***@personal',
+                'primary_email_unmasked' => $canViewUnmaskedPii ? $primaryEmailRaw : null,
                 'primary_phone_masked' => '***-****',
             ],
             'canViewUnmasked' => $canViewUnmaskedPii,
@@ -740,16 +812,7 @@ class EmployeeController extends Controller
                 ->orderByDesc('bank_account_change_history.id')
                 ->get(),
             'managers' => $managers,
-            'contacts' => DB::table('person_contact_details')
-                ->leftJoin('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
-                ->where('person_contact_details.person_id', $employment->person_id)
-                ->select([
-                    'person_contact_details.id',
-                    'contact_types.name as contact_type',
-                    'person_contact_details.value',
-                    'person_contact_details.is_primary',
-                ])
-                ->get(),
+            'contacts' => $contactRows,
             'addresses' => DB::table('person_addresses')
                 ->leftJoin('address_types', 'address_types.id', '=', 'person_addresses.address_type_id')
                 ->leftJoin('countries', 'countries.id', '=', 'person_addresses.country_id')
@@ -829,7 +892,7 @@ class EmployeeController extends Controller
 
         /** @var UploadedFile $photo */
         $photo = $request->file('photo');
-        $key = 'avatars/'.$employment->uuid.'.'.$photo->getClientOriginalExtension();
+        $key = 'avatars/' . $employment->uuid . '.' . $photo->getClientOriginalExtension();
         $photo->storeAs('avatars', basename($key), 'local');
 
         DB::table('persons')->where('id', $employment->person_id)->update([
@@ -840,7 +903,7 @@ class EmployeeController extends Controller
         return redirect()->back()->with('success', 'Employee profile photograph updated.');
     }
 
-    public function showPhoto(Request $request, string $uuid): StreamedResponse
+    public function showPhoto(Request $request, string $uuid): BinaryFileResponse
     {
         /** @var User $user */
         $user = $request->user();
@@ -850,7 +913,7 @@ class EmployeeController extends Controller
         $path = (string) (DB::table('persons')->where('id', $employment->person_id)->value('profile_photo_path') ?? '');
         abort_unless($path !== '' && Storage::disk('local')->exists($path), 404);
 
-        return Storage::disk('local')->response($path);
+        return response()->file(Storage::disk('local')->path($path));
     }
 
     public function updatePersonal(Request $request, string $uuid): RedirectResponse
@@ -893,26 +956,12 @@ class EmployeeController extends Controller
             'is_primary' => ['boolean'],
         ]);
 
-        $code = strtolower(trim($validated['contact_type']));
-        $typeId = (int) (DB::table('contact_types')->where('code', $code)->value('id') ?? 0);
-        if ($typeId === 0) {
-            $typeId = DB::table('contact_types')->insertGetId([
-                'code' => $code,
-                'name' => ucfirst(str_replace('_', ' ', $code)),
-                'created_at' => now('UTC'),
-                'updated_at' => now('UTC'),
-            ]);
-        }
-
-        DB::table('person_contact_details')->insert([
-            'person_id' => $employment->person_id,
-            'contact_type_id' => $typeId,
-            'value' => $validated['value'],
-            'is_primary' => (bool) ($validated['is_primary'] ?? true),
-            'is_verified' => true,
-            'created_at' => now('UTC'),
-            'updated_at' => now('UTC'),
-        ]);
+        $this->upsertPersonContact(
+            $employment->person_id,
+            $validated['contact_type'],
+            $validated['value'],
+            (bool) ($validated['is_primary'] ?? true)
+        );
 
         return redirect()->back()->with('success', 'Contact detail added.');
     }
@@ -1084,7 +1133,7 @@ class EmployeeController extends Controller
         ]);
 
         $currentAssignment = $employment->assignments->first(
-            static fn ($a): bool => (bool) $a->is_primary && $a->effective_to === null
+            static fn($a): bool => (bool) $a->is_primary && $a->effective_to === null
         ) ?? $employment->assignments->first();
 
         if ($currentAssignment !== null) {
@@ -1203,6 +1252,30 @@ class EmployeeController extends Controller
         $this->lifecycleService->terminateEmployment($employment, $validated, $user->id);
 
         return redirect()->back()->with('success', 'Employee termination processed.');
+    }
+
+    private function upsertPersonContact(int $personId, string $contactCode, string $value, bool $isPrimary = true): void
+    {
+        $code = strtolower(trim($contactCode));
+        $typeId = (int) (DB::table('contact_types')->where('code', $code)->value('id') ?? 0);
+        if ($typeId === 0) {
+            $typeId = DB::table('contact_types')->insertGetId([
+                'code' => $code,
+                'name' => ucfirst(str_replace('_', ' ', $code)),
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        DB::table('person_contact_details')->insert([
+            'person_id' => $personId,
+            'contact_type_id' => $typeId,
+            'value' => trim($value),
+            'is_primary' => $isPrimary,
+            'is_verified' => true,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
     }
 
     private function resolveRelationshipId(string $label): int

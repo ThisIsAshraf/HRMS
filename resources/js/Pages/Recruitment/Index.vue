@@ -28,6 +28,7 @@ const props = defineProps<{
     branches: Array<{ id: number; legal_entity_id: number; name: string }>;
     departments: Array<{ id: number; legal_entity_id: number; name: string }>;
     jobPositions: Array<{ id: number; legal_entity_id: number; title: string }>;
+    preselectedEmploymentId?: number;
     openings: Paginated<{
         id: number;
         title: string;
@@ -583,6 +584,8 @@ const hireOffer = (offerUuid: string): void => {
             <div v-if="activeSection === 'interviews_offers'" class="space-y-5">
                 <OfferLetterGeneratorSection
                     :candidates="candidates"
+                    :employments="employments"
+                    :preselected-employment-id="preselectedEmploymentId"
                     :offer-letters="offerLetters"
                 />
 
