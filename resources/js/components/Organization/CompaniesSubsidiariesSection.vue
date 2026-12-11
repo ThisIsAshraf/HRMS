@@ -27,6 +27,7 @@ const props = defineProps<{
         name: string;
         company_type: string;
     }>;
+    countries?: Array<{ id: number; iso2: string; name: string }>;
     companies: Paginated<{
         id: number;
         code: string;
@@ -38,13 +39,50 @@ const props = defineProps<{
     }>;
 }>();
 
+const allCountryIds = (props.countries ?? []).map((c) => c.id);
+
 const createForm = useForm({
     code: "",
     name: "",
     company_type: "subsidiary",
     parent_company_id:
         props.allCompanies.find((c) => c.company_type === "parent")?.id ?? "",
+    country_ids: [...allCountryIds],
+    starter_departments: "Accounting, Sales, Backoffice",
 });
+
+const toggleCreateCountry = (id: number): void => {
+    const idx = createForm.country_ids.indexOf(id);
+    if (idx >= 0) {
+        createForm.country_ids.splice(idx, 1);
+    } else {
+        createForm.country_ids.push(id);
+    }
+};
+
+const provisioningId = ref<number | null>(null);
+const provisionForm = useForm({
+    country_ids: [...allCountryIds],
+    starter_departments: "Accounting, Sales, Backoffice",
+});
+
+const openProvision = (company: { id: number; company_type: string }): void => {
+    provisioningId.value = company.id;
+    provisionForm.country_ids = [...allCountryIds];
+    provisionForm.starter_departments =
+        company.company_type === "parent"
+            ? "IT, Finance, Accounts, Human Resources"
+            : "Accounting, Sales, Backoffice";
+};
+
+const toggleProvisionCountry = (id: number): void => {
+    const idx = provisionForm.country_ids.indexOf(id);
+    if (idx >= 0) {
+        provisionForm.country_ids.splice(idx, 1);
+    } else {
+        provisionForm.country_ids.push(id);
+    }
+};
 
 const editingId = ref<number | null>(null);
 const editData = ref({
@@ -65,57 +103,91 @@ const editData = ref({
             >
             <CardDescription>
                 Page {{ companies.current_page }} of {{ companies.last_page }} ·
-                Define Noor Staffing Group HQ (Parent) and all Operating
-                Subsidiaries (Choice Staffing, Global Health Care, Noor Locums,
-                Star Hospitality, NSGDOe, Flatrate, etc.).
+                Add a Subsidiary (e.g. NSGDOe) and automatically create its
+                Country Legal Entities (USA / Bangladesh), Offices, and Starter
+                Departments in one click.
             </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4 text-xs">
             <form
-                class="grid grid-cols-1 md:grid-cols-5 gap-2.5 border-b pb-4"
+                class="space-y-3 border-b pb-4"
                 @submit.prevent="
                     createForm.post('/organization/companies', {
                         onSuccess: () => createForm.reset('code', 'name'),
                     })
                 "
             >
-                <select
-                    v-model="createForm.company_type"
-                    class="rounded-md border border-slate-300 px-3 py-2 text-xs"
-                >
-                    <option value="parent">Head Office (Parent Company)</option>
-                    <option value="subsidiary">
-                        Subsidiary / Operating Brand
-                    </option>
-                </select>
-                <select
-                    v-model="createForm.parent_company_id"
-                    :disabled="createForm.company_type === 'parent'"
-                    class="rounded-md border border-slate-300 px-3 py-2 text-xs disabled:bg-slate-100"
-                >
-                    <option value="">-- Reports to HQ (Auto) --</option>
-                    <option
-                        v-for="pc in allCompanies.filter(
-                            (c) => c.company_type === 'parent',
-                        )"
-                        :key="pc.id"
-                        :value="pc.id"
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-2.5">
+                    <select
+                        v-model="createForm.company_type"
+                        class="rounded-md border border-slate-300 px-3 py-2 text-xs"
                     >
-                        Parent: {{ pc.code }} · {{ pc.name }}
-                    </option>
-                </select>
-                <Input
-                    v-model="createForm.code"
-                    placeholder="Code (Auto if blank)"
-                />
-                <Input
-                    v-model="createForm.name"
-                    placeholder="Company Name (e.g. Choice Staffing) *"
-                    required
-                />
-                <Button type="submit" :disabled="createForm.processing"
-                    >Add Company / Subsidiary</Button
+                        <option value="subsidiary">
+                            Subsidiary / Operating Brand
+                        </option>
+                        <option value="parent">
+                            Head Office (Parent Company)
+                        </option>
+                    </select>
+                    <select
+                        v-model="createForm.parent_company_id"
+                        :disabled="createForm.company_type === 'parent'"
+                        class="rounded-md border border-slate-300 px-3 py-2 text-xs disabled:bg-slate-100"
+                    >
+                        <option value="">-- Reports to HQ (Auto) --</option>
+                        <option
+                            v-for="pc in allCompanies.filter(
+                                (c) => c.company_type === 'parent',
+                            )"
+                            :key="pc.id"
+                            :value="pc.id"
+                        >
+                            Parent: {{ pc.code }} · {{ pc.name }}
+                        </option>
+                    </select>
+                    <Input
+                        v-model="createForm.code"
+                        placeholder="Code (Auto if blank)"
+                    />
+                    <Input
+                        v-model="createForm.name"
+                        placeholder="Company Name (e.g. NSGDOe) *"
+                        required
+                    />
+                    <Button type="submit" :disabled="createForm.processing"
+                        >Add &amp; Auto-Setup</Button
+                    >
+                </div>
+
+                <div
+                    class="flex flex-wrap items-center gap-4 bg-slate-50 p-2.5 rounded border"
                 >
+                    <span class="font-semibold text-slate-700"
+                        >Auto-Create Entities in:</span
+                    >
+                    <label
+                        v-for="c in countries ?? []"
+                        :key="c.id"
+                        class="inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                        <input
+                            type="checkbox"
+                            :checked="createForm.country_ids.includes(c.id)"
+                            @change="toggleCreateCountry(c.id)"
+                        />
+                        <span>{{ c.name }} ({{ c.iso2 }})</span>
+                    </label>
+                    <div class="flex items-center gap-1.5 flex-1 min-w-[240px]">
+                        <span class="font-semibold text-slate-700 shrink-0"
+                            >Starter Depts:</span
+                        >
+                        <Input
+                            v-model="createForm.starter_departments"
+                            class="h-7 text-xs bg-white"
+                            placeholder="Accounting, Sales, Backoffice"
+                        />
+                    </div>
+                </div>
             </form>
 
             <div class="overflow-x-auto">
@@ -131,144 +203,227 @@ const editData = ref({
                         </tr>
                     </thead>
                     <tbody class="divide-y">
-                        <tr v-for="c in companies.data" :key="c.id">
-                            <td class="p-2.5 font-mono font-semibold">
-                                <Input
-                                    v-if="editingId === c.id"
-                                    v-model="editData.code"
-                                    class="h-7 w-28 text-xs"
-                                />
-                                <span v-else>{{ c.code }}</span>
-                            </td>
-                            <td class="p-2.5 font-medium">
-                                <Input
-                                    v-if="editingId === c.id"
-                                    v-model="editData.name"
-                                    class="h-7 text-xs"
-                                />
-                                <span v-else>{{ c.name }}</span>
-                            </td>
-                            <td class="p-2.5">
-                                <select
-                                    v-if="editingId === c.id"
-                                    v-model="editData.company_type"
-                                    class="h-7 rounded border px-1.5 text-xs"
-                                >
-                                    <option value="parent">
-                                        Head Office (Parent)
-                                    </option>
-                                    <option value="subsidiary">
-                                        Subsidiary
-                                    </option>
-                                </select>
-                                <Badge
-                                    v-else
-                                    :variant="
-                                        c.company_type === 'parent'
-                                            ? 'default'
-                                            : 'outline'
-                                    "
-                                >
-                                    {{
-                                        c.company_type === "parent"
-                                            ? "Head Office (HQ)"
-                                            : "Subsidiary"
-                                    }}
-                                </Badge>
-                            </td>
-                            <td class="p-2.5 text-slate-500">
-                                <select
-                                    v-if="
-                                        editingId === c.id &&
-                                        editData.company_type === 'subsidiary'
-                                    "
-                                    v-model="editData.parent_company_id"
-                                    class="h-7 rounded border px-1.5 text-xs"
-                                >
-                                    <option value="">None</option>
-                                    <option
-                                        v-for="pc in allCompanies.filter(
-                                            (x) =>
-                                                x.company_type === 'parent' &&
-                                                x.id !== c.id,
-                                        )"
-                                        :key="pc.id"
-                                        :value="pc.id"
+                        <template v-for="c in companies.data" :key="c.id">
+                            <tr>
+                                <td class="p-2.5 font-mono font-semibold">
+                                    <Input
+                                        v-if="editingId === c.id"
+                                        v-model="editData.code"
+                                        class="h-7 w-28 text-xs"
+                                    />
+                                    <span v-else>{{ c.code }}</span>
+                                </td>
+                                <td class="p-2.5 font-medium">
+                                    <Input
+                                        v-if="editingId === c.id"
+                                        v-model="editData.name"
+                                        class="h-7 text-xs"
+                                    />
+                                    <span v-else>{{ c.name }}</span>
+                                </td>
+                                <td class="p-2.5">
+                                    <select
+                                        v-if="editingId === c.id"
+                                        v-model="editData.company_type"
+                                        class="h-7 rounded border px-1.5 text-xs"
                                     >
-                                        {{ pc.name }}
-                                    </option>
-                                </select>
-                                <span v-else>{{
-                                    c.parent_company_name ??
-                                    (c.company_type === "parent"
-                                        ? "Top-Level Group HQ"
-                                        : "—")
-                                }}</span>
-                            </td>
-                            <td class="p-2.5 font-mono">
-                                {{ c.legal_entities_count }}
-                            </td>
-                            <td
-                                class="p-2.5 text-right space-x-2 whitespace-nowrap"
+                                        <option value="parent">
+                                            Head Office (Parent)
+                                        </option>
+                                        <option value="subsidiary">
+                                            Subsidiary
+                                        </option>
+                                    </select>
+                                    <Badge
+                                        v-else
+                                        :variant="
+                                            c.company_type === 'parent'
+                                                ? 'default'
+                                                : 'outline'
+                                        "
+                                    >
+                                        {{
+                                            c.company_type === "parent"
+                                                ? "Head Office (HQ)"
+                                                : "Subsidiary"
+                                        }}
+                                    </Badge>
+                                </td>
+                                <td class="p-2.5 text-slate-500">
+                                    <select
+                                        v-if="
+                                            editingId === c.id &&
+                                            editData.company_type ===
+                                                'subsidiary'
+                                        "
+                                        v-model="editData.parent_company_id"
+                                        class="h-7 rounded border px-1.5 text-xs"
+                                    >
+                                        <option value="">None</option>
+                                        <option
+                                            v-for="pc in allCompanies.filter(
+                                                (x) =>
+                                                    x.company_type ===
+                                                        'parent' &&
+                                                    x.id !== c.id,
+                                            )"
+                                            :key="pc.id"
+                                            :value="pc.id"
+                                        >
+                                            {{ pc.name }}
+                                        </option>
+                                    </select>
+                                    <span v-else>{{
+                                        c.parent_company_name ??
+                                        (c.company_type === "parent"
+                                            ? "Top-Level Group HQ"
+                                            : "—")
+                                    }}</span>
+                                </td>
+                                <td class="p-2.5 font-mono">
+                                    <Badge
+                                        :variant="
+                                            c.legal_entities_count > 0
+                                                ? 'secondary'
+                                                : 'destructive'
+                                        "
+                                    >
+                                        {{ c.legal_entities_count }}
+                                    </Badge>
+                                </td>
+                                <td
+                                    class="p-2.5 text-right space-x-2 whitespace-nowrap"
+                                >
+                                    <template v-if="editingId === c.id">
+                                        <Button
+                                            size="sm"
+                                            @click="
+                                                router.patch(
+                                                    `/organization/companies/${c.id}`,
+                                                    editData,
+                                                    {
+                                                        onSuccess: () => {
+                                                            editingId = null;
+                                                        },
+                                                    },
+                                                )
+                                            "
+                                            >Save</Button
+                                        >
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            @click="editingId = null"
+                                            >Cancel</Button
+                                        >
+                                    </template>
+                                    <template v-else>
+                                        <button
+                                            type="button"
+                                            class="text-sky-700 font-semibold underline"
+                                            @click="openProvision(c)"
+                                        >
+                                            Setup Countries &amp; Depts
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="text-emerald-700 font-medium underline"
+                                            @click="
+                                                () => {
+                                                    editingId = c.id;
+                                                    editData = {
+                                                        code: c.code,
+                                                        name: c.name,
+                                                        company_type:
+                                                            c.company_type,
+                                                        parent_company_id:
+                                                            c.parent_company_id ??
+                                                            '',
+                                                    };
+                                                }
+                                            "
+                                        >
+                                            Edit
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="text-red-600 font-medium underline"
+                                            @click="
+                                                router.delete(
+                                                    `/organization/companies/${c.id}`,
+                                                )
+                                            "
+                                        >
+                                            Delete
+                                        </button>
+                                    </template>
+                                </td>
+                            </tr>
+                            <tr
+                                v-if="provisioningId === c.id"
+                                class="bg-sky-50/70"
                             >
-                                <template v-if="editingId === c.id">
-                                    <Button
-                                        size="sm"
-                                        @click="
-                                            router.patch(
-                                                `/organization/companies/${c.id}`,
-                                                editData,
+                                <td colspan="6" class="p-3">
+                                    <form
+                                        class="flex flex-wrap items-center gap-3"
+                                        @submit.prevent="
+                                            provisionForm.post(
+                                                `/organization/companies/${c.id}/provision`,
                                                 {
                                                     onSuccess: () => {
-                                                        editingId = null;
+                                                        provisioningId = null;
                                                     },
                                                 },
                                             )
                                         "
-                                        >Save</Button
                                     >
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        @click="editingId = null"
-                                        >Cancel</Button
-                                    >
-                                </template>
-                                <template v-else>
-                                    <button
-                                        type="button"
-                                        class="text-emerald-700 font-medium underline"
-                                        @click="
-                                            () => {
-                                                editingId = c.id;
-                                                editData = {
-                                                    code: c.code,
-                                                    name: c.name,
-                                                    company_type:
-                                                        c.company_type,
-                                                    parent_company_id:
-                                                        c.parent_company_id ??
-                                                        '',
-                                                };
-                                            }
-                                        "
-                                    >
-                                        Edit
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="text-red-600 font-medium underline"
-                                        @click="
-                                            router.delete(
-                                                `/organization/companies/${c.id}`,
-                                            )
-                                        "
-                                    >
-                                        Delete
-                                    </button>
-                                </template>
-                            </td>
-                        </tr>
+                                        <span class="font-bold text-slate-900"
+                                            >Setup {{ c.name }}:</span
+                                        >
+                                        <label
+                                            v-for="cnt in countries ?? []"
+                                            :key="cnt.id"
+                                            class="inline-flex items-center gap-1 cursor-pointer"
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                :checked="
+                                                    provisionForm.country_ids.includes(
+                                                        cnt.id,
+                                                    )
+                                                "
+                                                @change="
+                                                    toggleProvisionCountry(
+                                                        cnt.id,
+                                                    )
+                                                "
+                                            />
+                                            <span>{{ cnt.name }}</span>
+                                        </label>
+                                        <Input
+                                            v-model="
+                                                provisionForm.starter_departments
+                                            "
+                                            class="h-7 w-72 text-xs bg-white"
+                                            placeholder="Accounting, Sales, Backoffice"
+                                        />
+                                        <Button
+                                            type="submit"
+                                            size="sm"
+                                            :disabled="provisionForm.processing"
+                                            >Create Entities &amp; Depts</Button
+                                        >
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            @click="provisioningId = null"
+                                            >Close</Button
+                                        >
+                                    </form>
+                                </td>
+                            </tr>
+                        </template>
                     </tbody>
                 </table>
             </div>

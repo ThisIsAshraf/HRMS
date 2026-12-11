@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Link, router, useForm } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import ModuleSectionSwitcher from "@/components/ModuleSectionSwitcher.vue";
@@ -255,7 +255,7 @@ const leForm = useForm({
     base_currency_id: props.currencies?.[0]?.id ?? 1,
     code: "",
     legal_name: "",
-    timezone: "UTC",
+    timezone: "America/New_York",
     registration_number: "",
 });
 
@@ -265,11 +265,27 @@ const branchForm = useForm({
     name: "",
     timezone: "",
 });
+
+const selectedDeptCompanyId = ref<number | string>(
+    props.allCompanies?.[0]?.id ?? "",
+);
+const deptEntitiesForCompany = computed(() => {
+    if (!selectedDeptCompanyId.value) return props.allLegalEntities;
+    return props.allLegalEntities.filter(
+        (le) => Number(le.company_id) === Number(selectedDeptCompanyId.value),
+    );
+});
+
 const deptForm = useForm({
     legal_entity_id: props.allLegalEntities[0]?.id ?? "",
     code: "",
     name: "",
 });
+
+watch(selectedDeptCompanyId, () => {
+    deptForm.legal_entity_id = deptEntitiesForCompany.value[0]?.id ?? "";
+});
+
 const teamForm = useForm({
     department_id: props.allDepartments[0]?.id ?? "",
     code: "",
@@ -295,11 +311,10 @@ const posForm = useForm({
                     Departments
                 </h1>
                 <p class="text-sm text-slate-500">
-                    1. Add HQ &amp; Subsidiary Companies (Choice Staffing,
-                    Global Health Care, Noor Locums, Star Hospitality, NSGDOe,
-                    Flatrate) → 2. Create Country Legal Entities under each
-                    Company → 3. Add Departments (IT, Finance, Accounts under
-                    HQ; Accounting, Sales, Backoffice under Subsidiaries).
+                    Manage Noor Staffing Group HQ and Subsidiaries (Choice
+                    Staffing, Global Health Care, Noor Locums, Star Hospitality,
+                    NSGDOe, Flatrate), their USA &amp; Bangladesh Legal
+                    Entities, Branches, and Departments.
                 </p>
             </div>
 
@@ -313,6 +328,7 @@ const posForm = useForm({
             <CompaniesSubsidiariesSection
                 v-if="activeSection === 'companies' && companies"
                 :all-companies="allCompanies ?? []"
+                :countries="countries ?? []"
                 :companies="companies"
             />
 
@@ -752,14 +768,14 @@ const posForm = useForm({
                     >
                     <CardDescription
                         >Page {{ departments.current_page }} of
-                        {{ departments.last_page }} · Add IT, Finance, Accounts
-                        under HQ, and Accounting, Sales, Backoffice under each
-                        Subsidiary.</CardDescription
+                        {{ departments.last_page }} · Select HQ or Subsidiary
+                        first, then pick its Country Legal Entity and add the
+                        Department.</CardDescription
                     >
                 </CardHeader>
                 <CardContent class="space-y-4">
                     <form
-                        class="grid grid-cols-1 md:grid-cols-4 gap-2.5 border-b pb-4"
+                        class="grid grid-cols-1 md:grid-cols-5 gap-2.5 border-b pb-4"
                         @submit.prevent="
                             deptForm.post('/organization/departments', {
                                 onSuccess: () => deptForm.reset('code', 'name'),
@@ -767,16 +783,41 @@ const posForm = useForm({
                         "
                     >
                         <select
+                            v-model="selectedDeptCompanyId"
+                            class="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                        >
+                            <option value="">All Companies</option>
+                            <option
+                                v-for="comp in allCompanies ?? []"
+                                :key="comp.id"
+                                :value="comp.id"
+                            >
+                                {{
+                                    comp.company_type === "parent"
+                                        ? "[HQ]"
+                                        : "[Sub]"
+                                }}
+                                {{ comp.name }}
+                            </option>
+                        </select>
+                        <select
                             v-model="deptForm.legal_entity_id"
                             class="rounded-md border border-slate-300 px-3 py-2 text-sm"
                             required
                         >
                             <option
-                                v-for="le in allLegalEntities"
+                                v-if="deptEntitiesForCompany.length === 0"
+                                value=""
+                            >
+                                No Legal Entity — Setup in HQ &amp; Subsidiaries
+                                tab first
+                            </option>
+                            <option
+                                v-for="le in deptEntitiesForCompany"
                                 :key="le.id"
                                 :value="le.id"
                             >
-                                {{ le.company_name }} · {{ le.code }}
+                                {{ le.code }} · {{ le.country_name }}
                             </option>
                         </select>
                         <Input
@@ -790,7 +831,7 @@ const posForm = useForm({
                         />
                         <Button
                             type="submit"
-                            :disabled="allLegalEntities.length === 0"
+                            :disabled="!deptForm.legal_entity_id"
                             >Create Department</Button
                         >
                     </form>

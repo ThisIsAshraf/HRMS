@@ -32,6 +32,9 @@ class CompanyHierarchyController extends Controller
             'name' => ['required', 'string', 'max:200'],
             'company_type' => ['required', 'in:parent,subsidiary'],
             'parent_company_id' => ['nullable', 'integer', 'exists:companies,id'],
+            'country_ids' => ['nullable', 'array'],
+            'country_ids.*' => ['integer', 'exists:countries,id'],
+            'starter_departments' => ['nullable', 'string', 'max:500'],
         ]);
 
         $groupId = (int) DB::table('organization_groups')->value('id');
@@ -61,7 +64,7 @@ class CompanyHierarchyController extends Controller
                 : (DB::table('companies')->where('company_type', 'parent')->value('id') ?: null);
         }
 
-        DB::table('companies')->insert([
+        $companyId = DB::table('companies')->insertGetId([
             'organization_group_id' => $groupId,
             'parent_company_id' => $parentId,
             'uuid' => (string) Str::uuid(),
@@ -73,7 +76,37 @@ class CompanyHierarchyController extends Controller
             'updated_at' => now('UTC'),
         ]);
 
-        return redirect()->back()->with('success', "Company / Subsidiary '{$validated['name']}' ({$code}) created.");
+        $countryIds = array_values(array_unique(array_map('intval', $validated['country_ids'] ?? [])));
+        $deptNames = array_values(array_filter(array_map('trim', explode(',', (string) ($validated['starter_departments'] ?? '')))));
+
+        if ($countryIds !== []) {
+            $this->provisionEntitiesAndDepartments($companyId, $code, trim($validated['name']), $countryIds, $deptNames);
+        }
+
+        return redirect()->back()->with('success', "Company / Subsidiary '{$validated['name']}' ({$code}) created and provisioned.");
+    }
+
+    public function provision(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'org.manage');
+
+        $company = DB::table('companies')->where('id', $id)->first();
+        abort_if($company === null, 404);
+
+        $validated = $request->validate([
+            'country_ids' => ['required', 'array', 'min:1'],
+            'country_ids.*' => ['integer', 'exists:countries,id'],
+            'starter_departments' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $countryIds = array_values(array_unique(array_map('intval', $validated['country_ids'])));
+        $deptNames = array_values(array_filter(array_map('trim', explode(',', (string) ($validated['starter_departments'] ?? '')))));
+
+        $this->provisionEntitiesAndDepartments((int) $company->id, (string) $company->code, (string) $company->name, $countryIds, $deptNames);
+
+        return redirect()->back()->with('success', "Country Legal Entities, Offices & Departments provisioned for '{$company->name}'.");
     }
 
     public function update(Request $request, int $id): RedirectResponse
@@ -116,6 +149,97 @@ class CompanyHierarchyController extends Controller
             return redirect()->back()->with('success', 'Company / Subsidiary deleted.');
         } catch (Throwable) {
             return redirect()->back()->with('error', 'Cannot delete company while child subsidiaries or legal entities are linked to it.');
+        }
+    }
+
+    /**
+     * @param  array<int, int>  $countryIds
+     * @param  array<int, string>  $deptNames
+     */
+    private function provisionEntitiesAndDepartments(int $companyId, string $companyCode, string $companyName, array $countryIds, array $deptNames): void
+    {
+        $now = now('UTC');
+        $fallbackCurrencyId = (int) (DB::table('currencies')->where('code', 'USD')->value('id') ?? DB::table('currencies')->value('id'));
+
+        foreach ($countryIds as $countryId) {
+            $country = DB::table('countries')->where('id', $countryId)->first();
+            if ($country === null) {
+                continue;
+            }
+
+            $iso2 = strtoupper((string) ($country->iso2 ?? 'XX'));
+            $tz = (string) ($country->default_timezone ?: 'UTC');
+            $currId = (int) ($country->default_currency_id ?: $fallbackCurrencyId);
+
+            $existingLe = DB::table('legal_entities')
+                ->where('company_id', $companyId)
+                ->where('country_id', $countryId)
+                ->whereNull('deleted_at')
+                ->first();
+
+            if ($existingLe === null) {
+                $leCode = $this->sequenceService->generateOrgUnitCode('legal_entities', "LE-{$iso2}-{$companyCode}");
+                $leId = DB::table('legal_entities')->insertGetId([
+                    'uuid' => (string) Str::uuid(),
+                    'company_id' => $companyId,
+                    'country_id' => $countryId,
+                    'base_currency_id' => $currId,
+                    'code' => $leCode,
+                    'legal_name' => "{$companyName} ({$country->name})",
+                    'timezone' => $tz,
+                    'status' => 'active',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            } else {
+                $leId = (int) $existingLe->id;
+                $leCode = (string) $existingLe->code;
+            }
+
+            $existingBranch = DB::table('branches')
+                ->where('legal_entity_id', $leId)
+                ->whereNull('deleted_at')
+                ->first();
+
+            if ($existingBranch === null) {
+                $brCode = $this->sequenceService->generateOrgUnitCode('branches', "BR-{$iso2}", $companyName);
+                $brId = DB::table('branches')->insertGetId([
+                    'uuid' => (string) Str::uuid(),
+                    'legal_entity_id' => $leId,
+                    'country_id' => $countryId,
+                    'code' => $brCode,
+                    'name' => "{$companyName} {$country->name} Office",
+                    'timezone' => $tz,
+                    'is_head_office' => true,
+                    'status' => 'active',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            } else {
+                $brId = (int) $existingBranch->id;
+            }
+
+            foreach ($deptNames as $dName) {
+                $existsDept = DB::table('departments')
+                    ->where('legal_entity_id', $leId)
+                    ->where('name', $dName)
+                    ->whereNull('deleted_at')
+                    ->exists();
+
+                if (! $existsDept) {
+                    $dCode = $this->sequenceService->generateOrgUnitCode('departments', $iso2, $dName);
+                    DB::table('departments')->insert([
+                        'uuid' => (string) Str::uuid(),
+                        'legal_entity_id' => $leId,
+                        'branch_id' => $brId,
+                        'code' => $dCode,
+                        'name' => $dName,
+                        'status' => 'active',
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
+            }
         }
     }
 }

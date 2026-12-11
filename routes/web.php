@@ -104,6 +104,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/organization/companies', [CompanyHierarchyController::class, 'store'])->name('organization.companies.store');
     Route::patch('/organization/companies/{id}', [CompanyHierarchyController::class, 'update'])->name('organization.companies.update');
     Route::delete('/organization/companies/{id}', [CompanyHierarchyController::class, 'destroy'])->name('organization.companies.destroy');
+    Route::post('/organization/companies/{id}/provision', [CompanyHierarchyController::class, 'provision'])->name('organization.companies.provision');
 
     // Employee Core & 360° Lifecycle
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
