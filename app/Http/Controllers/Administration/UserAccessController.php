@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Administration;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -19,6 +20,7 @@ class UserAccessController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly SystemSettingsService $settingsService,
     ) {}
 
     public function index(Request $request): Response
@@ -26,6 +28,8 @@ class UserAccessController extends Controller
         /** @var User $user */
         $user = $request->user();
         $this->scopeService->authorizePermission($user, 'rbac.manage');
+
+        $perPage = $this->settingsService->perPage();
 
         $users = DB::table('users')
             ->leftJoin('persons', 'persons.id', '=', 'users.person_id')
@@ -46,8 +50,9 @@ class UserAccessController extends Controller
                 'employments.employee_number',
             ])
             ->orderByDesc('users.id')
-            ->get()
-            ->map(static function ($u): array {
+            ->paginate($perPage, ['*'], 'users_page')
+            ->withQueryString()
+            ->through(static function ($u): array {
                 $scopes = DB::table('user_scope_assignments')
                     ->join('roles', 'roles.id', '=', 'user_scope_assignments.role_id')
                     ->leftJoin('legal_entities', static function ($join): void {
@@ -100,7 +105,7 @@ class UserAccessController extends Controller
                 $permIds = DB::table('role_permissions')
                     ->where('role_id', $r->id)
                     ->pluck('permission_id')
-                    ->map(static fn ($id): int => (int) $id)
+                    ->map(static fn($id): int => (int) $id)
                     ->all();
 
                 return [
@@ -113,9 +118,20 @@ class UserAccessController extends Controller
                 ];
             });
 
+        $workEmailTypeId = (int) (DB::table('contact_types')->where('code', 'work_email')->value('id') ?? 0);
+        $personalEmailTypeId = (int) (DB::table('contact_types')->where('code', 'personal_email')->value('id') ?? 0);
+
         $employees = DB::table('employments')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->leftJoin('person_contact_details as pcd_work', static function ($join) use ($workEmailTypeId): void {
+                $join->on('pcd_work.person_id', '=', 'persons.id')
+                    ->where('pcd_work.contact_type_id', '=', $workEmailTypeId);
+            })
+            ->leftJoin('person_contact_details as pcd_personal', static function ($join) use ($personalEmailTypeId): void {
+                $join->on('pcd_personal.person_id', '=', 'persons.id')
+                    ->where('pcd_personal.contact_type_id', '=', $personalEmailTypeId);
+            })
             ->whereNull('employments.deleted_at')
             ->select([
                 'employments.id as employment_id',
@@ -123,16 +139,27 @@ class UserAccessController extends Controller
                 'employments.employee_number',
                 'persons.first_name',
                 'persons.last_name',
-                'persons.work_email',
+                DB::raw('COALESCE(MAX(pcd_work.value), MAX(pcd_personal.value), "") as work_email'),
                 'employments.legal_entity_id',
                 'legal_entities.code as legal_entity_code',
+                'employments.work_timezone',
+            ])
+            ->groupBy([
+                'employments.id',
+                'persons.id',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+                'employments.legal_entity_id',
+                'legal_entities.code',
                 'employments.work_timezone',
             ])
             ->orderBy('employments.employee_number')
             ->get();
 
         return Inertia::render('Administration/UsersAndScopes', [
-            'users' => $users,
+            'users' => $users->items(),
+            'paginatedUsers' => $users,
             'roles' => $roles,
             'permissions' => $permissions,
             'employees' => $employees,
@@ -152,7 +179,7 @@ class UserAccessController extends Controller
             'person_id' => ['nullable', 'integer', 'exists:persons,id'],
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'email', 'max:191', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:10'],
+            'password' => ['required', 'string', 'min:6'],
             'timezone' => ['required', 'string', 'max:64'],
             'role_id' => ['required', 'integer', 'exists:roles,id'],
             'scope_type' => ['required', 'in:global,organization_group,company,legal_entity,branch,department'],
@@ -169,19 +196,12 @@ class UserAccessController extends Controller
                 'uuid' => (string) Str::uuid(),
                 'person_id' => $personId,
                 'name' => $validated['name'],
-                'email' => $validated['email'],
+                'email' => strtolower(trim($validated['email'])),
                 'email_verified_at' => $now,
                 'password' => Hash::make($validated['password']),
                 'timezone' => $validated['timezone'],
                 'is_active' => true,
             ]);
-
-            if ($personId !== null) {
-                DB::table('persons')->where('id', $personId)->update([
-                    'user_id' => $user->id,
-                    'updated_at' => $now,
-                ]);
-            }
 
             $roleId = (int) $validated['role_id'];
             DB::table('user_roles')->insert([
@@ -272,7 +292,7 @@ class UserAccessController extends Controller
         $this->scopeService->authorizePermission($actor, 'rbac.manage');
 
         $validated = $request->validate([
-            'new_password' => ['required', 'string', 'min:10'],
+            'new_password' => ['required', 'string', 'min:6'],
         ]);
 
         DB::table('users')->where('id', $userId)->update([
