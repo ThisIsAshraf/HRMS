@@ -5,123 +5,132 @@
     <title>{{ $record['offer_number'] ?? 'Offer Letter' }}</title>
     <style>
         @page {
-            margin: 32px 44px 38px 44px;
+            margin: 34px 54px 42px 54px;
         }
         body {
-            font-family: DejaVu Sans, Helvetica, Arial, sans-serif;
-            font-size: 10.2px;
-            line-height: 1.48;
-            color: #111827;
+            font-family: DejaVu Serif, "Times New Roman", Times, serif;
+            font-size: 10.5pt;
+            line-height: 1.42;
+            color: #000000;
             margin: 0;
             padding: 0;
         }
-        .header-bar {
+        .logo-header {
+            width: 100%;
+            text-align: {{ $tpl['logo_alignment'] }};
+            margin-bottom: 14px;
+        }
+        .logo-box {
+            display: inline-block;
+            background-color: {{ $tpl['heading_color'] }};
+            color: #ffffff;
+            padding: 8px 22px;
+            border-radius: 4px;
+            text-align: center;
+        }
+        .meta-row {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 12px;
+            margin-bottom: 14px;
         }
-        .logo-left {
-            text-align: left;
-            vertical-align: top;
-        }
-        .date-right {
-            text-align: right;
-            vertical-align: bottom;
-            font-size: 10.2px;
-            color: #111827;
-        }
-        .confidential {
+        .meta-row td {
             font-weight: bold;
-            margin: 8px 0 10px 0;
+            font-size: 10.5pt;
+            padding: 0;
         }
         .candidate-block {
-            margin-bottom: 12px;
-            line-height: 1.42;
+            margin-bottom: 16px;
+            line-height: 1.38;
         }
         p {
-            margin: 0 0 9px 0;
+            margin: 0 0 11px 0;
             text-align: left;
         }
-        .clause-block {
-            margin-bottom: 9px;
+        .indent-sub {
+            margin: 0 0 11px 22px;
+            text-align: left;
         }
-        .holiday-title {
+        .holiday-heading {
             font-weight: bold;
-            margin: 8px 0 5px 0;
+            text-decoration: underline;
+            margin: 8px 0 4px 22px;
         }
-        .holiday-list {
-            margin: 0 0 10px 0;
-            padding-left: 16px;
-        }
-        .holiday-list li {
-            margin-bottom: 2px;
+        .holiday-item {
+            margin: 0 0 3px 22px;
         }
         .page-break {
             page-break-before: always;
         }
+        .page-num {
+            position: fixed;
+            bottom: -24px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            font-size: 9.5pt;
+            color: #000000;
+        }
+        .page-num:before {
+            content: counter(page);
+        }
         .sig-table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 26px;
+            margin-top: 18px;
         }
         .sig-line {
             border-bottom: 1px solid #111827;
-            height: 28px;
-            margin-bottom: 4px;
+            height: 36px;
+            vertical-align: bottom;
+            padding-bottom: 3px;
         }
-        .sig-caption {
-            font-size: 9.5px;
-            color: #374151;
+        .sig-label {
+            padding-top: 3px;
+            font-size: 10.5pt;
         }
-        .it-heading {
-            font-size: 12px;
+        .cursive-sig {
+            font-family: DejaVu Serif, Georgia, serif;
+            font-style: italic;
+            font-size: 17pt;
+            color: #1d4ed8;
+        }
+        .typed-print {
+            font-family: DejaVu Sans Mono, monospace;
+            font-size: 9.5pt;
+            color: #111827;
+        }
+        .it-title {
             font-weight: bold;
-            color: {{ $tpl['heading_color'] }};
-            margin: 10px 0 8px 0;
+            font-size: 11.5pt;
+            margin: 6px 0 10px 0;
         }
-        .it-list {
-            margin: 4px 0 10px 0;
-            padding-left: 18px;
-        }
-        .it-list li {
-            margin-bottom: 4px;
-        }
-        .page-footer {
-            position: fixed;
-            bottom: -22px;
-            left: 0;
-            right: 0;
-            text-align: right;
-            font-size: 9px;
-            color: #6b7280;
-        }
-        .page-number:before {
-            content: counter(page);
+        .it-bullet {
+            margin: 0 0 5px 28px;
+            text-indent: -12px;
         }
     </style>
 </head>
 <body>
-    <div class="page-footer">Ref: {{ $record['offer_number'] ?? '' }} &nbsp;|&nbsp; Page <span class="page-number"></span></div>
+    <div class="page-num"></div>
 
-    {{-- PAGE 1 --}}
-    <table class="header-bar">
+    {{-- ==================== PAGE 1 ==================== --}}
+    <div class="logo-header">
+        @if(!empty($tpl['logo_path']))
+            <img src="{{ $tpl['logo_path'] }}" style="max-height: {{ $tpl['logo_height'] }}px; max-width: {{ $tpl['logo_width'] }}px;" alt="Logo">
+        @else
+            <div class="logo-box">
+                <div style="font-family: DejaVu Sans, Arial, sans-serif; font-size: 18pt; font-weight: bold; letter-spacing: 1px; line-height: 1.05;">NOOR</div>
+                <div style="font-family: DejaVu Sans, Arial, sans-serif; font-size: 7.5pt; font-weight: bold; letter-spacing: 1.4px;">STAFFING GROUP</div>
+            </div>
+        @endif
+    </div>
+
+    <table class="meta-row">
         <tr>
-            <td class="logo-left">
-                @if(!empty($tpl['logo_path']))
-                    <img src="{{ $tpl['logo_path'] }}" style="max-height: {{ $tpl['logo_height'] }}px; max-width: {{ $tpl['logo_width'] }}px;" alt="Logo">
-                @else
-                    <div style="font-size: 17px; font-weight: bold; color: {{ $tpl['heading_color'] }}; letter-spacing: 0.8px;">
-                        {{ strtoupper($tpl['site_title']) }}
-                    </div>
-                @endif
-            </td>
-            <td class="date-right">{{ $record['offer_date'] ?? '' }}</td>
+            <td style="text-align: left;">{{ $tpl['confidential_label'] }}</td>
+            <td style="text-align: right; padding-right: 45px;">{{ $record['offer_date'] ?? '' }}</td>
         </tr>
     </table>
-
-    @if(!empty($tpl['confidential_label']))
-        <div class="confidential">{{ $tpl['confidential_label'] }}</div>
-    @endif
 
     <div class="candidate-block">
         <strong>{{ $record['candidate_name'] ?? '' }}</strong><br>
@@ -130,143 +139,179 @@
         {{ $record['candidate_phone'] ?? '' }}
     </div>
 
-    <p>{{ $tpl['salutation'] }}</p>
+    <p>{{ $tpl['salutation_prefix'] }}<strong>{{ $tpl['salutation_name'] }}</strong>,</p>
+
     <p>{{ $tpl['intro_p1'] }}</p>
     <p>{{ $tpl['intro_p2'] }}</p>
 
-    <div class="clause-block">{!! nl2br(e($tpl['clause_a'])) !!}</div>
-    <div class="clause-block">{!! nl2br(e($tpl['clause_b'])) !!}</div>
-    <div class="clause-block">{!! nl2br(e($tpl['clause_c'])) !!}</div>
-    <div class="clause-block">{!! nl2br(e($tpl['clause_d'])) !!}</div>
-    <div class="clause-block">{!! nl2br(e($tpl['clause_e_intro'])) !!}</div>
+    <p><strong>{{ $tpl['clause_a_label'] }}</strong> {{ $tpl['clause_a_body'] }}</p>
+    <p class="indent-sub">{{ $tpl['clause_a_sub1'] }}</p>
+    <p class="indent-sub">{{ $tpl['clause_a_sub2'] }}</p>
+    <p class="indent-sub">{{ $tpl['clause_a_sub3'] }}</p>
 
-    <div class="holiday-title">{{ $tpl['holidays_heading'] }}</div>
+    <p><strong>{{ $tpl['clause_b_label'] }}</strong> {{ $tpl['clause_b_body'] }}</p>
+    <p><strong>{{ $tpl['clause_c_label'] }}</strong> {{ $tpl['clause_c_body'] }}</p>
+    <p><strong>{{ $tpl['clause_d_label'] }}</strong> {{ $tpl['clause_d_body'] }}</p>
+    <p><strong>{{ $tpl['clause_e_label'] }}</strong> {{ $tpl['clause_e_body'] }}</p>
 
-    {{-- PAGE 2 --}}
+    <div class="holiday-heading">{{ $tpl['holidays_heading'] }}</div>
+    @foreach($tpl['holidays_page1'] as $h)
+        <div class="holiday-item">@if($h['bold'])<strong>{{ $h['bold'] }}</strong>@endif{{ $h['rest'] }}</div>
+    @endforeach
+
+    {{-- ==================== PAGE 2 ==================== --}}
     <div class="page-break"></div>
-    <table class="header-bar">
-        <tr>
-            <td class="logo-left">
-                @if(!empty($tpl['logo_path']))
-                    <img src="{{ $tpl['logo_path'] }}" style="max-height: {{ $tpl['logo_height'] }}px; max-width: {{ $tpl['logo_width'] }}px;" alt="Logo">
-                @else
-                    <div style="font-size: 17px; font-weight: bold; color: {{ $tpl['heading_color'] }}; letter-spacing: 0.8px;">
-                        {{ strtoupper($tpl['site_title']) }}
-                    </div>
-                @endif
-            </td>
-        </tr>
-    </table>
+    <div class="logo-header">
+        @if(!empty($tpl['logo_path']))
+            <img src="{{ $tpl['logo_path'] }}" style="max-height: {{ $tpl['logo_height'] }}px; max-width: {{ $tpl['logo_width'] }}px;" alt="Logo">
+        @else
+            <div class="logo-box">
+                <div style="font-family: DejaVu Sans, Arial, sans-serif; font-size: 18pt; font-weight: bold; letter-spacing: 1px; line-height: 1.05;">NOOR</div>
+                <div style="font-family: DejaVu Sans, Arial, sans-serif; font-size: 7.5pt; font-weight: bold; letter-spacing: 1.4px;">STAFFING GROUP</div>
+            </div>
+        @endif
+    </div>
 
-    <ul class="holiday-list">
-        @foreach($tpl['holidays_lines'] as $hLine)
-            <li>{{ $hLine }}</li>
-        @endforeach
-    </ul>
+    @foreach($tpl['holidays_page2'] as $h)
+        <div class="holiday-item">@if($h['bold'])<strong>{{ $h['bold'] }}</strong>@endif{{ $h['rest'] }}</div>
+    @endforeach
+    @if(!empty($tpl['holidays_extra_pto']))
+        <div class="holiday-item"><strong>{{ $tpl['holidays_extra_pto'] }}</strong></div>
+    @endif
 
-    <div class="clause-block">{!! nl2br(e($tpl['clause_e_outro'])) !!}</div>
-    <div class="clause-block">{!! nl2br(e($tpl['clause_f'])) !!}</div>
-    <div class="clause-block">{!! nl2br(e($tpl['clause_g'])) !!}</div>
-    <div class="clause-block">{!! nl2br(e($tpl['clause_h'])) !!}</div>
+    <p class="indent-sub" style="margin-top: 12px;">{!! preg_replace('/\b(6 month)\b/', '<strong>$1</strong>', e($tpl['clause_e_probation'])) !!}</p>
+    @foreach(array_filter(array_map('trim', explode("\n", $tpl['clause_e_notice']))) as $nLine)
+        <p class="indent-sub">{{ $nLine }}</p>
+    @endforeach
 
-    {{-- PAGE 3 --}}
+    <p><strong>{{ $tpl['clause_f_label'] }}</strong> {{ $tpl['clause_f_body'] }}</p>
+
+    <p><strong>{{ $tpl['clause_g_label'] }}</strong> {{ $tpl['clause_g_body'] }}</p>
+    <p class="indent-sub">{{ $tpl['clause_g_sub1'] }}</p>
+
+    <p><strong>{{ $tpl['clause_h_label'] }}</strong> {{ $tpl['clause_h_body'] }}</p>
+
+    {{-- ==================== PAGE 3 ==================== --}}
     <div class="page-break"></div>
-    <table class="header-bar">
-        <tr>
-            <td class="logo-left">
-                @if(!empty($tpl['logo_path']))
-                    <img src="{{ $tpl['logo_path'] }}" style="max-height: {{ $tpl['logo_height'] }}px; max-width: {{ $tpl['logo_width'] }}px;" alt="Logo">
-                @else
-                    <div style="font-size: 17px; font-weight: bold; color: {{ $tpl['heading_color'] }}; letter-spacing: 0.8px;">
-                        {{ strtoupper($tpl['site_title']) }}
-                    </div>
-                @endif
-            </td>
-        </tr>
-    </table>
+    <div class="logo-header">
+        @if(!empty($tpl['logo_path']))
+            <img src="{{ $tpl['logo_path'] }}" style="max-height: {{ $tpl['logo_height'] }}px; max-width: {{ $tpl['logo_width'] }}px;" alt="Logo">
+        @else
+            <div class="logo-box">
+                <div style="font-family: DejaVu Sans, Arial, sans-serif; font-size: 18pt; font-weight: bold; letter-spacing: 1px; line-height: 1.05;">NOOR</div>
+                <div style="font-family: DejaVu Sans, Arial, sans-serif; font-size: 7.5pt; font-weight: bold; letter-spacing: 1.4px;">STAFFING GROUP</div>
+            </div>
+        @endif
+    </div>
 
-    <div class="clause-block">{!! nl2br(e($tpl['clause_i'])) !!}</div>
-    <div class="clause-block">{!! nl2br(e($tpl['clause_j'])) !!}</div>
+    <p><strong>{{ $tpl['clause_i_label'] }}</strong> {{ $tpl['clause_i_body'] }}</p>
 
-    <p style="margin-top: 12px;">{!! nl2br(e($tpl['closing_legal'])) !!}</p>
+    <p><strong>{{ $tpl['clause_j_label'] }}</strong> {!! preg_replace('/\b(30 day)\b/', '<strong>$1</strong>', e($tpl['clause_j_body'])) !!}</p>
+    <p class="indent-sub">{{ $tpl['clause_j_sub1'] }}</p>
+    <p class="indent-sub">{{ $tpl['clause_j_sub2'] }}</p>
+
+    <p style="margin-top: 14px;">{{ $tpl['closing_legal'] }}</p>
     <p>{{ $tpl['closing_welcome'] }}</p>
 
-    <p style="margin-top: 14px;">
-        {{ $tpl['signer_closing'] }}<br><br>
-        <strong>{{ $tpl['signer_name'] }}</strong>
-    </p>
+    <p style="margin-top: 14px;">{{ $tpl['signer_closing'] }}</p>
+    <p style="margin-top: 14px;">{{ $tpl['signer_name'] }} <em>{{ $tpl['signer_title'] }}</em></p>
 
-    <p style="margin-top: 18px;"><strong>Accepted by: {{ $record['candidate_name'] ?? '' }}</strong></p>
+    <p style="margin-top: 18px;">Accepted by: <strong>{{ $record['candidate_name'] ?? '' }}</strong></p>
 
     <table class="sig-table">
         <tr>
-            <td style="width: 34%; padding-right: 16px;">
-                <div class="sig-line"></div>
-                <div class="sig-caption">Signature</div>
+            <td class="sig-line" style="width: 38%;">
+                @if(($record['signed_status'] ?? '') === 'signed')
+                    @if(($record['signature_type'] ?? '') === 'drawn' && str_starts_with($record['signature_data'] ?? '', 'data:image'))
+                        <img src="{{ $record['signature_data'] }}" style="max-height: 34px; max-width: 170px;" alt="Signature">
+                    @else
+                        <span class="cursive-sig">{{ $record['signature_data'] ?: $record['signed_print_name'] }}</span>
+                    @endif
+                @endif
             </td>
-            <td style="width: 40%; padding-right: 16px;">
-                <div class="sig-line" style="padding-top: 10px;">{{ $record['candidate_name'] ?? '' }}</div>
-                <div class="sig-caption">Print Name</div>
+            <td style="width: 3%;"></td>
+            <td class="sig-line" style="width: 37%;">
+                @if(($record['signed_status'] ?? '') === 'signed')
+                    <span class="typed-print">{{ $record['signed_print_name'] }}</span>
+                @endif
             </td>
-            <td style="width: 26%;">
-                <div class="sig-line" style="padding-top: 10px;">{{ $record['signed_date_label'] ?? '' }}</div>
-                <div class="sig-caption">Date</div>
-            </td>
-        </tr>
-    </table>
-
-    {{-- PAGE 4: REMOTE EMPLOYEE IT REQUIREMENTS --}}
-    <div class="page-break"></div>
-    <table class="header-bar">
-        <tr>
-            <td class="logo-left">
-                @if(!empty($tpl['logo_path']))
-                    <img src="{{ $tpl['logo_path'] }}" style="max-height: {{ $tpl['logo_height'] }}px; max-width: {{ $tpl['logo_width'] }}px;" alt="Logo">
-                @else
-                    <div style="font-size: 17px; font-weight: bold; color: {{ $tpl['heading_color'] }}; letter-spacing: 0.8px;">
-                        {{ strtoupper($tpl['site_title']) }}
-                    </div>
+            <td style="width: 3%;"></td>
+            <td class="sig-line" style="width: 19%;">
+                @if(($record['signed_status'] ?? '') === 'signed')
+                    <span class="typed-print">{{ $record['signed_date_label'] }}</span>
                 @endif
             </td>
         </tr>
+        <tr>
+            <td class="sig-label">Signature</td>
+            <td></td>
+            <td class="sig-label">Print Name</td>
+            <td></td>
+            <td class="sig-label">Date</td>
+        </tr>
     </table>
 
-    <div class="it-heading">{{ $tpl['it_title'] }}</div>
+    {{-- ==================== PAGE 4: REMOTE IT POLICY ==================== --}}
+    <div class="page-break"></div>
+    <div class="logo-header">
+        @if(!empty($tpl['logo_path']))
+            <img src="{{ $tpl['logo_path'] }}" style="max-height: {{ $tpl['logo_height'] }}px; max-width: {{ $tpl['logo_width'] }}px;" alt="Logo">
+        @else
+            <div class="logo-box">
+                <div style="font-family: DejaVu Sans, Arial, sans-serif; font-size: 18pt; font-weight: bold; letter-spacing: 1px; line-height: 1.05;">NOOR</div>
+                <div style="font-family: DejaVu Sans, Arial, sans-serif; font-size: 7.5pt; font-weight: bold; letter-spacing: 1.4px;">STAFFING GROUP</div>
+            </div>
+        @endif
+    </div>
+
+    <div class="it-title">{{ $tpl['it_title'] }}</div>
     <p>{{ $tpl['it_intro'] }}</p>
     <p><strong>{{ $tpl['it_criteria_intro'] }}</strong></p>
 
-    <ul class="it-list">
-        @foreach($tpl['it_criteria_lines'] as $cLine)
-            <li>{{ $cLine }}</li>
-        @endforeach
-    </ul>
+    @foreach($tpl['it_criteria_lines'] as $cLine)
+        <div class="it-bullet">• &nbsp;{{ $cLine }}</div>
+    @endforeach
 
-    <p><strong>{{ $tpl['it_standards_intro'] }}</strong></p>
+    <p style="margin-top: 10px;"><strong>{{ $tpl['it_standards_intro'] }}</strong></p>
 
-    <ul class="it-list">
-        @foreach($tpl['it_standards_lines'] as $sLine)
-            <li>{{ $sLine }}</li>
-        @endforeach
-    </ul>
+    @foreach($tpl['it_standards_lines'] as $sLine)
+        <div class="it-bullet">• &nbsp;{{ $sLine }}</div>
+    @endforeach
 
     <p style="margin-top: 12px;">{{ $tpl['it_ack_closing'] }}</p>
 
-    <p style="margin-top: 16px;"><strong>Acknowledged by: {{ $record['candidate_name'] ?? '' }}</strong></p>
+    <p style="margin-top: 16px;">Acknowledged by: <strong>{{ $record['candidate_name'] ?? '' }}</strong></p>
 
     <table class="sig-table">
         <tr>
-            <td style="width: 34%; padding-right: 16px;">
-                <div class="sig-line"></div>
-                <div class="sig-caption">Signature</div>
+            <td class="sig-line" style="width: 38%;">
+                @if(($record['signed_status'] ?? '') === 'signed')
+                    @if(($record['signature_type'] ?? '') === 'drawn' && str_starts_with($record['signature_data'] ?? '', 'data:image'))
+                        <img src="{{ $record['signature_data'] }}" style="max-height: 34px; max-width: 170px;" alt="Signature">
+                    @else
+                        <span class="cursive-sig">{{ $record['signature_data'] ?: $record['signed_print_name'] }}</span>
+                    @endif
+                @endif
             </td>
-            <td style="width: 40%; padding-right: 16px;">
-                <div class="sig-line" style="padding-top: 10px;">{{ $record['candidate_name'] ?? '' }}</div>
-                <div class="sig-caption">Print Name</div>
+            <td style="width: 3%;"></td>
+            <td class="sig-line" style="width: 37%;">
+                @if(($record['signed_status'] ?? '') === 'signed')
+                    <span class="typed-print">{{ $record['signed_print_name'] }}</span>
+                @endif
             </td>
-            <td style="width: 26%;">
-                <div class="sig-line" style="padding-top: 10px;">{{ $record['signed_date_label'] ?? '' }}</div>
-                <div class="sig-caption">Date</div>
+            <td style="width: 3%;"></td>
+            <td class="sig-line" style="width: 19%;">
+                @if(($record['signed_status'] ?? '') === 'signed')
+                    <span class="typed-print">{{ $record['signed_date_label'] }}</span>
+                @endif
             </td>
+        </tr>
+        <tr>
+            <td class="sig-label">Signature</td>
+            <td></td>
+            <td class="sig-label">Print Name</td>
+            <td></td>
+            <td class="sig-label">Date</td>
         </tr>
     </table>
 </body>

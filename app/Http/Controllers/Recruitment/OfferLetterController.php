@@ -11,6 +11,8 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Inertia\Inertia;
+use Inertia\Response;
 use Throwable;
 
 class OfferLetterController extends Controller
@@ -36,10 +38,13 @@ class OfferLetterController extends Controller
             'reporting_to' => ['required', 'string', 'max:220'],
             'monthly_rate' => ['required', 'string', 'max:120'],
             'offer_date' => ['required', 'date'],
+            'cc_emails' => ['nullable', 'string', 'max:500'],
+            'bcc_emails' => ['nullable', 'string', 'max:500'],
             'send_email_immediately' => ['nullable', 'boolean'],
+            'extra_attachments.*' => ['nullable', 'file', 'max:20480'],
         ]);
 
-        $uuid = $this->offerService->createOfferDocument($user->id, [
+        $created = $this->offerService->createOfferDocument($user->id, [
             'candidate_name' => $validated['candidate_name'],
             'candidate_address' => $validated['candidate_address'],
             'candidate_email' => $validated['candidate_email'],
@@ -49,19 +54,29 @@ class OfferLetterController extends Controller
             'reporting_to' => $validated['reporting_to'],
             'monthly_rate' => $validated['monthly_rate'],
             'offer_date' => $validated['offer_date'],
+            'cc_emails' => $validated['cc_emails'] ?? '',
+            'bcc_emails' => $validated['bcc_emails'] ?? '',
         ]);
+
+        $signUrl = url("/offer/sign/{$created['sign_token']}");
 
         if (! empty($validated['send_email_immediately'])) {
             try {
-                $sentTo = $this->offerService->emailOfferLetter($uuid);
+                $files = $request->file('extra_attachments', []);
+                $sentTo = $this->offerService->emailOfferLetter(
+                    uuid: $created['uuid'],
+                    ccRaw: $validated['cc_emails'] ?? null,
+                    bccRaw: $validated['bcc_emails'] ?? null,
+                    uploadedFiles: is_array($files) ? $files : [],
+                );
 
-                return redirect()->back()->with('success', "4-Page Offer Letter PDF generated and emailed to {$sentTo}.");
+                return redirect()->back()->with('success', "Offer Letter {$created['offer_number']} emailed to {$sentTo} | E-Sign Link: {$signUrl}");
             } catch (Throwable $e) {
-                return redirect()->back()->with('error', "Offer Letter generated, but SMTP send failed: {$e->getMessage()}");
+                return redirect()->back()->with('error', "Offer Letter generated (Sign Link: {$signUrl}), but SMTP failed: {$e->getMessage()}");
             }
         }
 
-        return redirect()->back()->with('success', "4-Page Offer Letter generated for {$validated['candidate_name']}.");
+        return redirect()->back()->with('success', "Offer Letter {$created['offer_number']} generated | Candidate E-Sign Link: {$signUrl}");
     }
 
     public function downloadPdf(Request $request, string $uuid): HttpResponse
@@ -81,13 +96,77 @@ class OfferLetterController extends Controller
         $user = $request->user();
         $this->scopeService->authorizePermission($user, 'recruitment.manage');
 
+        $validated = $request->validate([
+            'to_email' => ['nullable', 'email', 'max:191'],
+            'cc_emails' => ['nullable', 'string', 'max:500'],
+            'bcc_emails' => ['nullable', 'string', 'max:500'],
+            'subject' => ['nullable', 'string', 'max:250'],
+            'body' => ['nullable', 'string', 'max:3000'],
+            'extra_attachments.*' => ['nullable', 'file', 'max:20480'],
+        ]);
+
         try {
             $bundle = $this->offerService->buildPdfBundle($uuid);
-            $sentTo = $this->offerService->emailOfferLetter($uuid);
+            $files = $request->file('extra_attachments', []);
+            $sentTo = $this->offerService->emailOfferLetter(
+                uuid: $uuid,
+                overrideTo: $validated['to_email'] ?? null,
+                ccRaw: $validated['cc_emails'] ?? null,
+                bccRaw: $validated['bcc_emails'] ?? null,
+                customSubject: $validated['subject'] ?? null,
+                customBody: $validated['body'] ?? null,
+                uploadedFiles: is_array($files) ? $files : [],
+            );
 
-            return redirect()->back()->with('success', "Offer Letter PDF ({$bundle['filename']}) emailed to {$sentTo}.");
+            return redirect()->back()->with('success', "Offer Letter ({$bundle['filename']}) + attachments emailed to {$sentTo}.");
         } catch (Throwable $e) {
             return redirect()->back()->with('error', $e->getMessage());
         }
+    }
+
+    public function showPublicSign(string $token): Response
+    {
+        $bundle = $this->offerService->buildPdfBundle($token);
+
+        return Inertia::render('Recruitment/OfferPublicSign', [
+            'token' => $token,
+            'record' => $bundle['record'],
+            'tpl' => $bundle['tpl'],
+        ]);
+    }
+
+    public function submitPublicSign(Request $request, string $token): RedirectResponse
+    {
+        $validated = $request->validate([
+            'print_name' => ['required', 'string', 'max:180'],
+            'signature_type' => ['required', 'in:drawn,typed'],
+            'signature_data' => ['required', 'string', 'max:250000'],
+        ]);
+
+        $record = $this->offerService->recordCandidateSignature(
+            token: $token,
+            printName: $validated['print_name'],
+            signatureType: $validated['signature_type'],
+            signatureData: $validated['signature_data'],
+            ipAddress: (string) $request->ip(),
+        );
+
+        try {
+            $this->offerService->emailOfferLetter(
+                uuid: $record['uuid'],
+                isSignedConfirmation: true,
+            );
+        } catch (Throwable) {
+            // Signature is saved even if SMTP is unconfigured
+        }
+
+        return redirect()->back()->with('success', 'Thank you! Your Offer Letter and Remote IT Policy have been digitally signed and recorded.');
+    }
+
+    public function downloadPublicSignedPdf(string $token): HttpResponse
+    {
+        $bundle = $this->offerService->buildPdfBundle($token);
+
+        return $bundle['pdf']->download($bundle['filename']);
     }
 }

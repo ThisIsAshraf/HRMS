@@ -136,7 +136,7 @@ const props = defineProps<{
     }>;
 }>();
 
-const activeSection = ref("openings");
+const activeSection = ref("interviews_offers");
 
 const sections = computed(() => [
     {
@@ -151,11 +151,11 @@ const sections = computed(() => [
     },
     {
         key: "interviews_offers",
-        label: "Interviews, Offer Letters (4-Page PDF) & Job Offers",
+        label: "Offer Letters (4-Page PDF + E-Sign), Interviews & Offers",
         count:
+            (props.offerLetters?.total ?? 0) +
             props.interviews.length +
-            props.offers.length +
-            (props.offerLetters?.total ?? 0),
+            props.offers.length,
     },
     {
         key: "onboarding",
@@ -206,18 +206,40 @@ const offerForm = useForm({
     offer_expiry_date: "2026-12-25",
 });
 
-const offerDocForm = useForm({
+const offerDocForm = useForm<{
+    candidate_name: string;
+    candidate_address: string;
+    candidate_email: string;
+    candidate_phone: string;
+    position: string;
+    start_date: string;
+    reporting_to: string;
+    monthly_rate: string;
+    offer_date: string;
+    cc_emails: string;
+    bcc_emails: string;
+    send_email_immediately: boolean;
+    extra_attachments: File[];
+}>({
     candidate_name: "",
     candidate_address: "",
     candidate_email: "",
     candidate_phone: "",
     position: "Credentialer",
-    start_date: "Monday, January 4, 2027 at 9:00 am EST (New York)",
+    start_date: "Monday, November 10, 2025 at 9:00 am EST (New York)",
     reporting_to: "Project Lead, Min Filban and Yeiner Atehortua",
     monthly_rate: "USD 350/month",
     offer_date: new Date().toISOString().slice(0, 10),
+    cc_emails: "",
+    bcc_emails: "",
     send_email_immediately: false,
+    extra_attachments: [],
 });
+
+const handleCreateExtraFiles = (e: Event): void => {
+    const files = (e.target as HTMLInputElement).files;
+    offerDocForm.extra_attachments = files ? Array.from(files) : [];
+};
 
 const prefillFromCandidate = (candId: string): void => {
     const found = props.candidates.find((c) => String(c.id) === candId);
@@ -229,6 +251,7 @@ const prefillFromCandidate = (candId: string): void => {
 
 interface OfferDocSnapshot {
     uuid: string;
+    sign_token?: string;
     offer_number: string;
     candidate_name: string;
     candidate_email: string;
@@ -236,6 +259,10 @@ interface OfferDocSnapshot {
     start_date: string;
     monthly_rate: string;
     offer_date: string;
+    signed_status?: string;
+    signed_at?: string;
+    cc_emails?: string;
+    bcc_emails?: string;
 }
 
 const parseOfferDoc = (raw: string): OfferDocSnapshot | null => {
@@ -244,6 +271,62 @@ const parseOfferDoc = (raw: string): OfferDocSnapshot | null => {
     } catch {
         return null;
     }
+};
+
+const copiedSignUuid = ref<string>("");
+const copySignLink = async (snap: OfferDocSnapshot): Promise<void> => {
+    const token = snap.sign_token || snap.uuid;
+    const url = `${window.location.origin}/offer/sign/${token}`;
+    await navigator.clipboard?.writeText(url);
+    copiedSignUuid.value = snap.uuid;
+    setTimeout(() => {
+        copiedSignUuid.value = "";
+    }, 2500);
+};
+
+const emailModalSnap = ref<OfferDocSnapshot | null>(null);
+const emailDispatchForm = useForm<{
+    to_email: string;
+    cc_emails: string;
+    bcc_emails: string;
+    subject: string;
+    body: string;
+    extra_attachments: File[];
+}>({
+    to_email: "",
+    cc_emails: "",
+    bcc_emails: "",
+    subject: "",
+    body: "",
+    extra_attachments: [],
+});
+
+const openEmailDrawer = (snap: OfferDocSnapshot): void => {
+    emailModalSnap.value = snap;
+    emailDispatchForm.to_email = snap.candidate_email;
+    emailDispatchForm.cc_emails = snap.cc_emails || "";
+    emailDispatchForm.bcc_emails = snap.bcc_emails || "";
+    emailDispatchForm.subject = "";
+    emailDispatchForm.body = "";
+    emailDispatchForm.extra_attachments = [];
+};
+
+const handleDispatchExtraFiles = (e: Event): void => {
+    const files = (e.target as HTMLInputElement).files;
+    emailDispatchForm.extra_attachments = files ? Array.from(files) : [];
+};
+
+const submitEmailDrawer = (): void => {
+    if (!emailModalSnap.value) return;
+    emailDispatchForm.post(
+        `/recruitment/offer-letters/${emailModalSnap.value.uuid}/email`,
+        {
+            forceFormData: true,
+            onSuccess: () => {
+                emailModalSnap.value = null;
+            },
+        },
+    );
 };
 
 const equipForm = useForm({
@@ -307,8 +390,9 @@ const hireOffer = (offerUuid: string): void => {
                         Recruitment, Onboarding & Employee Separation
                     </h1>
                     <p class="text-sm text-slate-500">
-                        Select a lifecycle stage from the dropdown to create,
-                        manage, and review paginated records.
+                        Generate 4-page Offer Letters with live candidate
+                        E-Signature links, CC/BCC & attachments, and manage ATS
+                        pipelines.
                     </p>
                 </div>
                 <Link href="/administration/settings?tab=forms">
@@ -618,26 +702,28 @@ const hireOffer = (offerUuid: string): void => {
                 </CardContent>
             </Card>
 
-            <!-- 3. INTERVIEWS, 4-PAGE OFFER LETTER PDF GENERATOR & JOB OFFERS -->
+            <!-- 3. 4-PAGE OFFER LETTER PDF + E-SIGN + CC/BCC/ATTACHMENTS, INTERVIEWS & JOB OFFERS -->
             <div v-if="activeSection === 'interviews_offers'" class="space-y-5">
-                <!-- 4-Page Offer Letter & Remote IT Policy Generator -->
                 <Card>
                     <CardHeader>
                         <CardTitle class="text-base"
-                            >Generate 4-Page Employment Offer Letter & Remote IT
-                            Policy (PDF + Email)</CardTitle
+                            >Generate 4-Page Offer Letter & Remote IT Policy
+                            (PDF + E-Signature Link + Email)</CardTitle
                         >
                         <CardDescription>
-                            Generates the full 4-page PDF agreement & Remote
-                            Employee IT Policy configured in Site Settings →
-                            Forms & Certificates.
+                            Generates the exact 4-page serif Offer Letter &
+                            Remote IT Policy configured in Site Settings → Forms
+                            & Certificates, with an automatic E-Sign URL.
                         </CardDescription>
                     </CardHeader>
                     <CardContent class="space-y-4 text-xs">
                         <form
                             class="space-y-3"
                             @submit.prevent="
-                                offerDocForm.post('/recruitment/offer-letters')
+                                offerDocForm.post(
+                                    '/recruitment/offer-letters',
+                                    { forceFormData: true },
+                                )
                             "
                         >
                             <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -767,6 +853,39 @@ const hireOffer = (offerUuid: string): void => {
                             </div>
 
                             <div
+                                class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-lg border"
+                            >
+                                <div>
+                                    <Label>CC Recipients (Optional)</Label>
+                                    <Input
+                                        v-model="offerDocForm.cc_emails"
+                                        placeholder="hr@noorstaffing.com, lead@noorstaffing.com"
+                                        class="mt-1"
+                                    />
+                                </div>
+                                <div>
+                                    <Label>BCC Recipients (Optional)</Label>
+                                    <Input
+                                        v-model="offerDocForm.bcc_emails"
+                                        placeholder="legal@noorstaffing.com"
+                                        class="mt-1"
+                                    />
+                                </div>
+                                <div>
+                                    <Label
+                                        >Additional Attachments (Optional,
+                                        Multiple)</Label
+                                    >
+                                    <input
+                                        type="file"
+                                        multiple
+                                        class="mt-1 block w-full text-xs text-slate-600"
+                                        @change="handleCreateExtraFiles"
+                                    />
+                                </div>
+                            </div>
+
+                            <div
                                 class="flex flex-wrap items-center justify-between gap-3 pt-1"
                             >
                                 <label
@@ -778,16 +897,132 @@ const hireOffer = (offerUuid: string): void => {
                                         "
                                         type="checkbox"
                                     />
-                                    Also email 4-Page Offer Letter PDF
-                                    immediately to candidate
+                                    Email Offer Letter PDF + E-Sign Link
+                                    immediately to candidate (with CC/BCC &
+                                    attachments)
                                 </label>
                                 <Button
                                     type="submit"
                                     :disabled="offerDocForm.processing"
-                                    >Generate 4-Page Offer Letter PDF</Button
+                                    >Generate 4-Page Offer Letter & E-Sign
+                                    Link</Button
                                 >
                             </div>
                         </form>
+
+                        <!-- Email / CC / BCC / Extra Attachments Composer Drawer -->
+                        <div
+                            v-if="emailModalSnap"
+                            class="rounded-xl border-2 border-sky-600 bg-sky-50/40 p-4 space-y-3"
+                        >
+                            <div class="flex items-center justify-between">
+                                <p class="font-bold text-sm text-slate-900">
+                                    Send Offer Letter Email ({{
+                                        emailModalSnap.offer_number
+                                    }}
+                                    · {{ emailModalSnap.candidate_name }})
+                                </p>
+                                <button
+                                    type="button"
+                                    class="text-xs text-slate-500 underline"
+                                    @click="emailModalSnap = null"
+                                >
+                                    Close
+                                </button>
+                            </div>
+                            <form
+                                class="space-y-3"
+                                @submit.prevent="submitEmailDrawer"
+                            >
+                                <div
+                                    class="grid grid-cols-1 md:grid-cols-3 gap-3"
+                                >
+                                    <div>
+                                        <Label>To *</Label>
+                                        <Input
+                                            v-model="emailDispatchForm.to_email"
+                                            type="email"
+                                            class="mt-1 bg-white"
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label>CC (Comma-separated)</Label>
+                                        <Input
+                                            v-model="
+                                                emailDispatchForm.cc_emails
+                                            "
+                                            placeholder="hr@noorstaffing.com"
+                                            class="mt-1 bg-white"
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label>BCC (Comma-separated)</Label>
+                                        <Input
+                                            v-model="
+                                                emailDispatchForm.bcc_emails
+                                            "
+                                            placeholder="legal@noorstaffing.com"
+                                            class="mt-1 bg-white"
+                                        />
+                                    </div>
+                                </div>
+                                <div
+                                    class="grid grid-cols-1 md:grid-cols-2 gap-3"
+                                >
+                                    <div>
+                                        <Label
+                                            >Subject Override (Leave blank to
+                                            use Admin Template)</Label
+                                        >
+                                        <Input
+                                            v-model="emailDispatchForm.subject"
+                                            placeholder="Uses Admin Panel subject template if blank"
+                                            class="mt-1 bg-white"
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label
+                                            >Additional Attachments (Optional,
+                                            Multiple)</Label
+                                        >
+                                        <input
+                                            type="file"
+                                            multiple
+                                            class="mt-1 block w-full text-xs text-slate-700 bg-white border rounded p-1.5"
+                                            @change="handleDispatchExtraFiles"
+                                        />
+                                    </div>
+                                </div>
+                                <div>
+                                    <Label
+                                        >Body Override (Leave blank to use Admin
+                                        Template with E-Sign Link)</Label
+                                    >
+                                    <textarea
+                                        v-model="emailDispatchForm.body"
+                                        rows="2"
+                                        placeholder="Uses Admin Panel email body template (with {{sign_url}}) if blank"
+                                        class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                                    ></textarea>
+                                </div>
+                                <div class="flex justify-end gap-2">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        @click="emailModalSnap = null"
+                                        >Cancel</Button
+                                    >
+                                    <Button
+                                        type="submit"
+                                        size="sm"
+                                        :disabled="emailDispatchForm.processing"
+                                        >Send Offer Letter + Attachments</Button
+                                    >
+                                </div>
+                            </form>
+                        </div>
 
                         <div
                             v-if="(offerLetters?.data?.length ?? 0) > 0"
@@ -804,7 +1039,7 @@ const hireOffer = (offerUuid: string): void => {
                             >
                                 <div
                                     v-if="parseOfferDoc(ol.new_values)"
-                                    class="p-2.5 rounded bg-slate-50 border flex flex-col md:flex-row md:items-center justify-between gap-2"
+                                    class="p-3 rounded bg-slate-50 border flex flex-col lg:flex-row lg:items-center justify-between gap-2"
                                 >
                                     <div>
                                         <p class="font-semibold text-slate-900">
@@ -822,6 +1057,24 @@ const hireOffer = (offerUuid: string): void => {
                                                 parseOfferDoc(ol.new_values)
                                                     ?.position
                                             }}
+                                            <Badge
+                                                :variant="
+                                                    parseOfferDoc(ol.new_values)
+                                                        ?.signed_status ===
+                                                    'signed'
+                                                        ? 'default'
+                                                        : 'secondary'
+                                                "
+                                                class="ml-1.5 text-[10px]"
+                                            >
+                                                {{
+                                                    parseOfferDoc(ol.new_values)
+                                                        ?.signed_status ===
+                                                    "signed"
+                                                        ? `Signed (${parseOfferDoc(ol.new_values)?.signed_at})`
+                                                        : "Pending E-Sign"
+                                                }}
+                                            </Badge>
                                         </p>
                                         <p class="text-slate-600">
                                             Rate:
@@ -842,8 +1095,33 @@ const hireOffer = (offerUuid: string): void => {
                                         </p>
                                     </div>
                                     <div
-                                        class="flex items-center gap-2 shrink-0"
+                                        class="flex flex-wrap items-center gap-1.5 shrink-0"
                                     >
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            @click="
+                                                copySignLink(
+                                                    parseOfferDoc(
+                                                        ol.new_values,
+                                                    )!,
+                                                )
+                                            "
+                                        >
+                                            {{
+                                                copiedSignUuid === ol.uuid
+                                                    ? "Copied Sign Link!"
+                                                    : "Copy E-Sign Link"
+                                            }}
+                                        </Button>
+                                        <a
+                                            :href="`/offer/sign/${parseOfferDoc(ol.new_values)?.sign_token || ol.uuid}`"
+                                            target="_blank"
+                                        >
+                                            <Button size="sm" variant="outline"
+                                                >Open Sign Page</Button
+                                            >
+                                        </a>
                                         <a
                                             :href="`/recruitment/offer-letters/${ol.uuid}/pdf`"
                                         >
@@ -854,11 +1132,13 @@ const hireOffer = (offerUuid: string): void => {
                                         <Button
                                             size="sm"
                                             @click="
-                                                router.post(
-                                                    `/recruitment/offer-letters/${ol.uuid}/email`,
+                                                openEmailDrawer(
+                                                    parseOfferDoc(
+                                                        ol.new_values,
+                                                    )!,
                                                 )
                                             "
-                                            >Email Offer PDF</Button
+                                            >Email (CC/BCC/Attach)</Button
                                         >
                                     </div>
                                 </div>

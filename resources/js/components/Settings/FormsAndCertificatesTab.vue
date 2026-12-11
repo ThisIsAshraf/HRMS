@@ -32,7 +32,7 @@ const templateOptions: FormTemplateOption[] = [
     },
     {
         key: "offer_letter",
-        label: "2. Employment Offer Letter & Remote IT Policy (4-Page PDF + Email)",
+        label: "2. Employment Offer Letter & Remote IT Policy (4-Page PDF + E-Sign + CC/BCC)",
         shortLabel: "Offer Letter (4-Page)",
     },
     {
@@ -87,7 +87,6 @@ const sampleDocNumber = computed(
 
 <template>
     <div class="space-y-5">
-        <!-- Extensible Form / Document Template Selector Bar -->
         <Card>
             <CardContent class="pt-4 space-y-3">
                 <div

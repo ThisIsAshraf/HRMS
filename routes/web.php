@@ -26,6 +26,11 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn() => redirect()->route('dashboard'));
 
+// Public Candidate Offer Letter & Remote IT Policy E-Signature Portal (No login required)
+Route::get('/offer/sign/{token}', [OfferLetterController::class, 'showPublicSign'])->name('offer.public.show');
+Route::post('/offer/sign/{token}', [OfferLetterController::class, 'submitPublicSign'])->name('offer.public.submit');
+Route::get('/offer/sign/{token}/pdf', [OfferLetterController::class, 'downloadPublicSignedPdf'])->name('offer.public.pdf');
+
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [LoginController::class, 'create'])->name('login');
     Route::post('/login', [LoginController::class, 'store'])->name('login.store');
@@ -201,7 +206,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/payroll/payslips/{uuid}/pdf', [PayrollController::class, 'downloadPayslipPdf'])->name('payroll.payslips.pdf');
     Route::post('/payroll/payslips/{uuid}/email', [PayrollController::class, 'emailSinglePayslip'])->name('payroll.payslips.email');
 
-    // Recruitment (ATS), Offer Letter 4-Page PDF/Email, Interviews, Onboarding & Offboarding
+    // Recruitment (ATS), Offer Letter 4-Page PDF/E-Sign/Email, Interviews, Onboarding & Offboarding
     Route::get('/recruitment', [RecruitmentAndLifecycleController::class, 'index'])->name('recruitment.index');
     Route::post('/recruitment/openings', [RecruitmentAndLifecycleController::class, 'storeOpening'])->name('recruitment.openings.store');
     Route::delete('/recruitment/openings/{id}', [RecruitmentAndLifecycleController::class, 'destroyOpening'])->name('recruitment.openings.destroy');

@@ -21,9 +21,10 @@ const previewPage = ref<1 | 2 | 3 | 4>(1);
 
 const form = useForm({
     offer_show_logo: props.settings.offer_show_logo ?? "1",
-    offer_heading_color: props.settings.offer_heading_color ?? "#7d1c2f",
-    offer_logo_height: props.settings.offer_logo_height ?? "48",
-    offer_logo_width: props.settings.offer_logo_width ?? "170",
+    offer_logo_alignment: props.settings.offer_logo_alignment ?? "center",
+    offer_heading_color: props.settings.offer_heading_color ?? "#8b0000",
+    offer_logo_height: props.settings.offer_logo_height ?? "54",
+    offer_logo_width: props.settings.offer_logo_width ?? "190",
     offer_confidential_label:
         props.settings.offer_confidential_label ?? "Private and Confidential",
     offer_salutation:
@@ -34,44 +35,91 @@ const form = useForm({
     offer_intro_p2:
         props.settings.offer_intro_p2 ??
         "Your start date is {{start_date}}. Upon your start date you will report directly to {{reporting_to}}.",
-    offer_clause_a:
-        props.settings.offer_clause_a ??
-        "(a) Monthly Rate: Your monthly rate will be {{monthly_rate}}, less all necessary taxes and exchange rates to your local currency, based on a 40-hour work week. No overtime will be paid unless you have received special approval in advance.\nFor partial months (e.g., if your employment starts in the middle of the month), your first months' salary will be pro-rated according to the number of days you worked in that month.\nYou will also be entitled for a performance bonus of $25 every three months subject to the standards are met.\nThis monthly rate will be covered by the Company for services rendered.",
-    offer_clause_b:
-        props.settings.offer_clause_b ??
-        "(b) Working Hours: Monday through Friday, 9:00 am to 5:30 pm US Eastern Time (may be modified by your Project Lead as needed). Contractors are expected to be online and accessible for the entirety of their work shift, aside from the allotted 30-minute lunch break. Your hours will be tracked electronically in uAttend.",
-    offer_clause_c:
-        props.settings.offer_clause_c ??
-        "(c) Payment Process: Monthly payment will be made via electronic transfer. Instructions for setting up the payment process will be provided on your first day of employment.",
-    offer_clause_d:
-        props.settings.offer_clause_d ??
-        "(d) Performance Reviews: This position will have annual performance reviews. Your monthly rate will be evaluated at that time, based on the results of your performance review.",
-    offer_clause_e_intro:
-        props.settings.offer_clause_e_intro ??
-        "(e) Paid Leave: All NSG Corporate Holidays, as announced by the HR Department, will be paid days off (10 days per year).",
+    offer_clause_a_label:
+        props.settings.offer_clause_a_label ?? "(a) Monthly Rate:",
+    offer_clause_a_body:
+        props.settings.offer_clause_a_body ??
+        "Your monthly rate will be {{monthly_rate}}, less all necessary taxes and exchange rates to your local currency, based on a 40-hour work week. No overtime will be paid unless you have received special approval in advance.",
+    offer_clause_a_sub1:
+        props.settings.offer_clause_a_sub1 ??
+        "For partial months (e.g., if your employment starts in the middle of the month), your first months' salary will be pro-rated according to the number of days you worked in that month.",
+    offer_clause_a_sub2:
+        props.settings.offer_clause_a_sub2 ??
+        "You will also be entitled for a performance bonus of $25 every three months subject to the standards are met.",
+    offer_clause_a_sub3:
+        props.settings.offer_clause_a_sub3 ??
+        "This monthly rate will be covered by the Company for services rendered.",
+    offer_clause_b_label:
+        props.settings.offer_clause_b_label ?? "(b) Working Hours:",
+    offer_clause_b_body:
+        props.settings.offer_clause_b_body ??
+        "Monday through Friday, 9:00 am to 5:30 pm US Eastern Time (may be modified by your Project Lead as needed). Contractors are expected to be online and accessible for the entirety of their work shift, aside from the allotted 30-minute lunch break. Your hours will be tracked electronically in uAttend.",
+    offer_clause_c_label:
+        props.settings.offer_clause_c_label ?? "(c) Payment Process:",
+    offer_clause_c_body:
+        props.settings.offer_clause_c_body ??
+        "Monthly payment will be made via electronic transfer. Instructions for setting up the payment process will be provided on your first day of employment.",
+    offer_clause_d_label:
+        props.settings.offer_clause_d_label ?? "(d) Performance Reviews:",
+    offer_clause_d_body:
+        props.settings.offer_clause_d_body ??
+        "This position will have annual performance reviews. Your monthly rate will be evaluated at that time, based on the results of your performance review.",
+    offer_clause_e_label:
+        props.settings.offer_clause_e_label ?? "(e) Paid Leave:",
+    offer_clause_e_body:
+        props.settings.offer_clause_e_body ??
+        "All NSG Corporate Holidays, as announced by the HR Department, will be paid days off (10 days per year).",
     offer_holidays_heading:
-        props.settings.offer_holidays_heading ?? "2026 Paid Company Holidays",
-    offer_holidays_list:
-        props.settings.offer_holidays_list ??
-        "New Year's Day: January 1, 2026\nMartin Luther King, Jr. Day: January 19, 2026\nPresidents Day: February 16, 2026\nMemorial Day: May 25, 2026\nJuneteenth: June 19, 2026\nIndependence Day: July 3, 2026\nLabor Day: September 7, 2026\nThanksgiving: November 26, 2026\nDay after Thanksgiving: November 27, 2026\nChristmas: December 25, 2026\n3 Additional Holiday PTO days that will be announced via BD Operations Team.",
-    offer_clause_e_outro:
-        props.settings.offer_clause_e_outro ??
-        "There is a 6 month probationary period. You will receive a salary review after the probation period ends along with additional 5 days of paid time off (PTO) to be used as sick or vacation leave.\nPaid time off must be approved by your Project Lead and the Bangladesh Team Lead, in writing, at least two weeks in advance. Emergency sick leave must be requested in writing to your Project Lead and the BD Team Lead at least two hours prior to the start of your shift.\nUnused PTO does not carry over from year to year.",
-    offer_clause_f:
-        props.settings.offer_clause_f ??
-        "(f) Unpaid Leave: All other leave will be unpaid and must be requested in writing to your Manager and the BD Team Lead at least two weeks in advance. Emergency sick leave will be unpaid and must be requested in writing to your Manager and the BD Team Lead as soon as possible, but at least two hours prior to the start of your shift.",
-    offer_clause_g:
-        props.settings.offer_clause_g ??
-        "(g) Work Environment: The Contractor must establish an approved and appropriate work environment within their home and have the resources to do their job effectively. This location should be a dedicated workstation and free from noise or distraction. Employees are responsible for maintaining a stable and reliable Internet connection that allows them to work virtually.\nIf you will be working from a location other than your approved workstation, your Manager and the BD Team Lead must be informed in writing at least two weeks in advance.",
-    offer_clause_h:
-        props.settings.offer_clause_h ??
-        "(h) Outside Employment: An employee is required to obtain written supervisor approval before engaging in any outside employment or business relationship that interferes with the working hours of the project. Employees must disclose any second job and its working hours. The second job hours cannot overlap with our company work hours. Failure to disclose additional employment is grounds for termination. Any Updates to second job schedules must be reported promptly.",
-    offer_clause_i:
-        props.settings.offer_clause_i ??
-        "(i) Festival Bonus: Contractors will be eligible for two festival bonuses per year. Each festival bonus will equate to 50% of your monthly salary (total of 1 month salary for the year).",
-    offer_clause_j:
-        props.settings.offer_clause_j ??
-        "(j) Resignation & Termination: There is a 30 day notice period for resignation.\nThe company will provide a 30 day notice for terminations due to role elimination or budgeting reasons. The company will not provide advance notice if there is cause for immediate termination such as poor work performance.\nA Contractor who is either terminated or leaves the Company of their own volition will not collect any additional compensation packages and/or bonus or incentive payments.",
+        props.settings.offer_holidays_heading ?? "2025 Paid Company Holidays",
+    offer_holidays_page1:
+        props.settings.offer_holidays_page1 ??
+        "New Year's Day: January 1, 2025",
+    offer_holidays_page2:
+        props.settings.offer_holidays_page2 ??
+        "Martin Luther King, Jr. Day: January 20, 2025\nPresidents Day: February 17, 2025\nMemorial Day: May 26, 2025\nJuneteenth: June 19, 2025\nIndependence Day: July 4, 2025\nLabor Day: September 1, 2025\nThanksgiving: November 27, 2025\nDay after Thanksgiving: November 28, 2025\nChristmas: December 25, 2025",
+    offer_holidays_extra_pto:
+        props.settings.offer_holidays_extra_pto ??
+        "3 Additional Holiday PTO days that will be announced via BD Operations Team.",
+    offer_clause_e_probation:
+        props.settings.offer_clause_e_probation ??
+        "There is a 6 month probationary period. You will receive a salary review after the probation period ends along with additional 5 days of paid time off (PTO) to be used as sick or vacation leave.",
+    offer_clause_e_notice:
+        props.settings.offer_clause_e_notice ??
+        "Paid time off must be approved by your Project Lead and the Bangladesh Team Lead, in writing, at least two weeks in advance. Emergency sick leave must be requested in writing to your Project Lead and the BD Team Lead at least two hours prior to the start of your shift.\nUnused PTO does not carry over from year to year.",
+    offer_clause_f_label:
+        props.settings.offer_clause_f_label ?? "(f) Unpaid Leave:",
+    offer_clause_f_body:
+        props.settings.offer_clause_f_body ??
+        "All other leave will be unpaid and must be requested in writing to your Manager and the BD Team Lead at least two weeks in advance. Emergency sick leave will be unpaid and must be requested in writing to your Manager and the BD Team Lead as soon as possible, but at least two hours prior to the start of your shift.",
+    offer_clause_g_label:
+        props.settings.offer_clause_g_label ?? "(g) Work Environment:",
+    offer_clause_g_body:
+        props.settings.offer_clause_g_body ??
+        "The Contractor must establish an approved and appropriate work environment within their home and have the resources to do their job effectively. This location should be a dedicated workstation and free from noise or distraction. Employees are responsible for maintaining a stable and reliable Internet connection that allows them to work virtually.",
+    offer_clause_g_sub1:
+        props.settings.offer_clause_g_sub1 ??
+        "If you will be working from a location other than your approved workstation, your Manager and the BD Team Lead must be informed in writing at least two weeks in advance.",
+    offer_clause_h_label:
+        props.settings.offer_clause_h_label ?? "(h) Outside Employment:",
+    offer_clause_h_body:
+        props.settings.offer_clause_h_body ??
+        "An employee is required to obtain written supervisor approval before engaging in any outside employment or business relationship that interferes with the working hours of the project. Employees must disclose any second job and its working hours. The second job hours cannot overlap with our company work hours. Failure to disclose additional employment is grounds for termination. Any Updates to second job schedules must be reported promptly.",
+    offer_clause_i_label:
+        props.settings.offer_clause_i_label ?? "(i) Festival Bonus:",
+    offer_clause_i_body:
+        props.settings.offer_clause_i_body ??
+        "Contractors will be eligible for two festival bonuses per year. Each festival bonus will equate to 50% of your monthly salary (total of 1 month salary for the year).",
+    offer_clause_j_label:
+        props.settings.offer_clause_j_label ?? "(j) Resignation & Termination:",
+    offer_clause_j_body:
+        props.settings.offer_clause_j_body ??
+        "There is a 30 day notice period for resignation.",
+    offer_clause_j_sub1:
+        props.settings.offer_clause_j_sub1 ??
+        "The company will provide a 30 day notice for terminations due to role elimination or budgeting reasons. The company will not provide advance notice if there is cause for immediate termination such as poor work performance.",
+    offer_clause_j_sub2:
+        props.settings.offer_clause_j_sub2 ??
+        "A Contractor who is either terminated or leaves the Company of their own volition will not collect any additional compensation packages and/or bonus or incentive payments.",
     offer_closing_legal:
         props.settings.offer_closing_legal ??
         "By signing, you acknowledge that this Offer Letter represents the contracted agreement between you and the Company. While contracted by the Company, it is understood that you agree to devote your best efforts to furthering the business and affairs of the Company and any affiliates to the exclusion of any other person or entity and you agree not to accept other employment or affiliation with any other entity without the express prior written consent of the Company.",
@@ -80,8 +128,8 @@ const form = useForm({
         "Noor Staffing Group looks forward to working together.",
     offer_signer_closing: props.settings.offer_signer_closing ?? "Sincerely,",
     offer_signer_name:
-        props.settings.offer_signer_name ??
-        "David L. Giampietro, General Counsel",
+        props.settings.offer_signer_name ?? "David L. Giampietro,",
+    offer_signer_title: props.settings.offer_signer_title ?? "General Counsel",
     offer_it_title:
         props.settings.offer_it_title ??
         "Information Technology Requirements for Remote Employees",
@@ -103,12 +151,20 @@ const form = useForm({
     offer_it_ack_closing:
         props.settings.offer_it_ack_closing ??
         "Your signature below confirms that your remote office setup, computer and internet access are in adherence with the NSG IT policy for remote employees.",
+    offer_default_cc: props.settings.offer_default_cc ?? "",
+    offer_default_bcc: props.settings.offer_default_bcc ?? "",
     offer_email_subject:
         props.settings.offer_email_subject ??
         "Offer Letter ({{offer_number}}) - {{position}} | {{company_name}}",
     offer_email_body:
         props.settings.offer_email_body ??
-        "Dear {{candidate_name}},\n\nPlease find attached your formal Offer Letter ({{offer_number}}) for the position of {{position}} starting {{start_date}}.\n\nPlease review, sign, and return a signed copy at your earliest convenience.\n\nWelcome to {{company_name}}!",
+        "Hello {{candidate_name}},\n\nPlease review and digitally sign your Offer Letter ({{offer_number}}) for the position of {{position}} starting {{start_date}}.\n\nDirect E-Sign Link:\n{{sign_url}}\n\nA copy of your 4-page Offer Letter PDF is also attached for your records.",
+    offer_signed_email_subject:
+        props.settings.offer_signed_email_subject ??
+        "Re: Offer Letter ({{offer_number}}) - Signed by {{candidate_name}}",
+    offer_signed_email_body:
+        props.settings.offer_signed_email_body ??
+        "Hello Team,\n\n{{candidate_name}} has digitally signed Offer Letter {{offer_number}} ({{position}}) on {{signed_at}}.\n\nPrint Name: {{print_name}}\nVerification Hash: {{signature_hash}}\n\nThe executed 4-page PDF is attached.",
 });
 
 const orgPrefix = computed(() =>
@@ -136,6 +192,16 @@ const interpolate = (text: string): string =>
             /\{\{company_name\}\}/g,
             props.settings.site_title || "Noor Staffing Group",
         );
+
+const logoAlignClass = computed(() => {
+    if (form.offer_logo_alignment === "left") return "text-left";
+    if (form.offer_logo_alignment === "right") return "text-right";
+    return "text-center";
+});
+
+const serifPaperStyle = {
+    fontFamily: "Times New Roman, Times, Georgia, serif",
+};
 </script>
 
 <template>
@@ -152,11 +218,12 @@ const interpolate = (text: string): string =>
                 >
                     <div>
                         <CardTitle class="text-base"
-                            >Offer Letter & Remote IT Policy Designer (4
-                            Pages)</CardTitle
+                            >Offer Letter & Remote IT Policy Designer (Exact
+                            4-Page Replica)</CardTitle
                         >
                         <CardDescription>
-                            Every single line is editable. Document Ref Prefix:
+                            Every single line, indent, logo alignment, and email
+                            template is configurable. Prefix:
                             <span
                                 class="font-mono font-semibold text-rose-700"
                                 >{{ sampleRef }}</span
@@ -170,20 +237,7 @@ const interpolate = (text: string): string =>
 
                 <CardContent class="pt-5 space-y-4 text-xs">
                     <div
-                        class="rounded border bg-amber-50/70 p-2.5 text-[11px] font-mono text-amber-950"
-                    >
-                        Available Placeholders:
-                        &#123;&#123;candidate_name&#125;&#125;,
-                        &#123;&#123;position&#125;&#125;,
-                        &#123;&#123;start_date&#125;&#125;,
-                        &#123;&#123;reporting_to&#125;&#125;,
-                        &#123;&#123;monthly_rate&#125;&#125;,
-                        &#123;&#123;offer_number&#125;&#125;,
-                        &#123;&#123;company_name&#125;&#125;
-                    </div>
-
-                    <div
-                        class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
+                        class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end p-3 rounded-lg border bg-slate-50"
                     >
                         <label
                             class="flex items-center gap-2 font-semibold pb-2"
@@ -202,12 +256,23 @@ const interpolate = (text: string): string =>
                             Show Logo
                         </label>
                         <div>
-                            <Label>Heading Color</Label>
+                            <Label>Logo Position</Label>
+                            <select
+                                v-model="form.offer_logo_alignment"
+                                class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium"
+                            >
+                                <option value="center">Center (Middle)</option>
+                                <option value="left">Left Aligned</option>
+                                <option value="right">Right Aligned</option>
+                            </select>
+                        </div>
+                        <div>
+                            <Label>Brand Accent Color</Label>
                             <div class="mt-1 flex items-center gap-1.5">
                                 <input
                                     v-model="form.offer_heading_color"
                                     type="color"
-                                    class="h-8 w-12 rounded border"
+                                    class="h-8 w-10 rounded border"
                                 />
                                 <Input
                                     v-model="form.offer_heading_color"
@@ -235,7 +300,7 @@ const interpolate = (text: string): string =>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
-                            <Label>Confidential Header Label</Label>
+                            <Label>Top Left Header Label</Label>
                             <Input
                                 v-model="form.offer_confidential_label"
                                 class="mt-1"
@@ -251,7 +316,7 @@ const interpolate = (text: string): string =>
                     </div>
 
                     <div>
-                        <Label>Opening Paragraph 1 (Role & Agreement)</Label>
+                        <Label>Opening Paragraph 1</Label>
                         <textarea
                             v-model="form.offer_intro_p1"
                             rows="2"
@@ -259,10 +324,7 @@ const interpolate = (text: string): string =>
                         ></textarea>
                     </div>
                     <div>
-                        <Label
-                            >Opening Paragraph 2 (Start Date & Reporting
-                            Leads)</Label
-                        >
+                        <Label>Opening Paragraph 2</Label>
                         <textarea
                             v-model="form.offer_intro_p2"
                             rows="2"
@@ -270,254 +332,462 @@ const interpolate = (text: string): string =>
                         ></textarea>
                     </div>
 
-                    <div>
-                        <Label
-                            >Clause (a) Monthly Rate, Pro-Rata & Quarterly
-                            Bonus</Label
-                        >
-                        <textarea
-                            v-model="form.offer_clause_a"
-                            rows="4"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                        ></textarea>
-                    </div>
-                    <div>
-                        <Label
-                            >Clause (b) Working Hours & Electronic
-                            Tracking</Label
-                        >
-                        <textarea
-                            v-model="form.offer_clause_b"
-                            rows="3"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                        ></textarea>
-                    </div>
-                    <div>
-                        <Label>Clause (c) Payment Process</Label>
-                        <textarea
-                            v-model="form.offer_clause_c"
-                            rows="2"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                        ></textarea>
-                    </div>
-                    <div>
-                        <Label>Clause (d) Performance Reviews</Label>
-                        <textarea
-                            v-model="form.offer_clause_d"
-                            rows="2"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                        ></textarea>
-                    </div>
-
-                    <div class="border-t pt-3 space-y-3">
-                        <p
-                            class="font-bold uppercase tracking-wider text-[11px] text-slate-600"
-                        >
-                            Clause (e) Paid Leave & Company Holiday Schedule
-                        </p>
+                    <div class="border-t pt-3 space-y-2">
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                            <div>
+                                <Label>Clause (a) Bold Heading</Label>
+                                <Input
+                                    v-model="form.offer_clause_a_label"
+                                    class="mt-1 font-bold"
+                                />
+                            </div>
+                            <div class="md:col-span-2">
+                                <Label>Clause (a) Main Text</Label>
+                                <textarea
+                                    v-model="form.offer_clause_a_body"
+                                    rows="2"
+                                    class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                                ></textarea>
+                            </div>
+                        </div>
                         <div>
-                            <Label>Clause (e) Intro</Label>
+                            <Label
+                                >Clause (a) Indented Paragraph 1 (Partial Months
+                                Pro-Rata)</Label
+                            >
                             <textarea
-                                v-model="form.offer_clause_e_intro"
+                                v-model="form.offer_clause_a_sub1"
                                 rows="2"
-                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                            ></textarea>
-                        </div>
-                        <div>
-                            <Label>Holidays Section Heading</Label>
-                            <Input
-                                v-model="form.offer_holidays_heading"
-                                class="mt-1"
-                            />
-                        </div>
-                        <div>
-                            <Label>Paid Company Holidays (One per line)</Label>
-                            <textarea
-                                v-model="form.offer_holidays_list"
-                                rows="6"
-                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs font-mono"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
                             ></textarea>
                         </div>
                         <div>
                             <Label
-                                >Clause (e) Probation, Additional 5 PTO Days &
-                                Leave Notice Rules</Label
+                                >Clause (a) Indented Paragraph 2 ($25 Quarterly
+                                Bonus)</Label
                             >
                             <textarea
-                                v-model="form.offer_clause_e_outro"
-                                rows="4"
-                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
+                                v-model="form.offer_clause_a_sub2"
+                                rows="2"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                            ></textarea>
+                        </div>
+                        <div>
+                            <Label>Clause (a) Indented Paragraph 3</Label>
+                            <Input
+                                v-model="form.offer_clause_a_sub3"
+                                class="mt-1"
+                            />
+                        </div>
+                    </div>
+
+                    <div
+                        class="grid grid-cols-1 md:grid-cols-3 gap-2 border-t pt-3"
+                    >
+                        <div>
+                            <Label>Clause (b) Bold Heading</Label>
+                            <Input
+                                v-model="form.offer_clause_b_label"
+                                class="mt-1 font-bold"
+                            />
+                        </div>
+                        <div class="md:col-span-2">
+                            <Label>Clause (b) Working Hours Text</Label>
+                            <textarea
+                                v-model="form.offer_clause_b_body"
+                                rows="3"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
                             ></textarea>
                         </div>
                     </div>
 
-                    <div>
-                        <Label>Clause (f) Unpaid Leave</Label>
-                        <textarea
-                            v-model="form.offer_clause_f"
-                            rows="3"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                        ></textarea>
-                    </div>
-                    <div>
-                        <Label>Clause (g) Work Environment</Label>
-                        <textarea
-                            v-model="form.offer_clause_g"
-                            rows="4"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                        ></textarea>
-                    </div>
-                    <div>
-                        <Label>Clause (h) Outside Employment</Label>
-                        <textarea
-                            v-model="form.offer_clause_h"
-                            rows="3"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                        ></textarea>
-                    </div>
-                    <div>
-                        <Label>Clause (i) Festival Bonus</Label>
-                        <textarea
-                            v-model="form.offer_clause_i"
-                            rows="2"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                        ></textarea>
-                    </div>
-                    <div>
-                        <Label>Clause (j) Resignation & Termination</Label>
-                        <textarea
-                            v-model="form.offer_clause_j"
-                            rows="4"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                        ></textarea>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        <div>
+                            <Label>Clause (c) Bold Heading</Label>
+                            <Input
+                                v-model="form.offer_clause_c_label"
+                                class="mt-1 font-bold"
+                            />
+                        </div>
+                        <div class="md:col-span-2">
+                            <Label>Clause (c) Payment Process Text</Label>
+                            <textarea
+                                v-model="form.offer_clause_c_body"
+                                rows="2"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                            ></textarea>
+                        </div>
                     </div>
 
-                    <div class="border-t pt-3 space-y-3">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        <div>
+                            <Label>Clause (d) Bold Heading</Label>
+                            <Input
+                                v-model="form.offer_clause_d_label"
+                                class="mt-1 font-bold"
+                            />
+                        </div>
+                        <div class="md:col-span-2">
+                            <Label>Clause (d) Performance Reviews Text</Label>
+                            <textarea
+                                v-model="form.offer_clause_d_body"
+                                rows="2"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                            ></textarea>
+                        </div>
+                    </div>
+
+                    <div class="border-t pt-3 space-y-2">
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                            <div>
+                                <Label>Clause (e) Bold Heading</Label>
+                                <Input
+                                    v-model="form.offer_clause_e_label"
+                                    class="mt-1 font-bold"
+                                />
+                            </div>
+                            <div class="md:col-span-2">
+                                <Label>Clause (e) Intro Text</Label>
+                                <textarea
+                                    v-model="form.offer_clause_e_body"
+                                    rows="2"
+                                    class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                                ></textarea>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                            <div>
+                                <Label
+                                    >Underlined Holiday Section Heading</Label
+                                >
+                                <Input
+                                    v-model="form.offer_holidays_heading"
+                                    class="mt-1 font-bold underline"
+                                />
+                            </div>
+                            <div>
+                                <Label>Page 1 Holiday Line(s)</Label>
+                                <Input
+                                    v-model="form.offer_holidays_page1"
+                                    class="mt-1"
+                                />
+                            </div>
+                        </div>
+                        <div>
+                            <Label
+                                >Page 2 Paid Company Holidays (Format: Holiday
+                                Name: Date)</Label
+                            >
+                            <textarea
+                                v-model="form.offer_holidays_page2"
+                                rows="5"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs font-mono"
+                            ></textarea>
+                        </div>
+                        <div>
+                            <Label>Additional Holiday PTO Line (Bold)</Label>
+                            <Input
+                                v-model="form.offer_holidays_extra_pto"
+                                class="mt-1 font-semibold"
+                            />
+                        </div>
+                        <div>
+                            <Label
+                                >6-Month Probation & Additional 5 PTO Days
+                                Paragraph</Label
+                            >
+                            <textarea
+                                v-model="form.offer_clause_e_probation"
+                                rows="2"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                            ></textarea>
+                        </div>
+                        <div>
+                            <Label
+                                >PTO & Emergency Sick Leave Notice
+                                Paragraphs</Label
+                            >
+                            <textarea
+                                v-model="form.offer_clause_e_notice"
+                                rows="3"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                            ></textarea>
+                        </div>
+                    </div>
+
+                    <div class="border-t pt-3 space-y-2">
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                            <div>
+                                <Label>Clause (f) Heading</Label
+                                ><Input
+                                    v-model="form.offer_clause_f_label"
+                                    class="mt-1 font-bold"
+                                />
+                            </div>
+                            <div class="md:col-span-2">
+                                <Label>Clause (f) Unpaid Leave</Label
+                                ><textarea
+                                    v-model="form.offer_clause_f_body"
+                                    rows="2"
+                                    class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                                ></textarea>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                            <div>
+                                <Label>Clause (g) Heading</Label
+                                ><Input
+                                    v-model="form.offer_clause_g_label"
+                                    class="mt-1 font-bold"
+                                />
+                            </div>
+                            <div class="md:col-span-2">
+                                <Label>Clause (g) Work Environment</Label
+                                ><textarea
+                                    v-model="form.offer_clause_g_body"
+                                    rows="2"
+                                    class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                                ></textarea>
+                            </div>
+                        </div>
+                        <div>
+                            <Label
+                                >Clause (g) Indented Relocation Notice
+                                Paragraph</Label
+                            >
+                            <textarea
+                                v-model="form.offer_clause_g_sub1"
+                                rows="2"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                            ></textarea>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                            <div>
+                                <Label>Clause (h) Heading</Label
+                                ><Input
+                                    v-model="form.offer_clause_h_label"
+                                    class="mt-1 font-bold"
+                                />
+                            </div>
+                            <div class="md:col-span-2">
+                                <Label>Clause (h) Outside Employment</Label
+                                ><textarea
+                                    v-model="form.offer_clause_h_body"
+                                    rows="3"
+                                    class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                                ></textarea>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                            <div>
+                                <Label>Clause (i) Heading</Label
+                                ><Input
+                                    v-model="form.offer_clause_i_label"
+                                    class="mt-1 font-bold"
+                                />
+                            </div>
+                            <div class="md:col-span-2">
+                                <Label>Clause (i) Festival Bonus</Label
+                                ><textarea
+                                    v-model="form.offer_clause_i_body"
+                                    rows="2"
+                                    class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                                ></textarea>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                            <div>
+                                <Label>Clause (j) Heading</Label
+                                ><Input
+                                    v-model="form.offer_clause_j_label"
+                                    class="mt-1 font-bold"
+                                />
+                            </div>
+                            <div class="md:col-span-2">
+                                <Label>Clause (j) Notice Period Line</Label
+                                ><Input
+                                    v-model="form.offer_clause_j_body"
+                                    class="mt-1"
+                                />
+                            </div>
+                        </div>
+                        <div>
+                            <Label
+                                >Clause (j) Indented Termination Notice
+                                Paragraph</Label
+                            >
+                            <textarea
+                                v-model="form.offer_clause_j_sub1"
+                                rows="2"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                            ></textarea>
+                        </div>
+                        <div>
+                            <Label
+                                >Clause (j) Indented Bonus Forfeiture
+                                Paragraph</Label
+                            >
+                            <textarea
+                                v-model="form.offer_clause_j_sub2"
+                                rows="2"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                            ></textarea>
+                        </div>
+                    </div>
+
+                    <div class="border-t pt-3 space-y-2">
                         <p
                             class="font-bold uppercase tracking-wider text-[11px] text-slate-600"
                         >
-                            Page 3 Closing & Signatory Block
+                            Page 3 Legal Closing & Signatory Block
                         </p>
-                        <div>
-                            <Label>Legal Acknowledgment Paragraph</Label>
-                            <textarea
-                                v-model="form.offer_closing_legal"
-                                rows="3"
-                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                            ></textarea>
-                        </div>
-                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <textarea
+                            v-model="form.offer_closing_legal"
+                            rows="3"
+                            class="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                        ></textarea>
+                        <div class="grid grid-cols-1 md:grid-cols-4 gap-2">
                             <div>
-                                <Label>Welcome Closing Line</Label>
-                                <Input
+                                <Label>Welcome Line</Label
+                                ><Input
                                     v-model="form.offer_closing_welcome"
                                     class="mt-1"
                                 />
                             </div>
                             <div>
-                                <Label>Salutation</Label>
-                                <Input
+                                <Label>Closing</Label
+                                ><Input
                                     v-model="form.offer_signer_closing"
                                     class="mt-1"
                                 />
                             </div>
                             <div>
-                                <Label>Authorized Signer Name & Title</Label>
-                                <Input
+                                <Label>Signer Name</Label
+                                ><Input
                                     v-model="form.offer_signer_name"
                                     class="mt-1"
+                                />
+                            </div>
+                            <div>
+                                <Label>Signer Title (Italic)</Label
+                                ><Input
+                                    v-model="form.offer_signer_title"
+                                    class="mt-1 italic"
                                 />
                             </div>
                         </div>
                     </div>
 
-                    <div class="border-t pt-3 space-y-3">
+                    <div class="border-t pt-3 space-y-2">
                         <p
                             class="font-bold uppercase tracking-wider text-[11px] text-slate-600"
                         >
                             Page 4: Information Technology Requirements for
                             Remote Employees
                         </p>
-                        <div>
-                            <Label>Page 4 Section Title</Label>
-                            <Input v-model="form.offer_it_title" class="mt-1" />
-                        </div>
-                        <div>
-                            <Label>IT Policy Intro Paragraph</Label>
-                            <textarea
-                                v-model="form.offer_it_intro"
-                                rows="2"
-                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                            ></textarea>
-                        </div>
-                        <div>
-                            <Label>Four Criteria Heading Line</Label>
-                            <Input
-                                v-model="form.offer_it_criteria_intro"
-                                class="mt-1"
-                            />
-                        </div>
-                        <div>
-                            <Label
-                                >Must-Have Criteria Bullet Points (One per
-                                line)</Label
-                            >
-                            <textarea
-                                v-model="form.offer_it_criteria_list"
-                                rows="4"
-                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                            ></textarea>
-                        </div>
-                        <div>
-                            <Label>IT Standards Heading Line</Label>
-                            <Input
-                                v-model="form.offer_it_standards_intro"
-                                class="mt-1"
-                            />
-                        </div>
-                        <div>
-                            <Label
-                                >Remote Working IT Standards Bullet Points (One
-                                per line)</Label
-                            >
-                            <textarea
-                                v-model="form.offer_it_standards_list"
-                                rows="6"
-                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                            ></textarea>
-                        </div>
-                        <div>
-                            <Label
-                                >IT Policy Signature Acknowledgment
-                                Paragraph</Label
-                            >
-                            <textarea
-                                v-model="form.offer_it_ack_closing"
-                                rows="2"
-                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                            ></textarea>
-                        </div>
+                        <Input
+                            v-model="form.offer_it_title"
+                            class="font-bold"
+                        />
+                        <textarea
+                            v-model="form.offer_it_intro"
+                            rows="2"
+                            class="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                        ></textarea>
+                        <Input
+                            v-model="form.offer_it_criteria_intro"
+                            class="font-semibold"
+                        />
+                        <textarea
+                            v-model="form.offer_it_criteria_list"
+                            rows="4"
+                            class="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                        ></textarea>
+                        <Input
+                            v-model="form.offer_it_standards_intro"
+                            class="font-semibold"
+                        />
+                        <textarea
+                            v-model="form.offer_it_standards_list"
+                            rows="5"
+                            class="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                        ></textarea>
+                        <textarea
+                            v-model="form.offer_it_ack_closing"
+                            rows="2"
+                            class="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+                        ></textarea>
                     </div>
 
                     <div class="border-t pt-3 space-y-3">
                         <p
                             class="font-bold uppercase tracking-wider text-[11px] text-slate-600"
                         >
-                            Offer Letter Email Delivery Template
+                            Offer Letter E-Sign Request & Signed Confirmation
+                            Email Settings (CC / BCC Supported)
                         </p>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div>
+                                <Label
+                                    >Default CC Recipients
+                                    (Comma-separated)</Label
+                                >
+                                <Input
+                                    v-model="form.offer_default_cc"
+                                    placeholder="hr@noorstaffing.com, bdops@noorstaffing.com"
+                                    class="mt-1"
+                                />
+                            </div>
+                            <div>
+                                <Label
+                                    >Default BCC Recipients
+                                    (Comma-separated)</Label
+                                >
+                                <Input
+                                    v-model="form.offer_default_bcc"
+                                    placeholder="legal@noorstaffing.com"
+                                    class="mt-1"
+                                />
+                            </div>
+                        </div>
                         <div>
-                            <Label>Email Subject</Label>
+                            <Label>1. Initial E-Sign Request Subject</Label>
                             <Input
                                 v-model="form.offer_email_subject"
                                 class="mt-1"
                             />
                         </div>
                         <div>
-                            <Label>Email Body</Label>
+                            <Label>1. Initial E-Sign Request Body</Label>
                             <textarea
                                 v-model="form.offer_email_body"
                                 rows="3"
-                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs font-mono"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs font-mono"
+                            ></textarea>
+                            <p class="mt-1 text-[11px] font-mono text-rose-700">
+                                Placeholders:
+                                &#123;&#123;candidate_name&#125;&#125;,
+                                &#123;&#123;position&#125;&#125;,
+                                &#123;&#123;start_date&#125;&#125;,
+                                &#123;&#123;offer_number&#125;&#125;,
+                                &#123;&#123;monthly_rate&#125;&#125;,
+                                &#123;&#123;sign_url&#125;&#125;,
+                                &#123;&#123;company_name&#125;&#125;
+                            </p>
+                        </div>
+                        <div>
+                            <Label>2. Signed Copy Confirmation Subject</Label>
+                            <Input
+                                v-model="form.offer_signed_email_subject"
+                                class="mt-1"
+                            />
+                        </div>
+                        <div>
+                            <Label>2. Signed Copy Confirmation Body</Label>
+                            <textarea
+                                v-model="form.offer_signed_email_body"
+                                rows="3"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs font-mono"
                             ></textarea>
                         </div>
                     </div>
@@ -525,15 +795,16 @@ const interpolate = (text: string): string =>
             </Card>
         </form>
 
-        <!-- 4-Page A4 Live Preview -->
+        <!-- Exact Serif 4-Page A4 Live Preview -->
         <div
-            class="xl:col-span-5 rounded-xl border border-slate-300 bg-slate-200/70 p-4 space-y-3"
+            class="xl:col-span-5 rounded-xl border border-slate-300 bg-slate-200/80 p-4 space-y-3"
         >
             <div
                 class="flex flex-wrap items-center justify-between gap-2 text-xs"
             >
                 <Badge class="bg-slate-900 text-white"
-                    >A4 Live Preview - Page {{ previewPage }} of 4</Badge
+                    >Exact Serif Live Preview — Page {{ previewPage }} of
+                    4</Badge
                 >
                 <div class="flex gap-1">
                     <button
@@ -548,16 +819,17 @@ const interpolate = (text: string): string =>
                         "
                         @click="previewPage = p"
                     >
-                        P{{ p }}
+                        Page {{ p }}
                     </button>
                 </div>
             </div>
 
             <div
-                class="bg-white shadow-md rounded border border-slate-300 p-6 text-[10.5px] leading-relaxed text-slate-900 space-y-3 min-h-[680px]"
+                class="bg-white shadow-md rounded border border-slate-300 px-8 py-7 text-[11.5px] leading-[1.45] text-black space-y-3 min-h-[760px] flex flex-col justify-between"
+                :style="serifPaperStyle"
             >
-                <div class="flex justify-between items-start">
-                    <div>
+                <div class="space-y-2.5">
+                    <div :class="logoAlignClass" class="pb-1">
                         <img
                             v-if="
                                 settings.logo_url &&
@@ -569,175 +841,257 @@ const interpolate = (text: string): string =>
                                 maxHeight: `${form.offer_logo_height}px`,
                                 maxWidth: `${form.offer_logo_width}px`,
                             }"
-                            class="object-contain"
+                            class="inline-block object-contain"
                         />
-                        <p
+                        <div
                             v-else
-                            class="font-bold text-sm"
-                            :style="{ color: form.offer_heading_color }"
+                            class="inline-block px-5 py-1.5 rounded text-white font-sans text-center"
+                            :style="{
+                                backgroundColor: form.offer_heading_color,
+                            }"
                         >
-                            {{
-                                (
-                                    settings.site_title || "NOOR STAFFING GROUP"
-                                ).toUpperCase()
-                            }}
-                        </p>
+                            <div
+                                class="text-lg font-extrabold tracking-wider leading-none"
+                            >
+                                NOOR
+                            </div>
+                            <div
+                                class="text-[8px] font-bold tracking-widest mt-0.5"
+                            >
+                                STAFFING GROUP
+                            </div>
+                        </div>
                     </div>
-                    <span v-if="previewPage === 1" class="text-[10px]"
-                        >11/05/2025</span
-                    >
+
+                    <!-- PAGE 1 -->
+                    <template v-if="previewPage === 1">
+                        <div class="flex justify-between font-bold">
+                            <span>{{ form.offer_confidential_label }}</span>
+                            <span class="pr-8">11/05/2025</span>
+                        </div>
+                        <div class="leading-snug pb-1">
+                            <p class="font-bold">Aiatul Al-Amin Ador</p>
+                            <p>60 Agasadek Road, Bangshal, Dhaka 1100</p>
+                            <p>aiatulador75@gmail.com</p>
+                            <p>+88 01799589913</p>
+                        </div>
+                        <p>Dear <strong>Aiatul Al-Amin Ador</strong>,</p>
+                        <p>{{ interpolate(form.offer_intro_p1) }}</p>
+                        <p>{{ interpolate(form.offer_intro_p2) }}</p>
+                        <p>
+                            <strong>{{ form.offer_clause_a_label }}</strong>
+                            {{ interpolate(form.offer_clause_a_body) }}
+                        </p>
+                        <p class="pl-5">
+                            {{ interpolate(form.offer_clause_a_sub1) }}
+                        </p>
+                        <p class="pl-5">
+                            {{ interpolate(form.offer_clause_a_sub2) }}
+                        </p>
+                        <p class="pl-5">
+                            {{ interpolate(form.offer_clause_a_sub3) }}
+                        </p>
+                        <p>
+                            <strong>{{ form.offer_clause_b_label }}</strong>
+                            {{ interpolate(form.offer_clause_b_body) }}
+                        </p>
+                        <p>
+                            <strong>{{ form.offer_clause_c_label }}</strong>
+                            {{ interpolate(form.offer_clause_c_body) }}
+                        </p>
+                        <p>
+                            <strong>{{ form.offer_clause_d_label }}</strong>
+                            {{ interpolate(form.offer_clause_d_body) }}
+                        </p>
+                        <p>
+                            <strong>{{ form.offer_clause_e_label }}</strong>
+                            {{ interpolate(form.offer_clause_e_body) }}
+                        </p>
+                        <p class="pl-5 font-bold underline pt-1">
+                            {{ form.offer_holidays_heading }}
+                        </p>
+                        <p class="pl-5">
+                            <strong>New Year's Day:</strong> January 1, 2025
+                        </p>
+                    </template>
+
+                    <!-- PAGE 2 -->
+                    <template v-if="previewPage === 2">
+                        <div class="pl-5 space-y-0.5">
+                            <p
+                                v-for="(line, idx) in form.offer_holidays_page2
+                                    .split('\n')
+                                    .filter(Boolean)"
+                                :key="idx"
+                            >
+                                <template v-if="line.includes(':')">
+                                    <strong>{{ line.split(":")[0] }}:</strong
+                                    >{{ line.slice(line.indexOf(":") + 1) }}
+                                </template>
+                                <template v-else>{{ line }}</template>
+                            </p>
+                            <p class="font-bold">
+                                {{ form.offer_holidays_extra_pto }}
+                            </p>
+                        </div>
+                        <p class="pl-5 pt-1">
+                            {{ interpolate(form.offer_clause_e_probation) }}
+                        </p>
+                        <p
+                            v-for="(nLine, i) in form.offer_clause_e_notice
+                                .split('\n')
+                                .filter(Boolean)"
+                            :key="i"
+                            class="pl-5"
+                        >
+                            {{ nLine }}
+                        </p>
+                        <p>
+                            <strong>{{ form.offer_clause_f_label }}</strong>
+                            {{ interpolate(form.offer_clause_f_body) }}
+                        </p>
+                        <p>
+                            <strong>{{ form.offer_clause_g_label }}</strong>
+                            {{ interpolate(form.offer_clause_g_body) }}
+                        </p>
+                        <p class="pl-5">
+                            {{ interpolate(form.offer_clause_g_sub1) }}
+                        </p>
+                        <p>
+                            <strong>{{ form.offer_clause_h_label }}</strong>
+                            {{ interpolate(form.offer_clause_h_body) }}
+                        </p>
+                    </template>
+
+                    <!-- PAGE 3 -->
+                    <template v-if="previewPage === 3">
+                        <p>
+                            <strong>{{ form.offer_clause_i_label }}</strong>
+                            {{ interpolate(form.offer_clause_i_body) }}
+                        </p>
+                        <p>
+                            <strong>{{ form.offer_clause_j_label }}</strong>
+                            {{ interpolate(form.offer_clause_j_body) }}
+                        </p>
+                        <p class="pl-5">
+                            {{ interpolate(form.offer_clause_j_sub1) }}
+                        </p>
+                        <p class="pl-5">
+                            {{ interpolate(form.offer_clause_j_sub2) }}
+                        </p>
+                        <p class="pt-1">
+                            {{ interpolate(form.offer_closing_legal) }}
+                        </p>
+                        <p>{{ interpolate(form.offer_closing_welcome) }}</p>
+                        <p class="pt-1">{{ form.offer_signer_closing }}</p>
+                        <p class="pt-1">
+                            {{ form.offer_signer_name }}
+                            <em>{{ form.offer_signer_title }}</em>
+                        </p>
+                        <p class="pt-2">
+                            Accepted by: <strong>Aiatul Al-Amin Ador</strong>
+                        </p>
+                        <div class="grid grid-cols-12 gap-3 pt-4">
+                            <div class="col-span-5">
+                                <div
+                                    class="border-b border-black h-8 flex items-end italic text-blue-700 text-lg"
+                                >
+                                    Aiatul Ador
+                                </div>
+                                <p class="pt-0.5">Signature</p>
+                            </div>
+                            <div class="col-span-4">
+                                <div
+                                    class="border-b border-black h-8 flex items-end font-mono text-[10px]"
+                                >
+                                    Aiatul Al-amin Ador
+                                </div>
+                                <p class="pt-0.5">Print Name</p>
+                            </div>
+                            <div class="col-span-3">
+                                <div
+                                    class="border-b border-black h-8 flex items-end font-mono text-[10px]"
+                                >
+                                    Nov-05-2025
+                                </div>
+                                <p class="pt-0.5">Date</p>
+                            </div>
+                        </div>
+                    </template>
+
+                    <!-- PAGE 4 -->
+                    <template v-if="previewPage === 4">
+                        <p class="font-bold text-xs">
+                            {{ form.offer_it_title }}
+                        </p>
+                        <p>{{ form.offer_it_intro }}</p>
+                        <p class="font-bold">
+                            {{ form.offer_it_criteria_intro }}
+                        </p>
+                        <ul class="list-disc pl-7 space-y-0.5">
+                            <li
+                                v-for="(
+                                    line, idx
+                                ) in form.offer_it_criteria_list
+                                    .split('\n')
+                                    .filter(Boolean)"
+                                :key="idx"
+                            >
+                                {{ line }}
+                            </li>
+                        </ul>
+                        <p class="font-bold pt-1">
+                            {{ form.offer_it_standards_intro }}
+                        </p>
+                        <ul class="list-disc pl-7 space-y-0.5">
+                            <li
+                                v-for="(
+                                    line, idx
+                                ) in form.offer_it_standards_list
+                                    .split('\n')
+                                    .filter(Boolean)"
+                                :key="idx"
+                            >
+                                {{ line }}
+                            </li>
+                        </ul>
+                        <p class="pt-1">{{ form.offer_it_ack_closing }}</p>
+                        <p class="pt-2">
+                            Acknowledged by:
+                            <strong>Aiatul Al-Amin Ador</strong>
+                        </p>
+                        <div class="grid grid-cols-12 gap-3 pt-4">
+                            <div class="col-span-5">
+                                <div
+                                    class="border-b border-black h-8 flex items-end italic text-blue-700 text-lg"
+                                >
+                                    Aiatul Ador
+                                </div>
+                                <p class="pt-0.5">Signature</p>
+                            </div>
+                            <div class="col-span-4">
+                                <div
+                                    class="border-b border-black h-8 flex items-end font-mono text-[10px]"
+                                >
+                                    Aiatul Al-amin Ador
+                                </div>
+                                <p class="pt-0.5">Print Name</p>
+                            </div>
+                            <div class="col-span-3">
+                                <div
+                                    class="border-b border-black h-8 flex items-end font-mono text-[10px]"
+                                >
+                                    Nov-05-2025
+                                </div>
+                                <p class="pt-0.5">Date</p>
+                            </div>
+                        </div>
+                    </template>
                 </div>
 
-                <!-- PAGE 1 PREVIEW -->
-                <template v-if="previewPage === 1">
-                    <p class="font-bold">{{ form.offer_confidential_label }}</p>
-                    <div class="text-[10px]">
-                        <p class="font-bold">Aiatul Al-Amin Ador</p>
-                        <p>60 Agasadek Road, Bangshal, Dhaka 1100</p>
-                        <p>aiatulador75@gmail.com</p>
-                        <p>+88 01799589913</p>
-                    </div>
-                    <p>{{ interpolate(form.offer_salutation) }}</p>
-                    <p>{{ interpolate(form.offer_intro_p1) }}</p>
-                    <p>{{ interpolate(form.offer_intro_p2) }}</p>
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_a) }}
-                    </p>
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_b) }}
-                    </p>
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_c) }}
-                    </p>
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_d) }}
-                    </p>
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_e_intro) }}
-                    </p>
-                    <p class="font-bold">{{ form.offer_holidays_heading }}</p>
-                </template>
-
-                <!-- PAGE 2 PREVIEW -->
-                <template v-if="previewPage === 2">
-                    <ul class="list-disc pl-4 space-y-0.5 text-[10px]">
-                        <li
-                            v-for="(line, idx) in form.offer_holidays_list
-                                .split('\n')
-                                .filter(Boolean)"
-                            :key="idx"
-                        >
-                            {{ line }}
-                        </li>
-                    </ul>
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_e_outro) }}
-                    </p>
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_f) }}
-                    </p>
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_g) }}
-                    </p>
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_h) }}
-                    </p>
-                </template>
-
-                <!-- PAGE 3 PREVIEW -->
-                <template v-if="previewPage === 3">
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_i) }}
-                    </p>
-                    <p class="whitespace-pre-line">
-                        {{ interpolate(form.offer_clause_j) }}
-                    </p>
-                    <p class="whitespace-pre-line pt-1">
-                        {{ interpolate(form.offer_closing_legal) }}
-                    </p>
-                    <p>{{ interpolate(form.offer_closing_welcome) }}</p>
-                    <p class="pt-2">
-                        {{ form.offer_signer_closing }}<br /><br /><strong>{{
-                            form.offer_signer_name
-                        }}</strong>
-                    </p>
-                    <p class="pt-3 font-bold">
-                        Accepted by: Aiatul Al-Amin Ador
-                    </p>
-                    <div class="grid grid-cols-3 gap-4 pt-6 text-[9.5px]">
-                        <div>
-                            <div class="border-b border-slate-800 h-6"></div>
-                            Signature
-                        </div>
-                        <div>
-                            <div class="border-b border-slate-800 h-6 pt-2">
-                                Aiatul Al-Amin Ador
-                            </div>
-                            Print Name
-                        </div>
-                        <div>
-                            <div class="border-b border-slate-800 h-6 pt-2">
-                                Nov-05-2025
-                            </div>
-                            Date
-                        </div>
-                    </div>
-                </template>
-
-                <!-- PAGE 4 PREVIEW -->
-                <template v-if="previewPage === 4">
-                    <p
-                        class="font-bold text-xs"
-                        :style="{ color: form.offer_heading_color }"
-                    >
-                        {{ form.offer_it_title }}
-                    </p>
-                    <p>{{ form.offer_it_intro }}</p>
-                    <p class="font-bold">{{ form.offer_it_criteria_intro }}</p>
-                    <ul class="list-disc pl-4 space-y-0.5 text-[10px]">
-                        <li
-                            v-for="(line, idx) in form.offer_it_criteria_list
-                                .split('\n')
-                                .filter(Boolean)"
-                            :key="idx"
-                        >
-                            {{ line }}
-                        </li>
-                    </ul>
-                    <p class="font-bold">{{ form.offer_it_standards_intro }}</p>
-                    <ul class="list-disc pl-4 space-y-0.5 text-[10px]">
-                        <li
-                            v-for="(line, idx) in form.offer_it_standards_list
-                                .split('\n')
-                                .filter(Boolean)"
-                            :key="idx"
-                        >
-                            {{ line }}
-                        </li>
-                    </ul>
-                    <p>{{ form.offer_it_ack_closing }}</p>
-                    <p class="pt-2 font-bold">
-                        Acknowledged by: Aiatul Al-Amin Ador
-                    </p>
-                    <div class="grid grid-cols-3 gap-4 pt-6 text-[9.5px]">
-                        <div>
-                            <div class="border-b border-slate-800 h-6"></div>
-                            Signature
-                        </div>
-                        <div>
-                            <div class="border-b border-slate-800 h-6 pt-2">
-                                Aiatul Al-Amin Ador
-                            </div>
-                            Print Name
-                        </div>
-                        <div>
-                            <div class="border-b border-slate-800 h-6 pt-2">
-                                Nov-05-2025
-                            </div>
-                            Date
-                        </div>
-                    </div>
-                </template>
+                <div class="text-center text-[10px] pt-4">
+                    {{ previewPage }}
+                </div>
             </div>
         </div>
     </div>
