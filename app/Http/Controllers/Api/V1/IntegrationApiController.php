@@ -1204,7 +1204,7 @@ class IntegrationApiController extends Controller
     }
 
     /**
-     * @param  \Illuminate\Contracts\Pagination\LengthAwarePaginator  $paginator
+     * @param  \Illuminate\Contracts\Pagination\LengthAwarePaginator<int, mixed>  $paginator
      */
     private function paginatedResponse(Request $request, $paginator): JsonResponse
     {
