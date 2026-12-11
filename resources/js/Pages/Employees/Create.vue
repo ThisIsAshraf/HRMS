@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Link, useForm } from "@inertiajs/vue3";
-import { ArrowLeft, Plus, Trash2, FileCheck2, ShieldCheck } from "@lucide/vue";
+import {
+    ArrowLeft,
+    Plus,
+    Trash2,
+    FileCheck2,
+    ShieldCheck,
+    Landmark,
+} from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
@@ -95,9 +102,15 @@ const form = useForm<{
     work_email: string;
     personal_phone: string;
     identifier_value: string;
+    tax_id: string;
     address_country_id: number | string;
     address_line_1: string;
     postal_code: string;
+    bank_name: string;
+    bank_account: string;
+    bank_swift_address: string;
+    bank_routing_code: string;
+    bank_street_address: string;
     emergency_name: string;
     emergency_relationship: string;
     emergency_phone: string;
@@ -130,9 +143,15 @@ const form = useForm<{
     work_email: "",
     personal_phone: "",
     identifier_value: "",
+    tax_id: "",
     address_country_id: props.countries[0]?.id ?? "",
     address_line_1: "",
     postal_code: "",
+    bank_name: "",
+    bank_account: "",
+    bank_swift_address: "",
+    bank_routing_code: "",
+    bank_street_address: "",
     emergency_name: "",
     emergency_relationship: "Spouse",
     emergency_phone: "",
@@ -224,7 +243,6 @@ const filteredBranches = computed(() =>
     ),
 );
 
-// Show departments belonging to the selected Legal Entity PLUS all global HQ (parent company) departments
 const filteredDepts = computed(() => {
     const seenNames = new Set<string>();
     return props.departments.filter((d) => {
@@ -266,8 +284,8 @@ const submit = (): void => {
                     </h1>
                     <p class="text-sm text-slate-500">
                         Creates global identity, office/personal emails,
-                        dashboard login credentials, profile photo, Resume/CV
-                        &amp; compliance vault, and reporting line.
+                        dashboard login credentials, payroll bank details &amp;
+                        Tax ID, profile photo, and Resume/CV vault.
                     </p>
                 </div>
                 <div class="flex items-center gap-2">
@@ -403,7 +421,7 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div>
                                 <Label>Mobile Phone</Label
                                 ><Input
@@ -412,10 +430,17 @@ const submit = (): void => {
                                 />
                             </div>
                             <div>
-                                <Label>Gov ID (Encrypted)</Label
+                                <Label>Gov ID (NID / SSN)</Label
                                 ><Input
                                     v-model="form.identifier_value"
                                     placeholder="NID / SSN / Passport"
+                                />
+                            </div>
+                            <div>
+                                <Label>Tax ID / TIN</Label
+                                ><Input
+                                    v-model="form.tax_id"
+                                    placeholder="Tax ID / TIN / EIN"
                                 />
                             </div>
                         </div>
@@ -708,7 +733,10 @@ const submit = (): void => {
                             </div>
                             <div>
                                 <Label>Postal / ZIP Code</Label
-                                ><Input v-model="form.postal_code" />
+                                ><Input
+                                    v-model="form.postal_code"
+                                    placeholder="10001 / 1230"
+                                />
                             </div>
                         </div>
                         <div>
@@ -764,7 +792,65 @@ const submit = (): void => {
                 </Card>
             </div>
 
-            <!-- Card 5: Full-Width Resume / CV & Onboarding Document Vault -->
+            <!-- Card 5: Direct Deposit / Payroll Banking Details -->
+            <Card>
+                <CardHeader>
+                    <CardTitle class="text-base flex items-center gap-2">
+                        <Landmark class="w-4 h-4 text-sky-700" />
+                        5. Direct Deposit &amp; Payroll Banking Details
+                        (Encrypted Vault)
+                    </CardTitle>
+                    <CardDescription
+                        >Capture primary bank account, SWIFT/BIC code, routing
+                        number, and branch street address for payroll
+                        disbursement.</CardDescription
+                    >
+                </CardHeader>
+                <CardContent class="space-y-3 text-sm">
+                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                        <div>
+                            <Label>Bank Name</Label>
+                            <Input
+                                v-model="form.bank_name"
+                                placeholder="e.g. JPMorgan Chase / BRAC Bank"
+                            />
+                        </div>
+                        <div>
+                            <Label>Bank Account Number (Encrypted)</Label>
+                            <Input
+                                v-model="form.bank_account"
+                                placeholder="Account / IBAN Number"
+                                class="font-mono"
+                            />
+                        </div>
+                        <div>
+                            <Label>Bank SWIFT / BIC Address</Label>
+                            <Input
+                                v-model="form.bank_swift_address"
+                                placeholder="e.g. CHASUS33 / BRAKBDDH"
+                                class="font-mono uppercase"
+                            />
+                        </div>
+                        <div>
+                            <Label>Bank Routing Code</Label>
+                            <Input
+                                v-model="form.bank_routing_code"
+                                placeholder="ABA / Routing # (e.g. 021000021)"
+                                class="font-mono"
+                            />
+                        </div>
+                    </div>
+                    <div>
+                        <Label>Bank Street Address</Label>
+                        <Input
+                            v-model="form.bank_street_address"
+                            placeholder="Branch Street Address, City, Postal Code"
+                        />
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- Card 6: Full-Width Resume / CV & Onboarding Document Vault -->
             <Card>
                 <CardHeader
                     class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
@@ -772,7 +858,7 @@ const submit = (): void => {
                     <div>
                         <CardTitle class="text-base flex items-center gap-2">
                             <FileCheck2 class="w-4 h-4 text-emerald-600" />
-                            5. Resume / CV &amp; Onboarding Documents (Encrypted
+                            6. Resume / CV &amp; Onboarding Documents (Encrypted
                             Vault Upload)
                         </CardTitle>
                         <CardDescription

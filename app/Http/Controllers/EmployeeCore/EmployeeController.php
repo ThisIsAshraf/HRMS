@@ -149,6 +149,13 @@ class EmployeeController extends Controller
                 'basic_salary',
                 'gross_salary',
                 'address_line_1',
+                'postal_code',
+                'tax_id',
+                'bank_name',
+                'bank_account',
+                'bank_swift_address',
+                'bank_routing_code',
+                'bank_street_address',
                 'emergency_name',
                 'emergency_phone',
                 'dependent_name',
@@ -175,6 +182,13 @@ class EmployeeController extends Controller
                 '5000',
                 '5500',
                 '120 Broadway, New York, NY',
+                '10271',
+                '98-7654321',
+                'JPMorgan Chase Bank',
+                '440019283746',
+                'CHASUS33',
+                '021000021',
+                '270 Park Ave, New York, NY 10017',
                 'Kyle Reese',
                 '+12125550102',
                 'John Connor',
@@ -200,7 +214,14 @@ class EmployeeController extends Controller
                 '2026-03-01',
                 '65000',
                 '75000',
-                'Uttara, Dhaka',
+                'Sector 7, Uttara, Dhaka',
+                '1230',
+                '548291034812',
+                'BRAC Bank PLC',
+                '1501204488990001',
+                'BRAKBDDH',
+                '060261726',
+                'Anik Tower, Tejgaon, Dhaka 1208',
                 'Nusrat Ahmed',
                 '+8801711000002',
                 'Ayaan Ahmed',
@@ -416,6 +437,16 @@ class EmployeeController extends Controller
                     $this->upsertPersonContact($employment->person_id, 'mobile', $data['personal_phone'], true);
                 }
 
+                if (($data['tax_id'] ?? '') !== '') {
+                    $this->storePersonIdentifierByCode(
+                        (int) $employment->person_id,
+                        (int) $entity->country_id,
+                        'tax_id',
+                        'Tax ID / TIN',
+                        $data['tax_id']
+                    );
+                }
+
                 if (($data['address_line_1'] ?? '') !== '') {
                     $addrTypeId = (int) (DB::table('address_types')->where('code', 'permanent')->value('id')
                         ?? DB::table('address_types')->insertGetId(['code' => 'permanent', 'name' => 'Permanent', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]));
@@ -424,10 +455,26 @@ class EmployeeController extends Controller
                         'address_type_id' => $addrTypeId,
                         'country_id' => (int) $entity->country_id,
                         'address_line_1' => $data['address_line_1'],
+                        'postal_code' => ($data['postal_code'] ?? '') !== '' ? $data['postal_code'] : null,
                         'is_primary' => true,
                         'created_at' => now('UTC'),
                         'updated_at' => now('UTC'),
                     ]);
+                }
+
+                if (($data['bank_name'] ?? '') !== '' && ($data['bank_account'] ?? '') !== '') {
+                    $holderName = trim($data['first_name'] . ' ' . ($data['last_name'] ?? ''));
+                    $this->storeOnboardingBankAccount(
+                        (int) $employment->id,
+                        (int) $entity->country_id,
+                        (int) $entity->base_currency_id,
+                        $holderName,
+                        $data['bank_name'],
+                        $data['bank_account'],
+                        $data['bank_swift_address'] ?? null,
+                        $data['bank_routing_code'] ?? null,
+                        $data['bank_street_address'] ?? null
+                    );
                 }
 
                 if (($data['gross_salary'] ?? '') !== '' && is_numeric($data['gross_salary'])) {
@@ -478,7 +525,7 @@ class EmployeeController extends Controller
 
         fclose($handle);
 
-        return redirect()->back()->with('success', "Bulk import completed: {$imported} employee(s) onboarded with default dashboard logins (123456 / 654321 for managers).");
+        return redirect()->back()->with('success', "Bulk import completed: {$imported} employee(s) onboarded with banking, tax ID, and default dashboard logins (123456 / 654321 for managers).");
     }
 
     public function destroy(Request $request, string $uuid): RedirectResponse
@@ -584,12 +631,18 @@ class EmployeeController extends Controller
             'blood_group' => ['nullable', 'string', 'max:10'],
             'identifier_type_id' => ['nullable', 'integer', 'exists:identifier_types,id'],
             'identifier_value' => ['nullable', 'string', 'max:100'],
+            'tax_id' => ['nullable', 'string', 'max:100'],
             'personal_email' => ['required_without:work_email', 'nullable', 'email', 'max:255'],
             'work_email' => ['nullable', 'email', 'max:255'],
             'personal_phone' => ['nullable', 'string', 'max:50'],
             'address_country_id' => ['nullable', 'integer', 'exists:countries,id'],
             'address_line_1' => ['nullable', 'string', 'max:255'],
             'postal_code' => ['nullable', 'string', 'max:30'],
+            'bank_name' => ['nullable', 'string', 'max:150'],
+            'bank_account' => ['nullable', 'string', 'max:100'],
+            'bank_swift_address' => ['nullable', 'string', 'max:50'],
+            'bank_routing_code' => ['nullable', 'string', 'max:60'],
+            'bank_street_address' => ['nullable', 'string', 'max:255'],
             'emergency_name' => ['nullable', 'string', 'max:150'],
             'emergency_relationship' => ['nullable', 'string', 'max:60'],
             'emergency_phone' => ['nullable', 'string', 'max:40'],
@@ -629,6 +682,7 @@ class EmployeeController extends Controller
         $validated['is_manager'] = ! empty($validated['is_manager']);
 
         $employment = $this->lifecycleService->hireEmployee($validated, $user->id);
+        $entityRow = DB::table('legal_entities')->where('id', (int) $validated['legal_entity_id'])->first();
 
         DB::table('persons')->where('id', $employment->person_id)->update([
             'preferred_name' => $validated['preferred_name'] ?? null,
@@ -642,6 +696,42 @@ class EmployeeController extends Controller
 
         if (! empty($validated['personal_phone'])) {
             $this->upsertPersonContact($employment->person_id, 'mobile', $validated['personal_phone'], true);
+        }
+
+        if (! empty($validated['identifier_value']) && $entityRow !== null) {
+            $this->storePersonIdentifierByCode(
+                (int) $employment->person_id,
+                (int) $entityRow->country_id,
+                'national_id',
+                'National ID / SSN / Passport',
+                $validated['identifier_value']
+            );
+        }
+
+        if (! empty($validated['tax_id']) && $entityRow !== null) {
+            $this->storePersonIdentifierByCode(
+                (int) $employment->person_id,
+                (int) $entityRow->country_id,
+                'tax_id',
+                'Tax ID / TIN',
+                $validated['tax_id']
+            );
+        }
+
+        if (! empty($validated['bank_name']) && ! empty($validated['bank_account']) && $entityRow !== null) {
+            $personRow = DB::table('persons')->where('id', $employment->person_id)->first();
+            $holderName = trim(($personRow->first_name ?? '') . ' ' . ($personRow->last_name ?? ''));
+            $this->storeOnboardingBankAccount(
+                (int) $employment->id,
+                (int) $entityRow->country_id,
+                (int) $entityRow->base_currency_id,
+                $holderName,
+                $validated['bank_name'],
+                $validated['bank_account'],
+                $validated['bank_swift_address'] ?? null,
+                $validated['bank_routing_code'] ?? null,
+                $validated['bank_street_address'] ?? null
+            );
         }
 
         $photo = $request->file('photo');
@@ -1418,6 +1508,141 @@ class EmployeeController extends Controller
         $this->lifecycleService->terminateEmployment($employment, $validated, $user->id);
 
         return redirect()->back()->with('success', 'Employee termination processed.');
+    }
+
+    private function storePersonIdentifierByCode(int $personId, int $countryId, string $code, string $label, string $rawValue): void
+    {
+        $cleanValue = trim($rawValue);
+        if ($cleanValue === '') {
+            return;
+        }
+
+        $typeId = (int) (DB::table('identifier_types')->where('code', $code)->value('id') ?? 0);
+        if ($typeId === 0) {
+            $typeId = DB::table('identifier_types')->insertGetId([
+                'country_id' => $countryId,
+                'code' => $code,
+                'name' => $label,
+                'is_sensitive' => true,
+                'is_active' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
+
+        PersonIdentifier::updateOrCreate(
+            [
+                'person_id' => $personId,
+                'identifier_type_id' => $typeId,
+            ],
+            [
+                'country_id' => $countryId,
+                'encrypted_value' => $cleanValue,
+                'value_hash' => PersonIdentifier::makeBlindIndex($cleanValue),
+                'masked_value' => PersonIdentifier::makeMaskedValue($cleanValue),
+                'is_verified' => true,
+            ]
+        );
+    }
+
+    private function storeOnboardingBankAccount(
+        int $employmentId,
+        int $countryId,
+        int $currencyId,
+        string $holderName,
+        string $bankName,
+        string $accountNumber,
+        ?string $swiftBic = null,
+        ?string $routingCode = null,
+        ?string $streetAddress = null
+    ): void {
+        $cleanBankName = trim($bankName);
+        $cleanAccount = trim($accountNumber);
+        if ($cleanBankName === '' || $cleanAccount === '') {
+            return;
+        }
+
+        $cleanSwift = $swiftBic !== null && trim($swiftBic) !== '' ? strtoupper(trim($swiftBic)) : null;
+        $cleanRouting = $routingCode !== null && trim($routingCode) !== '' ? trim($routingCode) : null;
+        $cleanAddress = $streetAddress !== null && trim($streetAddress) !== '' ? trim($streetAddress) : null;
+
+        $bankRow = DB::table('banks')
+            ->where('country_id', $countryId)
+            ->where('name', $cleanBankName)
+            ->first();
+
+        if ($bankRow === null) {
+            $bankCode = strtoupper(substr((string) preg_replace('/[^A-Za-z0-9]/', '', $cleanBankName), 0, 8)) . '-' . random_int(100, 999);
+            $bankId = DB::table('banks')->insertGetId([
+                'country_id' => $countryId,
+                'code' => $bankCode,
+                'name' => $cleanBankName,
+                'swift_bic' => $cleanSwift,
+                'is_active' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        } else {
+            $bankId = (int) $bankRow->id;
+            if ($cleanSwift !== null && empty($bankRow->swift_bic)) {
+                DB::table('banks')->where('id', $bankId)->update(['swift_bic' => $cleanSwift, 'updated_at' => now('UTC')]);
+            }
+        }
+
+        $branchId = null;
+        if ($cleanRouting !== null || $cleanAddress !== null) {
+            $branchCode = $cleanRouting ?? ('BR-' . random_int(1000, 9999));
+            $existingBranch = DB::table('bank_branches')
+                ->where('bank_id', $bankId)
+                ->where('branch_code', $branchCode)
+                ->first();
+
+            if ($existingBranch === null) {
+                $branchId = DB::table('bank_branches')->insertGetId([
+                    'bank_id' => $bankId,
+                    'branch_code' => $branchCode,
+                    'name' => $cleanRouting ? "Routing {$cleanRouting}" : "{$cleanBankName} Branch",
+                    'address' => $cleanAddress,
+                    'is_active' => true,
+                    'created_at' => now('UTC'),
+                    'updated_at' => now('UTC'),
+                ]);
+            } else {
+                $branchId = (int) $existingBranch->id;
+                if ($cleanAddress !== null) {
+                    DB::table('bank_branches')->where('id', $branchId)->update(['address' => $cleanAddress, 'updated_at' => now('UTC')]);
+                }
+            }
+        }
+
+        $acctTypeId = (int) (DB::table('bank_account_types')->where('code', 'checking')->value('id')
+            ?? DB::table('bank_account_types')->value('id')
+            ?? DB::table('bank_account_types')->insertGetId(['code' => 'checking', 'name' => 'Checking / Current', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]));
+
+        $masked = strlen($cleanAccount) > 4
+            ? str_repeat('*', max(4, strlen($cleanAccount) - 4)) . substr($cleanAccount, -4)
+            : '****' . $cleanAccount;
+
+        EmployeeBankAccount::create([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => $employmentId,
+            'bank_id' => $bankId,
+            'bank_branch_id' => $branchId,
+            'bank_account_type_id' => $acctTypeId,
+            'currency_id' => $currencyId,
+            'account_holder_name' => $holderName !== '' ? $holderName : 'Employee',
+            'encrypted_account_number' => $cleanAccount,
+            'account_number_hash' => hash('sha256', $cleanAccount),
+            'masked_account_number' => $masked,
+            'swift_bic' => $cleanSwift,
+            'country_routing_details' => array_filter([
+                'routing_code' => $cleanRouting,
+                'bank_street_address' => $cleanAddress,
+            ]),
+            'is_primary' => true,
+            'verification_status' => 'verified',
+            'is_active' => true,
+        ]);
     }
 
     private function upsertPersonContact(int $personId, string $contactCode, string $value, bool $isPrimary = true): void
