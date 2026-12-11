@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\EmployeeCore;
 
+use App\Domains\Administration\Services\CodeSequenceService;
 use App\Domains\Administration\Services\CustomFieldService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SecurityAuditService;
@@ -42,6 +43,7 @@ class EmployeeController extends Controller
         private readonly CustomFieldService $customFieldService,
         private readonly SystemSettingsService $settingsService,
         private readonly DocumentManagementService $documentService,
+        private readonly CodeSequenceService $sequenceService,
     ) {}
 
     public function index(Request $request): Response
@@ -146,7 +148,7 @@ class EmployeeController extends Controller
                 'dependent_name',
             ]);
             fputcsv($out, [
-                'EMP-BULK-001',
+                '',
                 'FirstName',
                 'LastName',
                 'Preferred',
@@ -157,9 +159,9 @@ class EmployeeController extends Controller
                 'employee.work@company.com',
                 '+10000000001',
                 'LE-BD-01',
-                'BR-DHK-HQ',
-                'ENG',
-                'SWE',
+                'BR-DHK',
+                'CHOICE',
+                'POS-001',
                 '2026-03-01',
                 '350',
                 '350',
@@ -208,7 +210,7 @@ class EmployeeController extends Controller
                 foreach ($headers as $idx => $col) {
                     $data[$col] = trim((string) ($row[$idx] ?? ''));
                 }
-                if (($data['first_name'] ?? '') === '' || ($data['employee_number'] ?? '') === '') {
+                if (($data['first_name'] ?? '') === '') {
                     continue;
                 }
 
@@ -226,7 +228,7 @@ class EmployeeController extends Controller
                     ?? DB::table('job_positions')->where('legal_entity_id', $entity->id)->first();
 
                 if ($branch === null) {
-                    $brCode = ($data['branch_code'] ?? '') !== '' ? $data['branch_code'] : 'HQ-01';
+                    $brCode = ($data['branch_code'] ?? '') !== '' ? $data['branch_code'] : $this->sequenceService->generateOrgUnitCode('branches', 'BR');
                     $brId = DB::table('branches')->insertGetId([
                         'uuid' => (string) Str::uuid(),
                         'legal_entity_id' => (int) $entity->id,
@@ -242,7 +244,7 @@ class EmployeeController extends Controller
                 }
 
                 if ($dept === null) {
-                    $deptCode = ($data['department_code'] ?? '') !== '' ? $data['department_code'] : 'GEN';
+                    $deptCode = ($data['department_code'] ?? '') !== '' ? $data['department_code'] : $this->sequenceService->generateOrgUnitCode('departments', 'DEPT');
                     $deptId = DB::table('departments')->insertGetId([
                         'uuid' => (string) Str::uuid(),
                         'legal_entity_id' => (int) $entity->id,
@@ -257,7 +259,7 @@ class EmployeeController extends Controller
                 }
 
                 if ($pos === null) {
-                    $posCode = ($data['position_code'] ?? '') !== '' ? $data['position_code'] : 'GEN-STAFF';
+                    $posCode = ($data['position_code'] ?? '') !== '' ? $data['position_code'] : $this->sequenceService->generateOrgUnitCode('job_positions', 'POS');
                     $posId = DB::table('job_positions')->insertGetId([
                         'uuid' => (string) Str::uuid(),
                         'legal_entity_id' => (int) $entity->id,
@@ -272,6 +274,11 @@ class EmployeeController extends Controller
                     $pos = (object) ['id' => $posId];
                 }
 
+                $empNumber = trim((string) ($data['employee_number'] ?? ''));
+                if ($empNumber === '') {
+                    $empNumber = $this->sequenceService->nextEmployeeNumber((int) $dept->id);
+                }
+
                 $employment = $this->lifecycleService->hireEmployee([
                     'first_name' => $data['first_name'],
                     'last_name' => $data['last_name'] !== '' ? $data['last_name'] : null,
@@ -279,7 +286,7 @@ class EmployeeController extends Controller
                     'marital_status' => $data['marital_status'] !== '' ? $data['marital_status'] : null,
                     'work_email' => ($data['work_email'] ?? '') !== '' ? $data['work_email'] : null,
                     'legal_entity_id' => (int) $entity->id,
-                    'employee_number' => $data['employee_number'],
+                    'employee_number' => $empNumber,
                     'employment_type_id' => $ftId,
                     'hire_date' => $data['hire_date'] !== '' ? $data['hire_date'] : now('UTC')->toDateString(),
                     'branch_id' => (int) $branch->id,
@@ -404,6 +411,7 @@ class EmployeeController extends Controller
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
 
         return Inertia::render('Employees/Create', [
+            'nextEmployeeNumbers' => $this->sequenceService->previewMapForDepartments(),
             'legalEntities' => DB::table('legal_entities')
                 ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('id', $allowedEntityIds))
                 ->select(['id', 'code', 'legal_name', 'country_id', 'timezone'])
@@ -460,7 +468,7 @@ class EmployeeController extends Controller
             'dependent_name' => ['nullable', 'string', 'max:150'],
             'dependent_relationship' => ['nullable', 'string', 'max:60'],
             'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
-            'employee_number' => ['required', 'string', 'max:50'],
+            'employee_number' => ['nullable', 'string', 'max:50'],
             'employment_type_id' => ['required', 'integer', 'exists:employment_types,id'],
             'hire_date' => ['required', 'date'],
             'employment_start_date' => ['nullable', 'date'],
@@ -481,6 +489,10 @@ class EmployeeController extends Controller
         ]);
 
         $this->scopeService->authorizePermission($user, 'employee.create', (int) $validated['legal_entity_id']);
+
+        if (trim((string) ($validated['employee_number'] ?? '')) === '') {
+            $validated['employee_number'] = $this->sequenceService->nextEmployeeNumber((int) $validated['department_id']);
+        }
 
         $employment = $this->lifecycleService->hireEmployee($validated, $user->id);
 
@@ -575,7 +587,7 @@ class EmployeeController extends Controller
         if (! empty($validated['redirect_to_offer_letter'])) {
             return redirect()
                 ->route('recruitment.index', ['employment_id' => $employment->id])
-                ->with('success', "Employee {$employment->employee_number} onboarded{$docMsg}. Pre-filled Offer Letter generator below so you can send the E-Sign link to {$validated['personal_email']}.");
+                ->with('success', "Employee {$employment->employee_number} onboarded{$docMsg}. Pre-filled Offer Letter generator below so you can send the E-Sign link.");
         }
 
         return redirect()

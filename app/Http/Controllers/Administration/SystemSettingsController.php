@@ -62,6 +62,12 @@ class SystemSettingsController extends Controller
                 ->select(['branches.id', 'branches.code', 'branches.name', 'branches.timezone', 'legal_entities.code as legal_entity_code'])
                 ->orderBy('branches.id')
                 ->get(),
+            'departments' => DB::table('departments')
+                ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+                ->whereNull('departments.deleted_at')
+                ->select(['departments.id', 'departments.code', 'departments.name', 'legal_entities.code as legal_entity_code'])
+                ->orderBy('departments.id')
+                ->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code', 'name', 'symbol'])->orderBy('code')->get(),
             'roles' => DB::table('roles')->select(['id', 'code', 'name'])->orderBy('id')->get(),
             'apiClients' => DB::table('api_clients')->orderByDesc('id')->get(),
@@ -203,6 +209,9 @@ class SystemSettingsController extends Controller
 
         $validated = $request->validate([
             'per_page' => ['required', 'integer', 'min:5', 'max:100'],
+            'emp_seq_default_prefix' => ['nullable', 'string', 'max:20'],
+            'emp_seq_default_start' => ['nullable', 'integer', 'min:1', 'max:999999999'],
+            'emp_seq_department_rules' => ['nullable', 'array'],
             'date_format' => ['nullable', 'string', 'max:20'],
             'default_timezone' => ['nullable', 'string', 'max:64'],
             'module_organization' => ['required', 'in:0,1'],
@@ -222,9 +231,13 @@ class SystemSettingsController extends Controller
             'label_reports' => ['required', 'string', 'max:80'],
         ]);
 
+        $validated['emp_seq_default_prefix'] = strtoupper(trim((string) ($validated['emp_seq_default_prefix'] ?? '')));
+        $validated['emp_seq_default_start'] = (string) ($validated['emp_seq_default_start'] ?? 100001);
+        $validated['emp_seq_department_rules'] = (string) json_encode($validated['emp_seq_department_rules'] ?? []);
+
         $this->settingsService->upsertMany('platform', $validated);
 
-        return redirect()->back()->with('success', 'Page modules, labels, and pagination settings updated.');
+        return redirect()->back()->with('success', 'Employee ID sequences, page modules, labels, and pagination settings updated.');
     }
 
     public function updateSmtp(Request $request): RedirectResponse

@@ -101,8 +101,8 @@ const assignProjectForm = useForm({
                 }})</CardTitle
             >
             <CardDescription
-                >Full Create, Edit, Delete, and paginated browsing for Cost
-                Centres, Projects, and Staff Allocations.</CardDescription
+                >Leave Code blank to auto-generate (CC-..., PRJ-...) or enter a
+                custom alias.</CardDescription
             >
         </CardHeader>
         <CardContent class="space-y-5 text-xs">
@@ -134,12 +134,11 @@ const assignProjectForm = useForm({
                     <div class="grid grid-cols-2 gap-1.5">
                         <Input
                             v-model="ccForm.code"
-                            placeholder="CC-400"
-                            required
+                            placeholder="Code (Auto if blank)"
                         />
                         <Input
                             v-model="ccForm.name"
-                            placeholder="R&D Cost Centre"
+                            placeholder="Cost Centre Name *"
                             required
                         />
                     </div>
@@ -193,12 +192,11 @@ const assignProjectForm = useForm({
                     <div class="grid grid-cols-2 gap-1.5">
                         <Input
                             v-model="projectForm.code"
-                            placeholder="PRJ-ERP"
-                            required
+                            placeholder="Code (Auto if blank)"
                         />
                         <Input
                             v-model="projectForm.name"
-                            placeholder="Global ERP Rollout"
+                            placeholder="Project Name *"
                             required
                         />
                     </div>

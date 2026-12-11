@@ -25,6 +25,12 @@ const props = defineProps<{
         timezone: string;
         legal_entity_code: string;
     }>;
+    departments?: Array<{
+        id: number;
+        code: string;
+        name: string;
+        legal_entity_code: string;
+    }>;
     currencies?: Array<{
         id: number;
         code: string;
@@ -84,7 +90,7 @@ const tabTitles: Record<string, string> = {
     datetime: "Settings: Date & Multi-Timezone",
     currency: "Settings: Currency & Exchange Rates",
     forms: "Settings: Forms & Certificates",
-    pages: "Settings: Pages & Pagination Manager",
+    pages: "Settings: Pages, Sequences & Pagination Manager",
     smtp: "Settings: Outgoing SMTP & Corporate Signature",
     sso: "Settings: Google & Microsoft SSO",
     api: "Settings: API Keys & RBAC",
@@ -116,6 +122,7 @@ const tabTitles: Record<string, string> = {
                 :settings="settings"
                 :legal-entities="legalEntities"
                 :branches="branches"
+                :departments="departments"
                 :currencies="currencies"
             />
             <FormsAndCertificatesTab

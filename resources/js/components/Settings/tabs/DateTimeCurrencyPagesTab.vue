@@ -30,6 +30,12 @@ const props = defineProps<{
         timezone: string;
         legal_entity_code: string;
     }>;
+    departments?: Array<{
+        id: number;
+        code: string;
+        name: string;
+        legal_entity_code: string;
+    }>;
     currencies?: Array<{
         id: number;
         code: string;
@@ -102,8 +108,34 @@ const currencyForm = useForm({
     exchange_rates: parsedRates(),
 });
 
+const initialDeptRules = (): Record<
+    string,
+    { prefix: string; start: number }
+> => {
+    let saved: Record<string, { prefix?: string; start?: number }> = {};
+    try {
+        saved = JSON.parse(props.settings.emp_seq_department_rules || "{}");
+    } catch {
+        saved = {};
+    }
+    const out: Record<string, { prefix: string; start: number }> = {};
+    (props.departments ?? []).forEach((d, idx) => {
+        const key = String(d.id);
+        out[key] = {
+            prefix: saved[key]?.prefix ?? "",
+            start: Number(saved[key]?.start ?? (idx + 1) * 100000 + 1),
+        };
+    });
+    return out;
+};
+
 const modulesForm = useForm({
     per_page: Number(props.settings.per_page ?? 15),
+    emp_seq_default_prefix: props.settings.emp_seq_default_prefix ?? "",
+    emp_seq_default_start: Number(
+        props.settings.emp_seq_default_start ?? 100001,
+    ),
+    emp_seq_department_rules: initialDeptRules(),
     module_organization: props.settings.module_organization ?? "1",
     module_employees: props.settings.module_employees ?? "1",
     module_leave_attendance: props.settings.module_leave_attendance ?? "1",
@@ -308,31 +340,135 @@ const modulesForm = useForm({
         </Card>
     </form>
 
-    <Card v-else>
-        <CardHeader
-            ><CardTitle class="text-base"
-                >Page Visibility, Navigation Labels & Global
-                Pagination</CardTitle
-            ></CardHeader
-        >
-        <CardContent>
-            <form
-                class="space-y-4"
-                @submit.prevent="
-                    modulesForm.post('/administration/settings/modules')
-                "
-            >
-                <div class="max-w-xs">
-                    <Label>Global Rows Per Page</Label
-                    ><Input
-                        class="mt-1"
-                        max="100"
-                        min="5"
-                        required
-                        type="number"
-                        v-model="modulesForm.per_page"
-                    />
+    <form
+        v-else
+        class="space-y-6"
+        @submit.prevent="modulesForm.post('/administration/settings/modules')"
+    >
+        <!-- AUTO EMPLOYEE ID & CODE SEQUENCE MANAGER -->
+        <Card>
+            <CardHeader class="flex flex-row items-center justify-between">
+                <div>
+                    <CardTitle class="text-base"
+                        >Automated Employee Number Sequences (Per Brand /
+                        Department)</CardTitle
+                    >
+                    <CardDescription
+                        >Configure starting Employee IDs per brand/department
+                        (e.g. Choice Staffing starts at 100001, Global Health
+                        Care starts at 200001). Organization codes auto-generate
+                        when left blank.</CardDescription
+                    >
                 </div>
+                <Button type="submit">Save Sequences & Settings</Button>
+            </CardHeader>
+            <CardContent class="space-y-4 text-xs">
+                <div
+                    class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b pb-4"
+                >
+                    <div>
+                        <Label>Global Rows Per Page</Label>
+                        <Input
+                            class="mt-1"
+                            max="100"
+                            min="5"
+                            required
+                            type="number"
+                            v-model="modulesForm.per_page"
+                        />
+                    </div>
+                    <div>
+                        <Label>Default Employee ID Prefix (Optional)</Label>
+                        <Input
+                            class="mt-1 font-mono"
+                            placeholder="Leave blank for pure numeric (100001)"
+                            v-model="modulesForm.emp_seq_default_prefix"
+                        />
+                    </div>
+                    <div>
+                        <Label>Default Fallback Starting Number</Label>
+                        <Input
+                            class="mt-1 font-mono"
+                            type="number"
+                            min="1"
+                            required
+                            v-model="modulesForm.emp_seq_default_start"
+                        />
+                    </div>
+                </div>
+
+                <div v-if="(departments ?? []).length > 0" class="space-y-2">
+                    <p
+                        class="font-bold uppercase tracking-wider text-slate-600"
+                    >
+                        Brand / Department Employee ID Ranges
+                    </p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <div
+                            v-for="d in departments"
+                            :key="d.id"
+                            class="p-2.5 rounded border bg-slate-50 flex items-center justify-between gap-2"
+                        >
+                            <div class="min-w-0">
+                                <p
+                                    class="font-semibold text-slate-900 truncate"
+                                >
+                                    {{ d.name }}
+                                </p>
+                                <p class="text-slate-500 font-mono">
+                                    {{ d.legal_entity_code }} · {{ d.code }}
+                                </p>
+                            </div>
+                            <div
+                                v-if="
+                                    modulesForm.emp_seq_department_rules[
+                                        String(d.id)
+                                    ]
+                                "
+                                class="flex items-center gap-1.5 shrink-0"
+                            >
+                                <Input
+                                    v-model="
+                                        modulesForm.emp_seq_department_rules[
+                                            String(d.id)
+                                        ].prefix
+                                    "
+                                    placeholder="Prefix"
+                                    class="w-20 h-8 text-xs font-mono bg-white"
+                                />
+                                <Input
+                                    v-model="
+                                        modulesForm.emp_seq_department_rules[
+                                            String(d.id)
+                                        ].start
+                                    "
+                                    type="number"
+                                    min="1"
+                                    placeholder="100001"
+                                    class="w-28 h-8 text-xs font-mono bg-white"
+                                />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <p v-else class="text-slate-500">
+                    Create your brand departments (Choice Staffing, Global
+                    Health Care, etc.) in
+                    <strong>Organization &amp; Entities</strong> first, then set
+                    each brand's starting number (100001, 200001, ...) right
+                    here.
+                </p>
+            </CardContent>
+        </Card>
+
+        <!-- PAGE VISIBILITY & LABELS -->
+        <Card>
+            <CardHeader>
+                <CardTitle class="text-base"
+                    >Page Visibility &amp; Navigation Labels</CardTitle
+                >
+            </CardHeader>
+            <CardContent class="space-y-4">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                     <div
                         class="p-3 rounded border bg-slate-50 flex items-center justify-between gap-2"
@@ -395,7 +531,7 @@ const modulesForm = useForm({
                                         : '0'
                                 "
                             />
-                            Leave & Attendance</label
+                            Leave &amp; Attendance</label
                         ><Input
                             class="w-56 h-8 text-xs"
                             v-model="modulesForm.label_leave_attendance"
@@ -462,15 +598,17 @@ const modulesForm = useForm({
                                         : '0'
                                 "
                             />
-                            Talent & Expenses</label
+                            Talent &amp; Expenses</label
                         ><Input
                             class="w-56 h-8 text-xs"
                             v-model="modulesForm.label_talent_expenses"
                         />
                     </div>
                 </div>
-                <Button type="submit">Save Page & Pagination Settings</Button>
-            </form>
-        </CardContent>
-    </Card>
+                <Button type="submit"
+                    >Save Page &amp; Pagination Settings</Button
+                >
+            </CardContent>
+        </Card>
+    </form>
 </template>

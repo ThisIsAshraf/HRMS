@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Organization;
 
+use App\Domains\Administration\Services\CodeSequenceService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
@@ -26,6 +27,7 @@ class OrganizationController extends Controller
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SystemSettingsService $settingsService,
+        private readonly CodeSequenceService $sequenceService,
     ) {}
 
     public function index(Request $request): Response
@@ -232,7 +234,6 @@ class OrganizationController extends Controller
             ->paginate($perPage, ['*'], 'positions_page')
             ->withQueryString();
 
-
         return Inertia::render('Organization/Index', [
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name', 'default_currency_id', 'default_timezone'])->orderBy('name')->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code', 'name', 'symbol'])->orderBy('code')->get(),
@@ -281,7 +282,7 @@ class OrganizationController extends Controller
         $validated = $request->validate([
             'country_id' => ['required', 'integer', 'exists:countries,id'],
             'base_currency_id' => ['required', 'integer', 'exists:currencies,id'],
-            'code' => ['required', 'string', 'max:50'],
+            'code' => ['nullable', 'string', 'max:50'],
             'legal_name' => ['required', 'string', 'max:255'],
             'timezone' => ['required', 'string', 'max:100'],
             'registration_number' => ['nullable', 'string', 'max:100'],
@@ -309,12 +310,18 @@ class OrganizationController extends Controller
             ]);
         }
 
+        $countryIso2 = (string) (DB::table('countries')->where('id', (int) $validated['country_id'])->value('iso2') ?? 'XX');
+        $code = strtoupper(trim((string) ($validated['code'] ?? '')));
+        if ($code === '') {
+            $code = $this->sequenceService->generateOrgUnitCode('legal_entities', 'LE-' . $countryIso2);
+        }
+
         DB::table('legal_entities')->insert([
             'uuid' => (string) Str::uuid(),
             'company_id' => $companyId,
             'country_id' => (int) $validated['country_id'],
             'base_currency_id' => (int) $validated['base_currency_id'],
-            'code' => strtoupper(trim($validated['code'])),
+            'code' => $code,
             'legal_name' => trim($validated['legal_name']),
             'timezone' => trim($validated['timezone']),
             'registration_number' => $validated['registration_number'] ?? null,
@@ -323,7 +330,7 @@ class OrganizationController extends Controller
             'updated_at' => now('UTC'),
         ]);
 
-        return redirect()->back()->with('success', 'Legal entity / subsidiary created.');
+        return redirect()->back()->with('success', "Legal entity ({$code}) created.");
     }
 
     public function updateLegalEntity(Request $request, int $id): RedirectResponse
@@ -377,7 +384,7 @@ class OrganizationController extends Controller
         $user = $request->user();
         $validated = $request->validate([
             'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
-            'code' => ['required', 'string', 'max:50'],
+            'code' => ['nullable', 'string', 'max:50'],
             'name' => ['required', 'string', 'max:150'],
             'timezone' => ['nullable', 'string', 'max:64'],
             'is_head_office' => ['boolean'],
@@ -387,18 +394,22 @@ class OrganizationController extends Controller
         $this->scopeService->authorizePermission($user, 'org.manage', $entityId);
 
         $entity = DB::table('legal_entities')->where('id', $entityId)->first();
+        $code = strtoupper(trim((string) ($validated['code'] ?? '')));
+        if ($code === '') {
+            $code = $this->sequenceService->generateOrgUnitCode('branches', 'BR', $validated['name']);
+        }
 
         Branch::create([
             'legal_entity_id' => $entityId,
             'country_id' => $entity?->country_id,
-            'code' => strtoupper(trim($validated['code'])),
+            'code' => $code,
             'name' => trim($validated['name']),
             'timezone' => trim((string) ($validated['timezone'] ?: ($entity->timezone ?? 'UTC'))),
             'is_head_office' => (bool) ($validated['is_head_office'] ?? false),
             'status' => 'active',
         ]);
 
-        return redirect()->back()->with('success', 'Branch created successfully.');
+        return redirect()->back()->with('success', "Branch ({$code}) created successfully.");
     }
 
     public function updateBranch(Request $request, int $id): RedirectResponse
@@ -441,22 +452,27 @@ class OrganizationController extends Controller
         $validated = $request->validate([
             'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
-            'code' => ['required', 'string', 'max:50'],
+            'code' => ['nullable', 'string', 'max:50'],
             'name' => ['required', 'string', 'max:150'],
         ]);
 
         $entityId = (int) $validated['legal_entity_id'];
         $this->scopeService->authorizePermission($user, 'org.manage', $entityId);
 
+        $code = strtoupper(trim((string) ($validated['code'] ?? '')));
+        if ($code === '') {
+            $code = $this->sequenceService->generateOrgUnitCode('departments', '', $validated['name']);
+        }
+
         Department::create([
             'legal_entity_id' => $entityId,
             'branch_id' => $validated['branch_id'] ?? null,
-            'code' => strtoupper(trim($validated['code'])),
+            'code' => $code,
             'name' => trim($validated['name']),
             'status' => 'active',
         ]);
 
-        return redirect()->back()->with('success', 'Department created successfully.');
+        return redirect()->back()->with('success', "Department ({$code}) created successfully.");
     }
 
     public function updateDepartment(Request $request, int $id): RedirectResponse
@@ -495,21 +511,26 @@ class OrganizationController extends Controller
         $user = $request->user();
         $validated = $request->validate([
             'department_id' => ['required', 'integer', 'exists:departments,id'],
-            'code' => ['required', 'string', 'max:50'],
+            'code' => ['nullable', 'string', 'max:50'],
             'name' => ['required', 'string', 'max:150'],
         ]);
 
         $dept = Department::findOrFail((int) $validated['department_id']);
         $this->scopeService->authorizePermission($user, 'org.manage', $dept->legal_entity_id);
 
+        $code = strtoupper(trim((string) ($validated['code'] ?? '')));
+        if ($code === '') {
+            $code = $this->sequenceService->generateOrgUnitCode('teams', 'TM', $validated['name']);
+        }
+
         Team::create([
             'department_id' => $dept->id,
-            'code' => strtoupper(trim($validated['code'])),
+            'code' => $code,
             'name' => trim($validated['name']),
             'status' => 'active',
         ]);
 
-        return redirect()->back()->with('success', 'Team created successfully.');
+        return redirect()->back()->with('success', "Team ({$code}) created successfully.");
     }
 
     public function updateTeam(Request $request, int $id): RedirectResponse
@@ -551,21 +572,26 @@ class OrganizationController extends Controller
         $user = $request->user();
         $validated = $request->validate([
             'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
-            'code' => ['required', 'string', 'max:50'],
+            'code' => ['nullable', 'string', 'max:50'],
             'name' => ['required', 'string', 'max:150'],
         ]);
 
         $entityId = (int) $validated['legal_entity_id'];
         $this->scopeService->authorizePermission($user, 'org.manage', $entityId);
 
+        $code = strtoupper(trim((string) ($validated['code'] ?? '')));
+        if ($code === '') {
+            $code = $this->sequenceService->generateOrgUnitCode('cost_centres', 'CC', $validated['name']);
+        }
+
         CostCentre::create([
             'legal_entity_id' => $entityId,
-            'code' => strtoupper(trim($validated['code'])),
+            'code' => $code,
             'name' => trim($validated['name']),
             'status' => 'active',
         ]);
 
-        return redirect()->back()->with('success', 'Cost Centre created successfully.');
+        return redirect()->back()->with('success', "Cost Centre ({$code}) created successfully.");
     }
 
     public function updateCostCentre(Request $request, int $id): RedirectResponse
@@ -606,7 +632,7 @@ class OrganizationController extends Controller
         $validated = $request->validate([
             'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
             'cost_centre_id' => ['nullable', 'integer', 'exists:cost_centres,id'],
-            'code' => ['required', 'string', 'max:50'],
+            'code' => ['nullable', 'string', 'max:50'],
             'name' => ['required', 'string', 'max:150'],
             'start_date' => ['nullable', 'date'],
         ]);
@@ -614,11 +640,16 @@ class OrganizationController extends Controller
         $entityId = (int) $validated['legal_entity_id'];
         $this->scopeService->authorizePermission($user, 'org.manage', $entityId);
 
+        $code = strtoupper(trim((string) ($validated['code'] ?? '')));
+        if ($code === '') {
+            $code = $this->sequenceService->generateOrgUnitCode('projects', 'PRJ', $validated['name']);
+        }
+
         DB::table('projects')->insert([
             'uuid' => (string) Str::uuid(),
             'legal_entity_id' => $entityId,
             'cost_centre_id' => $validated['cost_centre_id'] ?: null,
-            'code' => strtoupper(trim($validated['code'])),
+            'code' => $code,
             'name' => trim($validated['name']),
             'start_date' => $validated['start_date'] ?? now('UTC')->toDateString(),
             'status' => 'active',
@@ -626,7 +657,7 @@ class OrganizationController extends Controller
             'updated_at' => now('UTC'),
         ]);
 
-        return redirect()->back()->with('success', 'Project created successfully.');
+        return redirect()->back()->with('success', "Project ({$code}) created successfully.");
     }
 
     public function updateProject(Request $request, int $id): RedirectResponse
@@ -712,15 +743,19 @@ class OrganizationController extends Controller
         $this->scopeService->authorizePermission($user, 'org.manage');
 
         $validated = $request->validate([
-            'code' => ['required', 'string', 'max:40'],
+            'code' => ['nullable', 'string', 'max:40'],
             'name' => ['required', 'string', 'max:120'],
             'rank_order' => ['required', 'integer', 'min:1', 'max:50'],
         ]);
 
         $orgGroupId = (int) DB::table('organization_groups')->value('id');
+        $code = strtoupper(trim((string) ($validated['code'] ?? '')));
+        if ($code === '') {
+            $code = 'L' . (int) $validated['rank_order'];
+        }
 
         DB::table('job_grades')->updateOrInsert(
-            ['organization_group_id' => $orgGroupId, 'code' => strtoupper(trim($validated['code']))],
+            ['organization_group_id' => $orgGroupId, 'code' => $code],
             [
                 'uuid' => (string) Str::uuid(),
                 'name' => trim($validated['name']),
@@ -730,7 +765,7 @@ class OrganizationController extends Controller
             ]
         );
 
-        return redirect()->back()->with('success', 'Job Grade saved.');
+        return redirect()->back()->with('success', "Job Grade ({$code}) saved.");
     }
 
     public function updateJobGrade(Request $request, int $id): RedirectResponse
@@ -774,7 +809,7 @@ class OrganizationController extends Controller
             'legal_entity_id' => ['required', 'integer', 'exists:legal_entities,id'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'job_grade_id' => ['nullable', 'integer', 'exists:job_grades,id'],
-            'code' => ['required', 'string', 'max:50'],
+            'code' => ['nullable', 'string', 'max:50'],
             'title' => ['required', 'string', 'max:150'],
             'budgeted_headcount' => ['nullable', 'integer', 'min:1'],
         ]);
@@ -782,17 +817,22 @@ class OrganizationController extends Controller
         $entityId = (int) $validated['legal_entity_id'];
         $this->scopeService->authorizePermission($user, 'org.manage', $entityId);
 
+        $code = strtoupper(trim((string) ($validated['code'] ?? '')));
+        if ($code === '') {
+            $code = $this->sequenceService->generateOrgUnitCode('job_positions', 'POS', $validated['title']);
+        }
+
         JobPosition::create([
             'legal_entity_id' => $entityId,
             'department_id' => $validated['department_id'] ?: null,
             'job_grade_id' => $validated['job_grade_id'] ?: null,
-            'code' => strtoupper(trim($validated['code'])),
+            'code' => $code,
             'title' => trim($validated['title']),
             'headcount_limit' => (int) ($validated['budgeted_headcount'] ?? 1),
             'status' => 'active',
         ]);
 
-        return redirect()->back()->with('success', 'Job Position created successfully.');
+        return redirect()->back()->with('success', "Job Position ({$code}) created successfully.");
     }
 
     public function updateJobPosition(Request $request, int $id): RedirectResponse

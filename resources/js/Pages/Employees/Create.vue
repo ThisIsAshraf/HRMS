@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { Link, useForm } from "@inertiajs/vue3";
 import { ArrowLeft, Plus, Trash2, FileCheck2 } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
@@ -24,6 +24,7 @@ interface OnboardingDocItem {
 }
 
 const props = defineProps<{
+    nextEmployeeNumbers?: Record<string, string>;
     legalEntities: Array<{ id: number; code: string; legal_name: string }>;
     branches: Array<{ id: number; legal_entity_id: number; name: string }>;
     departments: Array<{ id: number; legal_entity_id: number; name: string }>;
@@ -66,6 +67,8 @@ const defaultIdTypeId =
     )?.id ??
     props.documentTypes?.[1]?.id ??
     defaultResumeTypeId;
+
+const manualEmpNumberEdited = ref(false);
 
 const form = useForm<{
     person_id: number | string;
@@ -122,7 +125,7 @@ const form = useForm<{
     dependent_name: "",
     dependent_relationship: "Child",
     legal_entity_id: props.legalEntities[0]?.id ?? "",
-    employee_number: "",
+    employee_number: props.nextEmployeeNumbers?.default ?? "",
     employment_type_id: props.employmentTypes[0]?.id ?? "",
     branch_id: "",
     department_id: "",
@@ -149,6 +152,20 @@ const form = useForm<{
         },
     ],
 });
+
+watch(
+    () => form.department_id,
+    (deptId) => {
+        if (manualEmpNumberEdited.value) {
+            return;
+        }
+        const key = String(deptId || "default");
+        form.employee_number =
+            props.nextEmployeeNumbers?.[key] ??
+            props.nextEmployeeNumbers?.default ??
+            "";
+    },
+);
 
 const addDocumentSlot = (): void => {
     form.documents.push({
@@ -222,9 +239,9 @@ const submit = (): void => {
                             >1. Global Person Identity, Photo & Bio</CardTitle
                         >
                         <CardDescription
-                            >Personal Email is required to dispatch the Offer
-                            Letter & Remote IT Policy E-Sign link before
-                            onboarding is finalized.</CardDescription
+                            >Personal Email is used to dispatch the Offer Letter
+                            & Remote IT Policy E-Sign link before onboarding is
+                            finalized.</CardDescription
                         >
                     </CardHeader>
                     <CardContent class="space-y-3 text-sm">
@@ -369,8 +386,9 @@ const submit = (): void => {
                             >2. Legal Entity Employment & Assignment</CardTitle
                         >
                         <CardDescription
-                            >Assign country legal entity, branch, department,
-                            position, and line manager.</CardDescription
+                            >Employee ID auto-assigns based on your selected
+                            Brand / Department sequence (manageable in Site
+                            Settings).</CardDescription
                         >
                     </CardHeader>
                     <CardContent class="space-y-3 text-sm">
@@ -392,11 +410,12 @@ const submit = (): void => {
                                 </select>
                             </div>
                             <div>
-                                <Label>Employee Number *</Label>
+                                <Label>Employee Number (Auto-Sequence)</Label>
                                 <Input
                                     v-model="form.employee_number"
-                                    placeholder="NSG-EMP-10001"
-                                    required
+                                    placeholder="Auto-generated"
+                                    class="font-mono"
+                                    @input="manualEmpNumberEdited = true"
                                 />
                             </div>
                         </div>
@@ -420,13 +439,15 @@ const submit = (): void => {
                                 </select>
                             </div>
                             <div>
-                                <Label>Department *</Label>
+                                <Label>Brand / Department *</Label>
                                 <select
                                     v-model="form.department_id"
                                     class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                                     required
                                 >
-                                    <option value="">Select Department</option>
+                                    <option value="">
+                                        Select Brand / Department
+                                    </option>
                                     <option
                                         v-for="d in filteredDepts"
                                         :key="d.id"

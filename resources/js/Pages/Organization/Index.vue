@@ -261,8 +261,9 @@ const posForm = useForm({
                     Organization Hierarchy, Cost Centres & Projects
                 </h1>
                 <p class="text-sm text-slate-500">
-                    Select any organizational unit from the dropdown below to
-                    create, modify, delete, and browse paginated records.
+                    Leave any Code field blank to auto-generate cleanly, or
+                    enter a custom code. Every table supports inline Edit,
+                    Delete, and Pagination.
                 </p>
             </div>
 
@@ -276,12 +277,14 @@ const posForm = useForm({
             <Card v-if="activeSection === 'departments'">
                 <CardHeader>
                     <CardTitle class="text-base"
-                        >Departments ({{ departments.total }})</CardTitle
+                        >Departments / Operating Brands ({{
+                            departments.total
+                        }})</CardTitle
                     >
                     <CardDescription
                         >Page {{ departments.current_page }} of
-                        {{ departments.last_page }} · Full CRUD with
-                        pagination.</CardDescription
+                        {{ departments.last_page }} · Leave Code blank to
+                        auto-generate from Department Name.</CardDescription
                     >
                 </CardHeader>
                 <CardContent class="space-y-4">
@@ -308,12 +311,11 @@ const posForm = useForm({
                         </select>
                         <Input
                             v-model="deptForm.code"
-                            placeholder="Code (e.g. ENG)"
-                            required
+                            placeholder="Code (Auto if blank)"
                         />
                         <Input
                             v-model="deptForm.name"
-                            placeholder="Department Name (e.g. Engineering)"
+                            placeholder="Brand / Department Name (e.g. Choice Staffing) *"
                             required
                         />
                         <Button
@@ -480,17 +482,16 @@ const posForm = useForm({
                         </select>
                         <Input
                             v-model="branchForm.code"
-                            placeholder="Branch Code (e.g. BR-NYC)"
-                            required
+                            placeholder="Code (Auto if blank)"
                         />
                         <Input
                             v-model="branchForm.name"
-                            placeholder="Branch Name (e.g. New York HQ)"
+                            placeholder="Branch Name (e.g. New York HQ) *"
                             required
                         />
                         <Input
                             v-model="branchForm.timezone"
-                            placeholder="Timezone (e.g. Asia/Dhaka)"
+                            placeholder="Timezone (Auto from Entity if blank)"
                         />
                         <Button
                             type="submit"
@@ -638,7 +639,8 @@ const posForm = useForm({
                     >
                     <CardDescription
                         >Page {{ legalEntities.current_page }} of
-                        {{ legalEntities.last_page }}</CardDescription
+                        {{ legalEntities.last_page }} · Leave Entity Code blank
+                        to auto-generate (e.g. LE-US-001).</CardDescription
                     >
                 </CardHeader>
                 <CardContent class="space-y-4">
@@ -681,12 +683,11 @@ const posForm = useForm({
                         </select>
                         <Input
                             v-model="leForm.code"
-                            placeholder="LE-BD-01"
-                            required
+                            placeholder="Code (Auto if blank)"
                         />
                         <Input
                             v-model="leForm.legal_name"
-                            placeholder="Noor Staffing BD Ltd."
+                            placeholder="Legal Entity Name *"
                             required
                         />
                         <Input
@@ -849,12 +850,11 @@ const posForm = useForm({
                         </select>
                         <Input
                             v-model="teamForm.code"
-                            placeholder="TM-CORE"
-                            required
+                            placeholder="Code (Auto if blank)"
                         />
                         <Input
                             v-model="teamForm.name"
-                            placeholder="Core Operations Squad"
+                            placeholder="Team / Squad Name *"
                             required
                         />
                         <Button
@@ -1041,13 +1041,12 @@ const posForm = useForm({
                             <div class="grid grid-cols-2 gap-2">
                                 <Input
                                     v-model="posForm.code"
-                                    placeholder="POS-CRD-01"
+                                    placeholder="Code (Auto if blank)"
                                     class="text-xs"
-                                    required
                                 />
                                 <Input
                                     v-model="posForm.title"
-                                    placeholder="Credentialer"
+                                    placeholder="Position Title (e.g. Credentialer) *"
                                     class="text-xs"
                                     required
                                 />
@@ -1075,13 +1074,12 @@ const posForm = useForm({
                             <div class="grid grid-cols-3 gap-2">
                                 <Input
                                     v-model="gradeForm.code"
-                                    placeholder="L5"
+                                    placeholder="Code (Auto L1..)"
                                     class="text-xs"
-                                    required
                                 />
                                 <Input
                                     v-model="gradeForm.name"
-                                    placeholder="Senior Band"
+                                    placeholder="Senior Band *"
                                     class="text-xs"
                                     required
                                 />
