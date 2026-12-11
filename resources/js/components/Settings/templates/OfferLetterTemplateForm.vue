@@ -23,6 +23,17 @@ const form = useForm({
     offer_heading_color: props.settings.offer_heading_color ?? "#8b0000",
     offer_logo_height: props.settings.offer_logo_height ?? "54",
     offer_logo_width: props.settings.offer_logo_width ?? "190",
+    offer_body_font_family: props.settings.offer_body_font_family ?? "serif",
+    offer_body_font_size: props.settings.offer_body_font_size ?? "10.5",
+    offer_heading_font_family:
+        props.settings.offer_heading_font_family ?? "serif",
+    offer_heading_font_size: props.settings.offer_heading_font_size ?? "11.5",
+    offer_list_font_family: props.settings.offer_list_font_family ?? "serif",
+    offer_list_font_size: props.settings.offer_list_font_size ?? "10.5",
+    offer_signature_font_family:
+        props.settings.offer_signature_font_family ?? "serif",
+    offer_signature_font_size:
+        props.settings.offer_signature_font_size ?? "10.5",
     offer_confidential_label:
         props.settings.offer_confidential_label ?? "Private and Confidential",
     offer_salutation:
@@ -193,8 +204,8 @@ const placeholderHint =
                             4-Page Replica)</CardTitle
                         >
                         <CardDescription>
-                            Every single line, indent, logo alignment, and email
-                            template is configurable. Prefix:
+                            Customize every line, logo alignment, and
+                            per-section font family/size. Prefix:
                             <span
                                 class="font-mono font-semibold text-rose-700"
                                 >{{ sampleRef }}</span
@@ -207,6 +218,7 @@ const placeholderHint =
                 </CardHeader>
 
                 <CardContent class="pt-5 space-y-4 text-xs">
+                    <!-- Logo & Color Controls -->
                     <div
                         class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end p-3 rounded-lg border bg-slate-50"
                     >
@@ -252,20 +264,144 @@ const placeholderHint =
                             </div>
                         </div>
                         <div>
-                            <Label>Logo H (px)</Label>
-                            <Input
+                            <Label>Logo H (px)</Label
+                            ><Input
                                 v-model="form.offer_logo_height"
                                 type="number"
                                 class="mt-1"
                             />
                         </div>
                         <div>
-                            <Label>Logo W (px)</Label>
-                            <Input
+                            <Label>Logo W (px)</Label
+                            ><Input
                                 v-model="form.offer_logo_width"
                                 type="number"
                                 class="mt-1"
                             />
+                        </div>
+                    </div>
+
+                    <!-- Per-Section Font Family & Font Size Controls -->
+                    <div
+                        class="rounded-lg border border-sky-200 bg-sky-50/40 p-3 space-y-3"
+                    >
+                        <p
+                            class="font-bold uppercase tracking-wider text-[11px] text-sky-950"
+                        >
+                            Section Typography (Font Style & Size in pt)
+                        </p>
+                        <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                            <div class="space-y-1 bg-white p-2 rounded border">
+                                <Label class="font-semibold"
+                                    >1. Body Paragraphs</Label
+                                >
+                                <select
+                                    v-model="form.offer_body_font_family"
+                                    class="w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                                >
+                                    <option value="serif">
+                                        Serif (Times New Roman)
+                                    </option>
+                                    <option value="sans">
+                                        Sans-Serif (Arial)
+                                    </option>
+                                    <option value="mono">
+                                        Monospace (Courier)
+                                    </option>
+                                </select>
+                                <Input
+                                    v-model="form.offer_body_font_size"
+                                    type="number"
+                                    step="0.5"
+                                    min="8"
+                                    max="16"
+                                    class="h-7 text-xs"
+                                />
+                            </div>
+
+                            <div class="space-y-1 bg-white p-2 rounded border">
+                                <Label class="font-semibold"
+                                    >2. Section Headings</Label
+                                >
+                                <select
+                                    v-model="form.offer_heading_font_family"
+                                    class="w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                                >
+                                    <option value="serif">
+                                        Serif (Times New Roman)
+                                    </option>
+                                    <option value="sans">
+                                        Sans-Serif (Arial)
+                                    </option>
+                                    <option value="mono">
+                                        Monospace (Courier)
+                                    </option>
+                                </select>
+                                <Input
+                                    v-model="form.offer_heading_font_size"
+                                    type="number"
+                                    step="0.5"
+                                    min="9"
+                                    max="20"
+                                    class="h-7 text-xs"
+                                />
+                            </div>
+
+                            <div class="space-y-1 bg-white p-2 rounded border">
+                                <Label class="font-semibold"
+                                    >3. Holiday & IT Bullets</Label
+                                >
+                                <select
+                                    v-model="form.offer_list_font_family"
+                                    class="w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                                >
+                                    <option value="serif">
+                                        Serif (Times New Roman)
+                                    </option>
+                                    <option value="sans">
+                                        Sans-Serif (Arial)
+                                    </option>
+                                    <option value="mono">
+                                        Monospace (Courier)
+                                    </option>
+                                </select>
+                                <Input
+                                    v-model="form.offer_list_font_size"
+                                    type="number"
+                                    step="0.5"
+                                    min="8"
+                                    max="16"
+                                    class="h-7 text-xs"
+                                />
+                            </div>
+
+                            <div class="space-y-1 bg-white p-2 rounded border">
+                                <Label class="font-semibold"
+                                    >4. Signature Block</Label
+                                >
+                                <select
+                                    v-model="form.offer_signature_font_family"
+                                    class="w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                                >
+                                    <option value="serif">
+                                        Serif (Times New Roman)
+                                    </option>
+                                    <option value="sans">
+                                        Sans-Serif (Arial)
+                                    </option>
+                                    <option value="mono">
+                                        Monospace (Courier)
+                                    </option>
+                                </select>
+                                <Input
+                                    v-model="form.offer_signature_font_size"
+                                    type="number"
+                                    step="0.5"
+                                    min="8"
+                                    max="16"
+                                    class="h-7 text-xs"
+                                />
+                            </div>
                         </div>
                     </div>
 

@@ -1,0 +1,435 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { router, useForm, usePage } from "@inertiajs/vue3";
+import FileDropzone from "@/components/FileDropzone.vue";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+
+const props = defineProps<{
+    mode: "api" | "backup";
+    settings: Record<string, string>;
+    legalEntities?: Array<{ id: number; code: string; legal_name: string }>;
+    roles?: Array<{ id: number; code: string; name: string }>;
+    apiClients: Array<{
+        id: number;
+        uuid: string;
+        name: string;
+        system_type?: string | null;
+        key_prefix: string;
+        scopes: string;
+        webhook_url?: string | null;
+        last_webhook_status?: string | null;
+        is_active: boolean;
+    }>;
+    apiLogs?: Array<{
+        id: number;
+        action: string;
+        auditable_type: string;
+        occurred_at: string;
+    }>;
+    backups: Array<{
+        id: number;
+        uuid: string;
+        backup_label: string;
+        checksum_sha256: string;
+        status: string;
+        completed_at: string;
+    }>;
+}>();
+
+const page = usePage();
+const flashSuccess = computed(
+    () => (page.props.flash as { success?: string } | undefined)?.success ?? "",
+);
+const copiedBanner = ref(false);
+const copyBannerText = async (): Promise<void> => {
+    if (!flashSuccess.value) return;
+    await navigator.clipboard?.writeText(flashSuccess.value);
+    copiedBanner.value = true;
+    setTimeout(() => {
+        copiedBanner.value = false;
+    }, 2500);
+};
+
+const availableScopes = [
+    {
+        key: "org:read",
+        desc: "Read Entities, Branches, Departments & Cost Centres",
+    },
+    { key: "employees:read", desc: "Read Employee Directory" },
+    { key: "employees:write", desc: "Create & Update Employees" },
+    { key: "attendance:read", desc: "Read Attendance Punches" },
+    { key: "attendance:write", desc: "Submit Clock-In/Out & Bulk Punches" },
+    { key: "leave:read", desc: "Read Leave Balances & Requests" },
+    { key: "leave:write", desc: "Submit Leave Requests" },
+    { key: "payroll:read", desc: "Read Runs & Payslips" },
+    { key: "expenses:read", desc: "Read Expense Claims" },
+    { key: "expenses:write", desc: "Submit Expense Claims" },
+];
+const selectedScopes = ref<string[]>([
+    "org:read",
+    "employees:read",
+    "attendance:read",
+    "attendance:write",
+    "leave:read",
+    "payroll:read",
+]);
+const selectedEntityIds = ref<number[]>([]);
+const selectedWebhookEvents = ref<string[]>(["*"]);
+
+const apiForm = useForm({
+    name: "",
+    system_type: "universal",
+    role_name: props.roles?.[0]?.name ?? "Global Super Admin",
+    rate_limit: 120,
+    ip_allowlist: "",
+    expires_at: "",
+    webhook_url: "",
+    legal_entity_ids: [] as number[],
+    webhook_events: [] as string[],
+    scopes: "",
+});
+
+const submitApiForm = (): void => {
+    apiForm.scopes = selectedScopes.value.join(",");
+    apiForm.legal_entity_ids = selectedEntityIds.value;
+    apiForm.webhook_events = selectedWebhookEvents.value;
+    apiForm.post("/administration/settings/api-clients", {
+        onSuccess: () => {
+            apiForm.reset("name", "ip_allowlist", "expires_at", "webhook_url");
+            selectedEntityIds.value = [];
+        },
+    });
+};
+
+const parseClientMeta = (
+    raw: string,
+): { role: string; rate_limit: number; count: number } => {
+    try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed))
+            return {
+                role: "Scoped Token",
+                rate_limit: 120,
+                count: parsed.length,
+            };
+        return {
+            role: parsed.role || "Super Admin",
+            rate_limit: parsed.rate_limit || 120,
+            count: Array.isArray(parsed.scopes) ? parsed.scopes.length : 0,
+        };
+    } catch {
+        return { role: "API Client", rate_limit: 120, count: 0 };
+    }
+};
+
+const backupForm = useForm({
+    backup_label: `nsg_hrms_backup_${new Date().toISOString().slice(0, 10).replace(/-/g, "")}`,
+});
+const restoreUploadForm = useForm<{
+    backup_file: File | null;
+    restore_attachments: boolean;
+}>({ backup_file: null, restore_attachments: true });
+const scheduleForm = useForm({
+    backup_frequency: props.settings.backup_frequency ?? "daily",
+    backup_hour: props.settings.backup_hour ?? "02:00",
+    backup_retention_days: Number(props.settings.backup_retention_days ?? 30),
+});
+</script>
+
+<template>
+    <div v-if="mode === 'api'" class="space-y-6">
+        <div
+            v-if="flashSuccess"
+            class="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-950 flex items-center justify-between gap-3"
+        >
+            <span class="font-mono break-all">{{ flashSuccess }}</span>
+            <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                @click="copyBannerText"
+                >{{ copiedBanner ? "Copied!" : "Copy" }}</Button
+            >
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card>
+                <CardHeader
+                    ><CardTitle class="text-base"
+                        >Generate New API & Integration Client Key</CardTitle
+                    ></CardHeader
+                >
+                <CardContent>
+                    <form
+                        class="space-y-3 text-xs"
+                        @submit.prevent="submitApiForm"
+                    >
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <Label>Client Name *</Label
+                                ><Input
+                                    class="mt-1"
+                                    required
+                                    v-model="apiForm.name"
+                                />
+                            </div>
+                            <div>
+                                <Label>Rate Limit (Req/Min)</Label
+                                ><Input
+                                    class="mt-1"
+                                    type="number"
+                                    v-model="apiForm.rate_limit"
+                                />
+                            </div>
+                        </div>
+                        <div>
+                            <Label>Permission Scopes</Label>
+                            <div
+                                class="mt-1 max-h-40 overflow-y-auto rounded border p-2 space-y-1 bg-slate-50"
+                            >
+                                <label
+                                    v-for="sc in availableScopes"
+                                    :key="sc.key"
+                                    class="flex items-center gap-2"
+                                    ><input
+                                        v-model="selectedScopes"
+                                        type="checkbox"
+                                        :value="sc.key"
+                                    /><span
+                                        ><strong>{{ sc.key }}</strong> —
+                                        {{ sc.desc }}</span
+                                    ></label
+                                >
+                            </div>
+                        </div>
+                        <div>
+                            <Label>Webhook URL (Optional)</Label
+                            ><Input
+                                class="mt-1"
+                                placeholder="https://erp.example.com/webhooks/hrms"
+                                v-model="apiForm.webhook_url"
+                            />
+                        </div>
+                        <Button class="w-full" type="submit"
+                            >Generate API Key</Button
+                        >
+                    </form>
+                </CardContent>
+            </Card>
+            <Card>
+                <CardHeader
+                    ><CardTitle class="text-base"
+                        >Issued API Keys ({{ apiClients.length }})</CardTitle
+                    ></CardHeader
+                >
+                <CardContent class="space-y-2 text-xs">
+                    <div
+                        v-for="c in apiClients"
+                        :key="c.uuid"
+                        class="p-2.5 rounded bg-slate-50 border flex items-center justify-between gap-2"
+                    >
+                        <div>
+                            <p class="font-bold">
+                                {{ c.name }}
+                                <span
+                                    class="font-mono font-normal text-slate-500"
+                                    >({{ c.key_prefix }}...)</span
+                                >
+                            </p>
+                            <p class="text-slate-500">
+                                {{ parseClientMeta(c.scopes).role }} ·
+                                {{ parseClientMeta(c.scopes).count }} scope(s)
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <Badge
+                                :variant="c.is_active ? 'default' : 'secondary'"
+                                >{{ c.is_active ? "Active" : "Paused" }}</Badge
+                            >
+                            <button
+                                type="button"
+                                class="text-amber-700 underline"
+                                @click="
+                                    router.post(
+                                        `/administration/settings/api-clients/${c.uuid}/toggle`,
+                                    )
+                                "
+                            >
+                                {{ c.is_active ? "Pause" : "Enable" }}
+                            </button>
+                            <button
+                                type="button"
+                                class="text-red-600 underline"
+                                @click="
+                                    router.delete(
+                                        `/administration/settings/api-clients/${c.uuid}`,
+                                    )
+                                "
+                            >
+                                Revoke
+                            </button>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+        </div>
+    </div>
+
+    <div v-else class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="space-y-6">
+            <Card>
+                <CardHeader
+                    ><CardTitle class="text-base"
+                        >On-Demand Snapshot</CardTitle
+                    ></CardHeader
+                >
+                <CardContent>
+                    <form
+                        class="flex gap-2"
+                        @submit.prevent="
+                            backupForm.post('/administration/settings/backups')
+                        "
+                    >
+                        <Input
+                            required
+                            v-model="backupForm.backup_label"
+                        /><Button type="submit">Create Backup Now</Button>
+                    </form>
+                </CardContent>
+            </Card>
+            <Card>
+                <CardHeader
+                    ><CardTitle class="text-base"
+                        >Upload & Restore Snapshot</CardTitle
+                    ></CardHeader
+                >
+                <CardContent>
+                    <form
+                        class="space-y-3 text-xs"
+                        @submit.prevent="
+                            restoreUploadForm.post(
+                                '/administration/settings/backups/upload-restore',
+                                { forceFormData: true },
+                            )
+                        "
+                    >
+                        <FileDropzone
+                            accept=".json"
+                            compact
+                            hint="Select HRMS JSON backup"
+                            label="Upload Backup Snapshot (.json)"
+                            required
+                            v-model="restoreUploadForm.backup_file"
+                        />
+                        <Button type="submit" variant="secondary"
+                            >Upload & Restore Database</Button
+                        >
+                    </form>
+                </CardContent>
+            </Card>
+            <Card>
+                <CardHeader
+                    ><CardTitle class="text-base"
+                        >Automated Schedule</CardTitle
+                    ></CardHeader
+                >
+                <CardContent>
+                    <form
+                        class="grid grid-cols-3 gap-2 text-xs"
+                        @submit.prevent="
+                            scheduleForm.post(
+                                '/administration/settings/backups/schedule',
+                            )
+                        "
+                    >
+                        <div>
+                            <Label>Frequency</Label
+                            ><select
+                                v-model="scheduleForm.backup_frequency"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5"
+                            >
+                                <option value="hourly">Hourly</option>
+                                <option value="daily">Daily</option>
+                                <option value="weekly">Weekly</option>
+                            </select>
+                        </div>
+                        <div>
+                            <Label>Hour (UTC)</Label
+                            ><Input
+                                class="mt-1"
+                                required
+                                v-model="scheduleForm.backup_hour"
+                            />
+                        </div>
+                        <div>
+                            <Label>Retention (Days)</Label
+                            ><Input
+                                class="mt-1"
+                                required
+                                type="number"
+                                v-model="scheduleForm.backup_retention_days"
+                            />
+                        </div>
+                        <div class="col-span-3 pt-1">
+                            <Button size="sm" type="submit"
+                                >Save Schedule</Button
+                            >
+                        </div>
+                    </form>
+                </CardContent>
+            </Card>
+        </div>
+        <Card>
+            <CardHeader
+                ><CardTitle class="text-base"
+                    >Stored Backup Archives ({{ backups.length }})</CardTitle
+                ></CardHeader
+            >
+            <CardContent class="space-y-2 text-xs">
+                <div
+                    v-for="b in backups"
+                    :key="b.uuid"
+                    class="p-3 rounded bg-slate-50 border flex items-center justify-between"
+                >
+                    <div>
+                        <p class="font-bold">{{ b.backup_label }}</p>
+                        <p class="text-slate-500 font-mono">
+                            {{ b.completed_at }}
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <Button
+                            @click="
+                                router.post(
+                                    `/administration/settings/backups/${b.uuid}/restore`,
+                                )
+                            "
+                            size="sm"
+                            variant="outline"
+                            >Restore</Button
+                        >
+                        <a
+                            :href="`/administration/settings/backups/${b.uuid}/download`"
+                            class="text-blue-700 underline font-medium"
+                            >Download</a
+                        >
+                        <button
+                            type="button"
+                            class="text-red-600 underline"
+                            @click="
+                                router.delete(
+                                    `/administration/settings/backups/${b.uuid}`,
+                                )
+                            "
+                        >
+                            Delete
+                        </button>
+                    </div>
+                </div>
+            </CardContent>
+        </Card>
+    </div>
+</template>

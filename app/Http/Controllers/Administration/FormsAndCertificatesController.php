@@ -73,6 +73,14 @@ class FormsAndCertificatesController extends Controller
             'offer_heading_color' => ['required', 'string', 'max:20'],
             'offer_logo_height' => ['required', 'integer', 'min:20', 'max:160'],
             'offer_logo_width' => ['required', 'integer', 'min:40', 'max:400'],
+            'offer_body_font_family' => ['required', 'in:serif,sans,mono'],
+            'offer_body_font_size' => ['required', 'numeric', 'min:8', 'max:16'],
+            'offer_heading_font_family' => ['required', 'in:serif,sans,mono'],
+            'offer_heading_font_size' => ['required', 'numeric', 'min:9', 'max:20'],
+            'offer_list_font_family' => ['required', 'in:serif,sans,mono'],
+            'offer_list_font_size' => ['required', 'numeric', 'min:8', 'max:16'],
+            'offer_signature_font_family' => ['required', 'in:serif,sans,mono'],
+            'offer_signature_font_size' => ['required', 'numeric', 'min:8', 'max:16'],
             'offer_confidential_label' => ['nullable', 'string', 'max:120'],
             'offer_salutation' => ['required', 'string', 'max:180'],
             'offer_intro_p1' => ['required', 'string', 'max:1000'],
@@ -136,6 +144,6 @@ class FormsAndCertificatesController extends Controller
 
         $this->settingsService->upsertMany('forms_templates', $pairs);
 
-        return redirect()->back()->with('success', '4-Page Offer Letter, Remote IT Policy, E-Sign & CC/BCC Email templates saved.');
+        return redirect()->back()->with('success', '4-Page Offer Letter typography, alignment, Remote IT Policy & email templates saved.');
     }
 }
