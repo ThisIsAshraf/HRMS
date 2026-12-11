@@ -161,14 +161,27 @@ class EmployeeLifecycleService
                 ]);
             }
 
-            // 6. Optional ESS User Account Provisioning
-            if (! empty($payload['create_user_account']) && ! empty($payload['work_email'])) {
+            // 6. Automatic Dashboard Login Provisioning (Employee = 123456, Manager = 654321)
+            $createAccount = array_key_exists('create_user_account', $payload)
+                ? (bool) $payload['create_user_account']
+                : true;
+            $isManager = ! empty($payload['is_manager']);
+            $loginEmail = trim((string) ($payload['work_email'] ?? ''));
+            if ($loginEmail === '') {
+                $loginEmail = trim((string) ($payload['personal_email'] ?? ''));
+            }
+
+            if ($createAccount && $loginEmail !== '') {
+                $defaultPassword = $isManager ? '654321' : '123456';
+                $rawPassword = trim((string) ($payload['initial_password'] ?? ''));
+                $finalPassword = $rawPassword !== '' ? $rawPassword : $defaultPassword;
+
                 $user = User::firstOrCreate(
-                    ['email' => (string) $payload['work_email']],
+                    ['email' => strtolower($loginEmail)],
                     [
                         'person_id' => $person->id,
                         'name' => $person->full_name,
-                        'password' => Hash::make((string) ($payload['initial_password'] ?? Str::random(16))),
+                        'password' => Hash::make($finalPassword),
                         'timezone' => $employment->work_timezone,
                         'is_active' => true,
                     ]
@@ -183,6 +196,19 @@ class EmployeeLifecycleService
                         'created_at' => now('UTC'),
                         'updated_at' => now('UTC'),
                     ]);
+                }
+
+                if ($isManager) {
+                    $managerRoleId = (int) DB::table('roles')->where('code', 'manager')->value('id');
+                    if ($managerRoleId > 0) {
+                        DB::table('user_roles')->updateOrInsert([
+                            'user_id' => $user->id,
+                            'role_id' => $managerRoleId,
+                        ], [
+                            'created_at' => now('UTC'),
+                            'updated_at' => now('UTC'),
+                        ]);
+                    }
                 }
             }
 

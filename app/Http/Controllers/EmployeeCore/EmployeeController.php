@@ -59,6 +59,7 @@ class EmployeeController extends Controller
         $employees = DB::table('employments')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
             ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
             ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
             ->join('employment_types', 'employment_types.id', '=', 'employments.employment_type_id')
@@ -75,7 +76,8 @@ class EmployeeController extends Controller
                 $q->where(static function ($sub) use ($search): void {
                     $sub->where('employments.employee_number', 'like', "%{$search}%")
                         ->orWhere('persons.first_name', 'like', "%{$search}%")
-                        ->orWhere('persons.last_name', 'like', "%{$search}%");
+                        ->orWhere('persons.last_name', 'like', "%{$search}%")
+                        ->orWhere('companies.name', 'like', "%{$search}%");
                 });
             })
             ->whereNull('employments.deleted_at')
@@ -89,6 +91,7 @@ class EmployeeController extends Controller
                 'persons.preferred_name',
                 DB::raw('CASE WHEN persons.profile_photo_path IS NOT NULL AND persons.profile_photo_path != "" THEN 1 ELSE 0 END as has_photo'),
                 DB::raw('(SELECT COUNT(*) FROM employee_documents WHERE employee_documents.employment_id = employments.id AND employee_documents.deleted_at IS NULL) as documents_count'),
+                'companies.name as company_name',
                 'legal_entities.code as legal_entity_code',
                 'legal_entities.legal_name as legal_entity_name',
                 'countries.iso2 as country_iso2',
@@ -134,11 +137,14 @@ class EmployeeController extends Controller
                 'blood_group',
                 'personal_email',
                 'work_email',
+                'is_manager',
                 'personal_phone',
-                'legal_entity_code',
-                'branch_code',
-                'department_code',
-                'position_code',
+                'company_code',
+                'country_iso2',
+                'branch_name',
+                'department_name',
+                'position_title',
+                'reporting_manager_emp_no',
                 'hire_date',
                 'basic_salary',
                 'gross_salary',
@@ -149,29 +155,58 @@ class EmployeeController extends Controller
             ]);
             fputcsv($out, [
                 '',
-                'FirstName',
-                'LastName',
-                'Preferred',
+                'Sarah',
+                'Connor',
+                'Sarah',
                 'female',
                 'single',
                 'O+',
-                'candidate.personal@example.com',
-                'employee.work@company.com',
-                '+10000000001',
-                'LE-BD-01',
-                'BR-DHK',
-                'CHOICE',
-                'POS-001',
+                'sarah.personal@gmail.com',
+                'sarah.connor@noorstaffing.com',
+                'yes',
+                '+12125550101',
+                'SUB-CHOICEST',
+                'US',
+                'Choice Staffing United States Office',
+                'Sales',
+                'Sales Manager',
+                '',
                 '2026-03-01',
-                '350',
-                '350',
-                'Street Address, City',
-                'Emergency Contact Name',
-                '+10000000002',
-                'Dependent Name',
+                '5000',
+                '5500',
+                '120 Broadway, New York, NY',
+                'Kyle Reese',
+                '+12125550102',
+                'John Connor',
+            ]);
+            fputcsv($out, [
+                '',
+                'Tanvir',
+                'Ahmed',
+                'Tanvir',
+                'male',
+                'married',
+                'B+',
+                'tanvir.personal@gmail.com',
+                'tanvir.ahmed@noorstaffing.com',
+                'no',
+                '+8801711000001',
+                'SUB-CHOICEST',
+                'BD',
+                'Choice Staffing Bangladesh Office',
+                'Accounting',
+                'Senior Accountant',
+                '100001',
+                '2026-03-01',
+                '65000',
+                '75000',
+                'Uttara, Dhaka',
+                'Nusrat Ahmed',
+                '+8801711000002',
+                'Ayaan Ahmed',
             ]);
             fclose($out);
-        }, 'employee-bulk-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, 'noor-staffing-employee-bulk-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function bulkImport(Request $request): RedirectResponse
@@ -214,27 +249,68 @@ class EmployeeController extends Controller
                     continue;
                 }
 
-                $entity = DB::table('legal_entities')->where('code', $data['legal_entity_code'] ?? '')->first()
-                    ?? DB::table('legal_entities')->first();
+                // Resolve Legal Entity by company_code + country_iso2 OR legacy legal_entity_code
+                $entity = null;
+                if (($data['company_code'] ?? '') !== '') {
+                    $companyId = DB::table('companies')
+                        ->where('code', strtoupper($data['company_code']))
+                        ->orWhere('name', $data['company_code'])
+                        ->value('id');
+                    if ($companyId !== null) {
+                        $countryId = ($data['country_iso2'] ?? '') !== ''
+                            ? DB::table('countries')->where('iso2', strtoupper($data['country_iso2']))->value('id')
+                            : null;
+                        $entity = DB::table('legal_entities')
+                            ->where('company_id', (int) $companyId)
+                            ->when($countryId !== null, fn($q) => $q->where('country_id', (int) $countryId))
+                            ->first();
+                    }
+                }
+                if ($entity === null && ($data['legal_entity_code'] ?? '') !== '') {
+                    $entity = DB::table('legal_entities')->where('code', $data['legal_entity_code'])->first();
+                }
+                if ($entity === null) {
+                    $entity = DB::table('legal_entities')->first();
+                }
                 if ($entity === null) {
                     continue;
                 }
 
-                $branch = DB::table('branches')->where('legal_entity_id', $entity->id)->where('code', $data['branch_code'] ?? '')->first()
+                $branchInput = $data['branch_name'] ?? ($data['branch_code'] ?? '');
+                $branch = DB::table('branches')
+                    ->where('legal_entity_id', $entity->id)
+                    ->where(static function ($q) use ($branchInput): void {
+                        $q->where('code', $branchInput)->orWhere('name', $branchInput);
+                    })
+                    ->first()
                     ?? DB::table('branches')->where('legal_entity_id', $entity->id)->first();
-                $dept = DB::table('departments')->where('legal_entity_id', $entity->id)->where('code', $data['department_code'] ?? '')->first()
+
+                $deptInput = $data['department_name'] ?? ($data['department_code'] ?? '');
+                $dept = DB::table('departments')
+                    ->where('legal_entity_id', $entity->id)
+                    ->where(static function ($q) use ($deptInput): void {
+                        $q->where('code', $deptInput)->orWhere('name', $deptInput);
+                    })
+                    ->first()
                     ?? DB::table('departments')->where('legal_entity_id', $entity->id)->first();
-                $pos = DB::table('job_positions')->where('legal_entity_id', $entity->id)->where('code', $data['position_code'] ?? '')->first()
+
+                $posInput = $data['position_title'] ?? ($data['position_code'] ?? '');
+                $pos = DB::table('job_positions')
+                    ->where('legal_entity_id', $entity->id)
+                    ->where(static function ($q) use ($posInput): void {
+                        $q->where('code', $posInput)->orWhere('title', $posInput);
+                    })
+                    ->first()
                     ?? DB::table('job_positions')->where('legal_entity_id', $entity->id)->first();
 
                 if ($branch === null) {
-                    $brCode = ($data['branch_code'] ?? '') !== '' ? $data['branch_code'] : $this->sequenceService->generateOrgUnitCode('branches', 'BR');
+                    $brCode = $this->sequenceService->generateOrgUnitCode('branches', 'BR', $branchInput !== '' ? $branchInput : null);
                     $brId = DB::table('branches')->insertGetId([
                         'uuid' => (string) Str::uuid(),
                         'legal_entity_id' => (int) $entity->id,
                         'country_id' => (int) $entity->country_id,
                         'code' => $brCode,
-                        'name' => $brCode,
+                        'name' => $branchInput !== '' ? $branchInput : $brCode,
                         'timezone' => (string) $entity->timezone,
                         'status' => 'active',
                         'created_at' => now('UTC'),
@@ -244,13 +320,13 @@ class EmployeeController extends Controller
                 }
 
                 if ($dept === null) {
-                    $deptCode = ($data['department_code'] ?? '') !== '' ? $data['department_code'] : $this->sequenceService->generateOrgUnitCode('departments', 'DEPT');
+                    $deptCode = $this->sequenceService->generateOrgUnitCode('departments', 'DEPT', $deptInput !== '' ? $deptInput : null);
                     $deptId = DB::table('departments')->insertGetId([
                         'uuid' => (string) Str::uuid(),
                         'legal_entity_id' => (int) $entity->id,
                         'branch_id' => (int) $branch->id,
                         'code' => $deptCode,
-                        'name' => $deptCode,
+                        'name' => $deptInput !== '' ? $deptInput : $deptCode,
                         'status' => 'active',
                         'created_at' => now('UTC'),
                         'updated_at' => now('UTC'),
@@ -259,13 +335,13 @@ class EmployeeController extends Controller
                 }
 
                 if ($pos === null) {
-                    $posCode = ($data['position_code'] ?? '') !== '' ? $data['position_code'] : $this->sequenceService->generateOrgUnitCode('job_positions', 'POS');
+                    $posCode = $this->sequenceService->generateOrgUnitCode('job_positions', 'POS', $posInput !== '' ? $posInput : null);
                     $posId = DB::table('job_positions')->insertGetId([
                         'uuid' => (string) Str::uuid(),
                         'legal_entity_id' => (int) $entity->id,
                         'department_id' => (int) $dept->id,
                         'code' => $posCode,
-                        'title' => $posCode,
+                        'title' => $posInput !== '' ? $posInput : 'Associate',
                         'headcount_limit' => 50,
                         'status' => 'active',
                         'created_at' => now('UTC'),
@@ -276,15 +352,27 @@ class EmployeeController extends Controller
 
                 $empNumber = trim((string) ($data['employee_number'] ?? ''));
                 if ($empNumber === '') {
-                    $empNumber = $this->sequenceService->nextEmployeeNumber((int) $dept->id);
+                    $empNumber = $this->sequenceService->nextEmployeeNumber((int) $dept->id, (int) $entity->id);
                 }
+
+                $mgrEmpId = null;
+                if (($data['reporting_manager_emp_no'] ?? '') !== '') {
+                    $mgrEmpId = DB::table('employments')
+                        ->where('employee_number', $data['reporting_manager_emp_no'])
+                        ->value('id');
+                }
+
+                $isManagerFlag = in_array(strtolower($data['is_manager'] ?? ''), ['1', 'true', 'yes', 'y', 'manager'], true);
 
                 $employment = $this->lifecycleService->hireEmployee([
                     'first_name' => $data['first_name'],
                     'last_name' => $data['last_name'] !== '' ? $data['last_name'] : null,
                     'gender_code' => $data['gender_code'] !== '' ? $data['gender_code'] : null,
                     'marital_status' => $data['marital_status'] !== '' ? $data['marital_status'] : null,
+                    'personal_email' => ($data['personal_email'] ?? '') !== '' ? $data['personal_email'] : null,
                     'work_email' => ($data['work_email'] ?? '') !== '' ? $data['work_email'] : null,
+                    'create_user_account' => true,
+                    'is_manager' => $isManagerFlag,
                     'legal_entity_id' => (int) $entity->id,
                     'employee_number' => $empNumber,
                     'employment_type_id' => $ftId,
@@ -292,6 +380,7 @@ class EmployeeController extends Controller
                     'branch_id' => (int) $branch->id,
                     'department_id' => (int) $dept->id,
                     'job_position_id' => (int) $pos->id,
+                    'manager_employment_id' => $mgrEmpId !== null ? (int) $mgrEmpId : null,
                 ], $user->id);
 
                 DB::table('persons')->where('id', $employment->person_id)->update([
@@ -369,7 +458,7 @@ class EmployeeController extends Controller
 
         fclose($handle);
 
-        return redirect()->back()->with('success', "Bulk import completed: {$imported} employee(s) onboarded.");
+        return redirect()->back()->with('success', "Bulk import completed: {$imported} employee(s) onboarded with default dashboard logins (123456 / 654321 for managers).");
     }
 
     public function destroy(Request $request, string $uuid): RedirectResponse
@@ -483,7 +572,8 @@ class EmployeeController extends Controller
             'department_id' => ['required', 'integer', 'exists:departments,id'],
             'job_position_id' => ['required', 'integer', 'exists:job_positions,id'],
             'manager_employment_id' => ['nullable', 'integer', 'exists:employments,id'],
-            'create_user_account' => ['boolean'],
+            'create_user_account' => ['nullable', 'boolean'],
+            'is_manager' => ['nullable', 'boolean'],
             'redirect_to_offer_letter' => ['nullable', 'boolean'],
             'photo' => ['nullable', 'image', 'max:4096'],
             'documents' => ['nullable', 'array'],
@@ -499,6 +589,11 @@ class EmployeeController extends Controller
         if (trim((string) ($validated['employee_number'] ?? '')) === '') {
             $validated['employee_number'] = $this->sequenceService->nextEmployeeNumber((int) $validated['department_id'], (int) $validated['legal_entity_id']);
         }
+
+        $validated['create_user_account'] = array_key_exists('create_user_account', $validated)
+            ? (bool) $validated['create_user_account']
+            : true;
+        $validated['is_manager'] = ! empty($validated['is_manager']);
 
         $employment = $this->lifecycleService->hireEmployee($validated, $user->id);
 
@@ -588,17 +683,23 @@ class EmployeeController extends Controller
             ]);
         }
 
+        $loginEmail = trim((string) ($validated['work_email'] ?? '')) ?: trim((string) ($validated['personal_email'] ?? ''));
+        $defaultPwd = $validated['is_manager'] ? '654321' : '123456';
+        $roleLabel = $validated['is_manager'] ? 'Manager + ESS' : 'Employee ESS';
+        $loginNote = ($validated['create_user_account'] && $loginEmail !== '')
+            ? " · Dashboard Login ({$roleLabel}): {$loginEmail} / Password: {$defaultPwd}"
+            : '';
         $docMsg = $uploadedDocsCount > 0 ? " with {$uploadedDocsCount} encrypted document(s)" : '';
 
         if (! empty($validated['redirect_to_offer_letter'])) {
             return redirect()
                 ->route('recruitment.index', ['employment_id' => $employment->id])
-                ->with('success', "Employee {$employment->employee_number} onboarded{$docMsg}. Pre-filled Offer Letter generator below so you can send the E-Sign link.");
+                ->with('success', "Employee {$employment->employee_number} onboarded{$docMsg}{$loginNote}.");
         }
 
         return redirect()
             ->route('employees.show', $employment->uuid)
-            ->with('success', "Employee {$employment->employee_number} onboarded{$docMsg}.");
+            ->with('success', "Employee {$employment->employee_number} onboarded{$docMsg}{$loginNote}.");
     }
 
     public function show(Request $request, string $uuid): Response

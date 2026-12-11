@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Link, useForm } from "@inertiajs/vue3";
-import { ArrowLeft, Plus, Trash2, FileCheck2 } from "@lucide/vue";
+import { ArrowLeft, Plus, Trash2, FileCheck2, ShieldCheck } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
@@ -111,6 +111,8 @@ const form = useForm<{
     manager_employment_id: number | string;
     hire_date: string;
     probation_days: number;
+    create_user_account: boolean;
+    is_manager: boolean;
     redirect_to_offer_letter: boolean;
     photo: File | null;
     documents: OnboardingDocItem[];
@@ -149,6 +151,8 @@ const form = useForm<{
     manager_employment_id: "",
     hire_date: new Date().toISOString().slice(0, 10),
     probation_days: 90,
+    create_user_account: true,
+    is_manager: false,
     redirect_to_offer_letter: true,
     photo: null,
     documents: [
@@ -186,6 +190,17 @@ watch(
         }
         form.employee_number = props.nextEmployeeNumbers?.default ?? "";
     },
+);
+
+const previewLoginEmail = computed(() =>
+    (
+        form.work_email ||
+        form.personal_email ||
+        "office.email@noorstaffing.com"
+    ).trim(),
+);
+const previewDefaultPassword = computed(() =>
+    form.is_manager ? "654321" : "123456",
 );
 
 const addDocumentSlot = (): void => {
@@ -231,12 +246,12 @@ const submit = (): void => {
                     <h1
                         class="text-2xl font-bold tracking-tight text-slate-900"
                     >
-                        Hire / Onboard Employee (Full 360° Record)
+                        Hire / Onboard Employee or Manager (Full 360° Record)
                     </h1>
                     <p class="text-sm text-slate-500">
-                        Create global identity, personal & work emails, profile
-                        photo, Resume/CV & compliance documents, address,
-                        emergency contact, and country assignment.
+                        Creates global identity, office/personal emails,
+                        dashboard login credentials, profile photo, Resume/CV &
+                        compliance vault, and reporting line.
                     </p>
                 </div>
                 <div class="flex items-center gap-2">
@@ -257,12 +272,13 @@ const submit = (): void => {
                 <Card>
                     <CardHeader>
                         <CardTitle class="text-base"
-                            >1. Global Person Identity, Photo & Bio</CardTitle
+                            >1. Global Person Identity, Photo &amp;
+                            Bio</CardTitle
                         >
                         <CardDescription
-                            >Personal Email is used to dispatch the Offer Letter
-                            & Remote IT Policy E-Sign link before onboarding is
-                            finalized.</CardDescription
+                            >Work / Office Email becomes the dashboard login
+                            username; Personal Email receives the Offer Letter
+                            &amp; E-Sign link.</CardDescription
                         >
                     </CardHeader>
                     <CardContent class="space-y-3 text-sm">
@@ -348,8 +364,8 @@ const submit = (): void => {
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div>
                                 <Label
-                                    >Personal Email (For Offer Letter & E-Sign)
-                                    *</Label
+                                    >Personal Email (For Offer Letter &amp;
+                                    E-Sign) *</Label
                                 >
                                 <Input
                                     v-model="form.personal_email"
@@ -359,11 +375,14 @@ const submit = (): void => {
                                 />
                             </div>
                             <div>
-                                <Label>Work / Corporate Email (Optional)</Label>
+                                <Label
+                                    >Office / Work Email (Dashboard Login
+                                    Username)</Label
+                                >
                                 <Input
                                     v-model="form.work_email"
                                     type="email"
-                                    placeholder="name@company.com"
+                                    placeholder="name@noorstaffing.com"
                                 />
                             </div>
                         </div>
@@ -400,17 +419,17 @@ const submit = (): void => {
                     </CardContent>
                 </Card>
 
-                <!-- Card 2: Legal Entity Employment & Reporting Line -->
+                <!-- Card 2: Legal Entity Employment, Manager Role & Dashboard Login -->
                 <Card>
                     <CardHeader>
                         <CardTitle class="text-base"
-                            >2. Company, Legal Entity &amp; Department
-                            Assignment</CardTitle
+                            >2. Company, Legal Entity, Role &amp; Portal
+                            Access</CardTitle
                         >
                         <CardDescription
-                            >Employee ID auto-assigns based on the selected
-                            Subsidiary / Department sequence (manageable in Site
-                            Settings).</CardDescription
+                            >Employee ID auto-assigns by Subsidiary sequence,
+                            and dashboard credentials generate
+                            automatically.</CardDescription
                         >
                     </CardHeader>
                     <CardContent class="space-y-3 text-sm">
@@ -541,7 +560,7 @@ const submit = (): void => {
                                 />
                             </div>
                             <div>
-                                <Label>Reporting Manager</Label>
+                                <Label>Reports To (Manager)</Label>
                                 <select
                                     v-model="form.manager_employment_id"
                                     class="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"
@@ -559,8 +578,64 @@ const submit = (): void => {
                             </div>
                         </div>
 
+                        <!-- Manager Portal & Auto Dashboard Login Box -->
                         <div
-                            class="rounded-lg border border-sky-200 bg-sky-50/70 p-3 mt-2"
+                            class="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 space-y-2 text-xs"
+                        >
+                            <div
+                                class="flex flex-wrap items-center justify-between gap-2"
+                            >
+                                <label
+                                    class="inline-flex items-center gap-2 font-semibold text-emerald-950 cursor-pointer"
+                                >
+                                    <input
+                                        v-model="form.create_user_account"
+                                        type="checkbox"
+                                    />
+                                    <ShieldCheck
+                                        class="w-4 h-4 text-emerald-700"
+                                    />
+                                    <span
+                                        >Auto-create Dashboard Login
+                                        Account</span
+                                    >
+                                </label>
+                                <label
+                                    class="inline-flex items-center gap-2 font-bold text-slate-900 cursor-pointer bg-white px-2.5 py-1 rounded border border-emerald-300"
+                                >
+                                    <input
+                                        v-model="form.is_manager"
+                                        type="checkbox"
+                                    />
+                                    <span
+                                        >Onboard as Manager (Manager Portal
+                                        Access)</span
+                                    >
+                                </label>
+                            </div>
+                            <p
+                                v-if="form.create_user_account"
+                                class="text-emerald-900 font-mono"
+                            >
+                                Login Username:
+                                <strong>{{ previewLoginEmail }}</strong> ·
+                                Default Password:
+                                <strong>{{ previewDefaultPassword }}</strong>
+                                <span
+                                    class="font-sans text-emerald-800 block mt-0.5"
+                                    >(Employee/Manager can change their password
+                                    anytime inside
+                                    <strong
+                                        >My ESS → Security &amp;
+                                        Password</strong
+                                    >
+                                    after logging in.)</span
+                                >
+                            </p>
+                        </div>
+
+                        <div
+                            class="rounded-lg border border-sky-200 bg-sky-50/70 p-3"
                         >
                             <label
                                 class="flex items-start gap-2.5 text-xs font-medium text-sky-950 cursor-pointer"
@@ -572,15 +647,16 @@ const submit = (): void => {
                                 />
                                 <span>
                                     <strong
-                                        >Open Offer Letter & E-Sign Generator
-                                        immediately after saving</strong
+                                        >Open Offer Letter &amp; E-Sign
+                                        Generator immediately after
+                                        saving</strong
                                     ><br />
                                     <span class="text-sky-800"
                                         >Automatically pre-fills this employee's
-                                        Name, Personal Email, Phone, Address &
-                                        Position so you can send the 4-page
-                                        Offer Letter for digital signature right
-                                        away.</span
+                                        Name, Personal Email, Phone, Address
+                                        &amp; Position so you can send the
+                                        4-page Offer Letter for digital
+                                        signature right away.</span
                                     >
                                 </span>
                             </label>
@@ -632,7 +708,7 @@ const submit = (): void => {
                 <Card>
                     <CardHeader
                         ><CardTitle class="text-base"
-                            >4. Emergency Contact & Dependent
+                            >4. Emergency Contact &amp; Dependent
                             (Optional)</CardTitle
                         ></CardHeader
                     >
@@ -679,7 +755,7 @@ const submit = (): void => {
                     <div>
                         <CardTitle class="text-base flex items-center gap-2">
                             <FileCheck2 class="w-4 h-4 text-emerald-600" />
-                            5. Resume / CV & Onboarding Documents (Encrypted
+                            5. Resume / CV &amp; Onboarding Documents (Encrypted
                             Vault Upload)
                         </CardTitle>
                         <CardDescription
