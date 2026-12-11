@@ -380,8 +380,10 @@ class OfferLetterDocumentService
             throw new \RuntimeException('A valid recipient email address is required.');
         }
 
-        $cfg = array_merge($this->defaultTemplateSettings(), $this->settingsService->allSettings());
-        $this->configureRuntimeMailer($cfg);
+        $cfg = array_merge(
+            $this->defaultTemplateSettings(),
+            app(\App\Domains\Administration\Services\RuntimeMailerService::class)->configureFromSettings(),
+        );
 
         $parseEmails = static function (?string $raw): array {
             if ($raw === null || trim($raw) === '') {

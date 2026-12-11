@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Domains\Payroll\Services;
 
+use App\Domains\Administration\Services\RuntimeMailerService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\Organization\Models\LegalEntity;
 use App\Mail\PayslipStatementMail;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -19,6 +19,7 @@ class PayslipDocumentService
 {
     public function __construct(
         private readonly SystemSettingsService $settingsService,
+        private readonly RuntimeMailerService $mailerService,
     ) {}
 
     /**
@@ -31,10 +32,13 @@ class PayslipDocumentService
         return DB::transaction(function () use ($employment, $actorUserId, $input): string {
             $cfg = $this->settingsService->allSettings();
             $orgPrefix = strtoupper(trim((string) ($cfg['org_prefix'] ?? 'NSG')));
+            if ($orgPrefix === '') {
+                $orgPrefix = 'NSG';
+            }
 
             /** @var LegalEntity $entity */
             $entity = LegalEntity::findOrFail($employment->legal_entity_id);
-            $monthLabel = trim($input['month_label']); // e.g., "Oct-24" or "Dec-26"
+            $monthLabel = trim($input['month_label']);
             $checkDate = CarbonImmutable::parse($input['check_date']);
             $periodCode = $checkDate->format('Y-m');
 
@@ -328,8 +332,7 @@ class PayslipDocumentService
             throw new \RuntimeException("Employee {$payslip->employee_number} ({$payslip->first_name}) does not have a valid email address.");
         }
 
-        $cfg = $this->settingsService->allSettings();
-        $this->configureRuntimeMailer($cfg);
+        $cfg = $this->mailerService->configureFromSettings();
 
         $fullName = trim("{$payslip->first_name} {$payslip->last_name}");
         $replacements = [
@@ -356,7 +359,7 @@ class PayslipDocumentService
 
         $pdfBinary = $bundle['pdf']->output();
 
-        Mail::to($recipient)->send(new PayslipStatementMail(
+        Mail::mailer('smtp')->to($recipient)->send(new PayslipStatementMail(
             subjectLine: $subject,
             bodyText: $body,
             pdfBytes: $pdfBinary,
@@ -364,28 +367,5 @@ class PayslipDocumentService
         ));
 
         return $recipient;
-    }
-
-    /**
-     * @param  array<string, string>  $cfg
-     */
-    private function configureRuntimeMailer(array $cfg): void
-    {
-        $host = trim((string) ($cfg['smtp_host'] ?? ''));
-        if ($host !== '' && $host !== 'smtp.mailtrap.io') {
-            Config::set('mail.default', 'smtp');
-            Config::set('mail.mailers.smtp.host', $host);
-            Config::set('mail.mailers.smtp.port', (int) ($cfg['smtp_port'] ?? 587));
-            Config::set('mail.mailers.smtp.encryption', ($cfg['smtp_encryption'] ?? 'tls') === 'none' ? null : ($cfg['smtp_encryption'] ?? 'tls'));
-            Config::set('mail.mailers.smtp.username', $cfg['smtp_username'] ?? null);
-            Config::set('mail.mailers.smtp.password', $cfg['smtp_password'] ?? null);
-        }
-
-        if (! empty($cfg['smtp_from_address'])) {
-            Config::set('mail.from.address', $cfg['smtp_from_address']);
-        }
-        if (! empty($cfg['smtp_from_name'])) {
-            Config::set('mail.from.name', $cfg['smtp_from_name']);
-        }
     }
 }

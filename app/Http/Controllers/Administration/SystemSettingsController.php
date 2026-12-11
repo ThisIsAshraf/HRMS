@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Administration;
 
+use App\Domains\Administration\Services\RuntimeMailerService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
@@ -12,7 +13,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
@@ -21,12 +21,14 @@ use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
 
 class SystemSettingsController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SystemSettingsService $settingsService,
+        private readonly RuntimeMailerService $mailerService,
     ) {}
 
     public function index(Request $request): Response
@@ -126,9 +128,9 @@ class SystemSettingsController extends Controller
 
         $logo = $request->file('logo');
         if ($logo instanceof UploadedFile) {
-            $filename = 'brand-logo-'.Str::random(8).'.'.$logo->getClientOriginalExtension();
+            $filename = 'brand-logo-' . Str::random(8) . '.' . $logo->getClientOriginalExtension();
             $logo->storeAs('branding', $filename, 'public');
-            $pairs['logo_url'] = '/storage/branding/'.$filename;
+            $pairs['logo_url'] = '/storage/branding/' . $filename;
         }
 
         $this->settingsService->upsertMany('branding', $pairs);
@@ -252,12 +254,12 @@ class SystemSettingsController extends Controller
         ]);
 
         $pairs = [
-            'smtp_host' => $validated['smtp_host'],
+            'smtp_host' => trim($validated['smtp_host']),
             'smtp_port' => (string) $validated['smtp_port'],
             'smtp_encryption' => $validated['smtp_encryption'],
-            'smtp_username' => $validated['smtp_username'] ?? '',
-            'smtp_from_address' => $validated['smtp_from_address'],
-            'smtp_from_name' => $validated['smtp_from_name'],
+            'smtp_username' => trim((string) ($validated['smtp_username'] ?? '')),
+            'smtp_from_address' => trim($validated['smtp_from_address']),
+            'smtp_from_name' => trim($validated['smtp_from_name']),
             'email_signature_enabled' => $validated['email_signature_enabled'] ?? '1',
             'email_signature_modules' => (string) json_encode($validated['email_signature_modules'] ?? []),
             'email_signature_closing' => $validated['email_signature_closing'] ?? '',
@@ -272,7 +274,7 @@ class SystemSettingsController extends Controller
 
         $encrypted = [];
         if (! empty($validated['smtp_password']) && $validated['smtp_password'] !== '••••••••') {
-            $pairs['smtp_password'] = $validated['smtp_password'];
+            $pairs['smtp_password'] = str_replace(' ', '', trim($validated['smtp_password']));
             $encrypted[] = 'smtp_password';
         }
 
@@ -291,20 +293,24 @@ class SystemSettingsController extends Controller
             'test_recipient' => ['required', 'email'],
         ]);
 
-        $cfg = $this->settingsService->allSettings();
-        Config::set('mail.default', 'array');
-        Config::set('mail.from.address', $cfg['smtp_from_address']);
-        Config::set('mail.from.name', $cfg['smtp_from_name']);
+        try {
+            $cfg = $this->mailerService->configureFromSettings();
 
-        $sigBlock = ($cfg['email_signature_enabled'] ?? '1') === '1'
-            ? "\n\n--\n{$cfg['email_signature_closing']}\n{$cfg['email_signature_name']} | {$cfg['email_signature_title']}\n{$cfg['email_signature_company']} ({$cfg['email_signature_email']})"
-            : '';
+            $sigBlock = ($cfg['email_signature_enabled'] ?? '1') === '1'
+                ? "\n\n--\n{$cfg['email_signature_closing']}\n{$cfg['email_signature_name']} | {$cfg['email_signature_title']}\n{$cfg['email_signature_company']} ({$cfg['email_signature_email']})"
+                : '';
 
-        Mail::raw("Test email from {$cfg['site_title']} ({$cfg['smtp_host']}:{$cfg['smtp_port']}).{$sigBlock}", static function ($msg) use ($validated, $cfg): void {
-            $msg->to($validated['test_recipient'])->subject("{$cfg['site_title']} — SMTP Verification");
-        });
+            Mail::mailer('smtp')->raw(
+                "Live SMTP test email from {$cfg['site_title']} via {$cfg['smtp_host']}:{$cfg['smtp_port']}.{$sigBlock}",
+                static function ($msg) use ($validated, $cfg): void {
+                    $msg->to($validated['test_recipient'])->subject("{$cfg['site_title']} — Live SMTP Verification");
+                }
+            );
 
-        return redirect()->back()->with('success', "Test email dispatched to {$validated['test_recipient']}.");
+            return redirect()->back()->with('success', "Real SMTP test email sent via {$cfg['smtp_host']}:{$cfg['smtp_port']} to {$validated['test_recipient']}.");
+        } catch (Throwable $e) {
+            return redirect()->back()->with('error', "SMTP Connection/Delivery Failed: {$e->getMessage()}");
+        }
     }
 
     public function storeApiClient(Request $request): RedirectResponse
@@ -329,8 +335,8 @@ class SystemSettingsController extends Controller
         ]);
 
         $prefix = strtolower(trim((string) ($this->settingsService->allSettings()['org_prefix'] ?? 'hrms')));
-        $plainKey = "{$prefix}_live_".Str::random(36);
-        $webhookSecret = ! empty($validated['webhook_url']) ? 'whsec_'.Str::random(32) : null;
+        $plainKey = "{$prefix}_live_" . Str::random(36);
+        $webhookSecret = ! empty($validated['webhook_url']) ? 'whsec_' . Str::random(32) : null;
         $scopesArray = array_values(array_filter(array_map('trim', explode(',', $validated['scopes']))));
 
         $meta = [
@@ -367,7 +373,7 @@ class SystemSettingsController extends Controller
             $insert['rate_limit_per_min'] = (int) ($validated['rate_limit'] ?? 120);
         }
         if (Schema::hasColumn('api_clients', 'expires_at')) {
-            $insert['expires_at'] = ! empty($validated['expires_at']) ? $validated['expires_at'].' 23:59:59' : null;
+            $insert['expires_at'] = ! empty($validated['expires_at']) ? $validated['expires_at'] . ' 23:59:59' : null;
         }
         if (Schema::hasColumn('api_clients', 'webhook_url')) {
             $insert['webhook_url'] = $validated['webhook_url'] ?? null;
@@ -404,6 +410,7 @@ class SystemSettingsController extends Controller
 
         return redirect()->back()->with('success', "Webhook test dispatched ({$result['status']}).");
     }
+
     public function toggleApiClient(Request $request, string $uuid): RedirectResponse
     {
         /** @var User $user */
@@ -507,7 +514,7 @@ class SystemSettingsController extends Controller
         $dump = [];
         foreach ($tables as $t) {
             if (Schema::hasTable($t)) {
-                $dump[$t] = DB::table($t)->get()->map(static fn ($r): array => (array) $r)->all();
+                $dump[$t] = DB::table($t)->get()->map(static fn($r): array => (array) $r)->all();
             }
         }
 
