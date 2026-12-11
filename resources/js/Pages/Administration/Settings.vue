@@ -16,7 +16,20 @@ const props = defineProps<{
     branches?: Array<{ id: number; code: string; name: string; timezone: string; legal_entity_code: string }>;
     currencies?: Array<{ id: number; code: string; name: string; symbol: string }>;
     roles?: Array<{ id: number; code: string; name: string }>;
-    apiClients: Array<{ id: number; uuid: string; name: string; key_prefix: string; scopes: string; expires_at: string | null; is_active: boolean; created_at: string }>;
+    apiClients: Array<{
+        id: number;
+        uuid: string;
+        name: string;
+        system_type?: string | null;
+        key_prefix: string;
+        scopes: string;
+        legal_entity_ids?: string | null;
+        webhook_url?: string | null;
+        last_webhook_status?: string | null;
+        expires_at: string | null;
+        is_active: boolean;
+        created_at: string;
+    }>;
     apiLogs?: Array<{ id: number; action: string; auditable_type: string; occurred_at: string }>;
     ssoProviders: Array<{ id: number; uuid: string; provider_key: string; display_name: string; client_id: string; issuer_or_tenant_url: string | null; is_active: boolean }>;
     backups: Array<{ id: number; uuid: string; backup_label: string; checksum_sha256: string; status: string; completed_at: string }>;
@@ -38,7 +51,6 @@ const tabTitles: Record<string, string> = {
     backup: 'Settings: Backup & Recovery',
 };
 
-// 1. BRANDING & THEME
 const brandingForm = useForm<{
     site_title: string;
     site_subtitle: string;
@@ -77,7 +89,6 @@ const brandingForm = useForm<{
     logo: null,
 });
 
-// 2. DATE & MULTI-TIMEZONE
 const entityTzMap = ref<Record<string, string>>(
     Object.fromEntries((props.legalEntities ?? []).map((le) => [String(le.id), le.timezone]))
 );
@@ -110,7 +121,6 @@ const livePreviewTime = computed(() => {
     }
 });
 
-// 3. CURRENCY & EXCHANGE RATES
 const parsedRates = (): Record<string, string> => {
     try {
         const obj = JSON.parse(props.settings.exchange_rates || '{}') as Record<string, number | string>;
@@ -125,7 +135,6 @@ const currencyForm = useForm({
     exchange_rates: parsedRates(),
 });
 
-// 4. PAGES & PAGINATION
 const modulesForm = useForm({
     per_page: Number(props.settings.per_page ?? 15),
     module_organization: props.settings.module_organization ?? '1',
@@ -145,7 +154,6 @@ const modulesForm = useForm({
     label_reports: props.settings.label_reports ?? 'Reports & Analytics',
 });
 
-// 5. SMTP & CORPORATE EMAIL SIGNATURE
 const parsedSigModules = (): string[] => {
     try {
         const arr = JSON.parse(props.settings.email_signature_modules || '[]');
@@ -176,32 +184,69 @@ const smtpForm = useForm({
 });
 const testEmailForm = useForm({ test_recipient: 'admin@noorstaffing.com' });
 
-// 6. API KEYS & RBAC
 const availableScopes = [
+    { key: 'org:read', desc: 'Read Entities, Branches, Departments & Cost Centres (ERP/POS/WMS)' },
     { key: 'employees:read', desc: 'Read Employee, Branch & Department Directory' },
     { key: 'employees:write', desc: 'Create & Update Employees' },
-    { key: 'payroll:read', desc: 'Read Compensation, Runs & Payslips' },
-    { key: 'payroll:write', desc: 'Calculate & Finalize Payroll Runs' },
+    { key: 'attendance:read', desc: 'Read Shifts & Attendance Punch Records (POS/Mobile)' },
+    { key: 'attendance:write', desc: 'Submit Clock-In/Out & Bulk Terminal Punches (POS/Mobile)' },
+    { key: 'leave:read', desc: 'Read Leave Balances & Leave Requests (Mobile/ESS)' },
+    { key: 'leave:write', desc: 'Submit Leave Requests via API (Mobile/ESS)' },
     { key: 'leave:approve', desc: 'Read & Approve Leave and Attendance' },
+    { key: 'payroll:read', desc: 'Read Compensation, Runs & Payslips (ERP/Accounting)' },
+    { key: 'payroll:write', desc: 'Calculate & Finalize Payroll Runs' },
     { key: 'recruitment:write', desc: 'Manage Job Requisitions, Candidates & Offers' },
+    { key: 'expenses:read', desc: 'Read Expense Claims (ERP/Inventory)' },
+    { key: 'expenses:write', desc: 'Submit Expense Claims via API (ERP/Inventory/Mobile)' },
     { key: 'expenses:approve', desc: 'Approve Expense Reimbursements' },
     { key: 'reports:export', desc: 'Export Workforce Analytics & Compliance Reports' },
 ];
-const selectedScopes = ref<string[]>(['employees:read', 'payroll:read', 'reports:export']);
+const selectedScopes = ref<string[]>(['org:read', 'employees:read', 'attendance:read', 'attendance:write', 'leave:read', 'payroll:read', 'expenses:read']);
+const selectedEntityIds = ref<number[]>([]);
+const selectedWebhookEvents = ref<string[]>(['attendance.punched', 'expense.submitted']);
+
+const applySystemPreset = (type: string): void => {
+    apiForm.system_type = type;
+    if (type === 'erp') {
+        selectedScopes.value = ['org:read', 'employees:read', 'payroll:read', 'expenses:read', 'expenses:write'];
+        selectedWebhookEvents.value = ['expense.submitted'];
+    } else if (type === 'mobile') {
+        selectedScopes.value = ['employees:read', 'attendance:read', 'attendance:write', 'leave:read', 'leave:write', 'expenses:write'];
+        selectedWebhookEvents.value = ['attendance.punched', 'expense.submitted'];
+    } else if (type === 'pos') {
+        selectedScopes.value = ['org:read', 'employees:read', 'attendance:read', 'attendance:write'];
+        selectedWebhookEvents.value = ['attendance.punched'];
+    } else if (type === 'inventory') {
+        selectedScopes.value = ['org:read', 'employees:read', 'expenses:read', 'expenses:write'];
+        selectedWebhookEvents.value = ['expense.submitted'];
+    } else {
+        selectedScopes.value = ['org:read', 'employees:read', 'attendance:read', 'attendance:write', 'leave:read', 'payroll:read', 'expenses:read'];
+        selectedWebhookEvents.value = ['*'];
+    }
+};
 
 const apiForm = useForm({
     name: '',
+    system_type: 'universal',
     role_name: props.roles?.[0]?.name ?? 'Global Super Admin',
     rate_limit: 120,
     ip_allowlist: '',
     expires_at: '',
-    scopes: 'employees:read,payroll:read,reports:export',
+    webhook_url: '',
+    legal_entity_ids: [] as number[],
+    webhook_events: [] as string[],
+    scopes: 'org:read,employees:read,attendance:read,attendance:write,leave:read,payroll:read,expenses:read',
 });
 
 const submitApiForm = (): void => {
     apiForm.scopes = selectedScopes.value.join(',');
+    apiForm.legal_entity_ids = selectedEntityIds.value;
+    apiForm.webhook_events = selectedWebhookEvents.value;
     apiForm.post('/administration/settings/api-clients', {
-        onSuccess: () => apiForm.reset('name', 'ip_allowlist', 'expires_at'),
+        onSuccess: () => {
+            apiForm.reset('name', 'ip_allowlist', 'expires_at', 'webhook_url');
+            selectedEntityIds.value = [];
+        },
     });
 };
 
@@ -221,7 +266,6 @@ const parseClientMeta = (raw: string): { role: string; rate_limit: number; count
     }
 };
 
-// 7. SSO
 const ssoForm = useForm({
     provider_key: 'google',
     display_name: 'Google Workspace SSO',
@@ -230,7 +274,6 @@ const ssoForm = useForm({
     issuer_or_tenant_url: 'https://accounts.google.com',
 });
 
-// 8. BACKUP & RECOVERY
 const backupForm = useForm({
     backup_label: `nsg_hrms_backup_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`,
 });
@@ -263,21 +306,21 @@ const scheduleForm = useForm({
                             <CardTitle class="text-base">Branding, Global ID Prefix & Sidebar Theme</CardTitle>
                             <CardDescription>Controls sidebar identity, login screen copy, and generated Employee/Document ID prefixes.</CardDescription>
                         </div>
-                        <Button type="submit" :disabled="brandingForm.processing">Save Branding & Theme</Button>
+                        <Button :disabled="brandingForm.processing" type="submit">Save Branding & Theme</Button>
                     </CardHeader>
                     <CardContent class="space-y-4">
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
                                 <Label>Application Title *</Label>
-                                <Input v-model="brandingForm.site_title" class="mt-1" required />
+                                <Input class="mt-1" required v-model="brandingForm.site_title"/>
                             </div>
                             <div>
                                 <Label>Subtitle / Tagline *</Label>
-                                <Input v-model="brandingForm.site_subtitle" class="mt-1" required />
+                                <Input class="mt-1" required v-model="brandingForm.site_subtitle"/>
                             </div>
                             <div>
                                 <Label>Global Organization ID & Document Prefix</Label>
-                                <Input v-model="brandingForm.org_prefix" class="mt-1 font-mono uppercase" placeholder="NSG" />
+                                <Input class="mt-1 font-mono uppercase" placeholder="NSG" v-model="brandingForm.org_prefix"/>
                                 <p class="mt-1 text-[11px] font-mono text-rose-700">
                                     {{ brandingForm.org_prefix || 'NSG' }}-EMP-10001 · {{ brandingForm.org_prefix || 'NSG' }}-PAY-2026-0001 · {{ brandingForm.org_prefix || 'NSG' }}-REQ-2026-0001
                                 </p>
@@ -287,11 +330,11 @@ const scheduleForm = useForm({
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
                                 <Label>Login Page Headline</Label>
-                                <Input v-model="brandingForm.login_headline" class="mt-1" />
+                                <Input class="mt-1" v-model="brandingForm.login_headline"/>
                             </div>
                             <div>
                                 <Label>Login Security Footer Note</Label>
-                                <Input v-model="brandingForm.login_footer" class="mt-1" />
+                                <Input class="mt-1" v-model="brandingForm.login_footer"/>
                             </div>
                         </div>
 
@@ -300,7 +343,6 @@ const scheduleForm = useForm({
                             <textarea v-model="brandingForm.login_subtitle" rows="2" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"></textarea>
                         </div>
 
-                        <!-- Logo Display & Dimensions -->
                         <div class="rounded-lg border p-4 space-y-3 bg-slate-50/50">
                             <div class="flex items-center justify-between">
                                 <div>
@@ -320,11 +362,11 @@ const scheduleForm = useForm({
                             <div class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
                                 <div>
                                     <Label>Logo Max Height (px)</Label>
-                                    <Input v-model="brandingForm.logo_max_height" type="number" min="16" max="160" class="mt-1" />
+                                    <Input class="mt-1" max="160" min="16" type="number" v-model="brandingForm.logo_max_height"/>
                                 </div>
                                 <div>
                                     <Label>Logo Max Width (px)</Label>
-                                    <Input v-model="brandingForm.logo_max_width" type="number" min="24" max="400" class="mt-1" />
+                                    <Input class="mt-1" max="400" min="24" type="number" v-model="brandingForm.logo_max_width"/>
                                 </div>
                                 <div v-if="settings.logo_url" class="flex items-center gap-2">
                                     <img :src="settings.logo_url" alt="Current Logo" class="h-10 rounded border bg-white p-1" />
@@ -334,32 +376,31 @@ const scheduleForm = useForm({
                                 </div>
                                 <div>
                                     <Label>Upload New Logo (PNG, SVG, JPG)</Label>
-                                    <FileDropzone v-model="brandingForm.logo" accept="image/*" label="Upload Company Logo" hint="PNG, SVG, JPG, WebP" compact />
+                                    <FileDropzone accept="image/*" compact hint="PNG, SVG, JPG, WebP" label="Upload Company Logo" v-model="brandingForm.logo"/>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- Sidebar & Active Theme Colors -->
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
                                 <Label>Sidebar Background</Label>
                                 <div class="mt-1 flex items-center gap-2">
                                     <input v-model="brandingForm.sidebar_color" type="color" class="h-9 w-16 rounded border cursor-pointer" />
-                                    <Input v-model="brandingForm.sidebar_color" class="font-mono text-xs" />
+                                    <Input class="font-mono text-xs" v-model="brandingForm.sidebar_color"/>
                                 </div>
                             </div>
                             <div>
                                 <Label>Text & Icon Color</Label>
                                 <div class="mt-1 flex items-center gap-2">
                                     <input v-model="brandingForm.sidebar_text_color" type="color" class="h-9 w-16 rounded border cursor-pointer" />
-                                    <Input v-model="brandingForm.sidebar_text_color" class="font-mono text-xs" />
+                                    <Input class="font-mono text-xs" v-model="brandingForm.sidebar_text_color"/>
                                 </div>
                             </div>
                             <div>
                                 <Label>Active Link Highlight</Label>
                                 <div class="mt-1 flex items-center gap-2">
                                     <input v-model="brandingForm.primary_color" type="color" class="h-9 w-16 rounded border cursor-pointer" />
-                                    <Input v-model="brandingForm.primary_color" class="font-mono text-xs" />
+                                    <Input class="font-mono text-xs" v-model="brandingForm.primary_color"/>
                                 </div>
                             </div>
                         </div>
@@ -367,11 +408,11 @@ const scheduleForm = useForm({
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
                                 <Label>Global Top Announcement Banner (Optional)</Label>
-                                <Input v-model="brandingForm.ess_banner_text" class="mt-1" placeholder="e.g. Year-end payroll cutoff is Dec 24 at 5:00 PM." />
+                                <Input class="mt-1" placeholder="e.g. Year-end payroll cutoff is Dec 24 at 5:00 PM." v-model="brandingForm.ess_banner_text"/>
                             </div>
                             <div>
                                 <Label>Footer Text</Label>
-                                <Input v-model="brandingForm.footer_text" class="mt-1" />
+                                <Input class="mt-1" v-model="brandingForm.footer_text"/>
                             </div>
                         </div>
                     </CardContent>
@@ -427,13 +468,12 @@ const scheduleForm = useForm({
                             <strong>Current Active Preview:</strong> <span class="font-mono">{{ livePreviewTime }}</span>
                         </div>
 
-                        <!-- Multi-Country Legal Entity Timezones -->
                         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2">
                             <div class="space-y-2">
                                 <p class="text-xs font-bold uppercase tracking-wider text-slate-600">Country Legal Entity Timezones</p>
                                 <div v-for="le in legalEntities ?? []" :key="le.id" class="flex items-center justify-between gap-2 p-2.5 rounded border bg-white text-xs">
                                     <span><strong>{{ le.code }}</strong> · {{ le.legal_name }} ({{ le.country_name }})</span>
-                                    <Input v-model="dtForm.entity_timezones[String(le.id)]" class="w-48 h-7 text-xs font-mono" />
+                                    <Input class="w-48 h-7 text-xs font-mono" v-model="dtForm.entity_timezones[String(le.id)]"/>
                                 </div>
                             </div>
 
@@ -441,7 +481,7 @@ const scheduleForm = useForm({
                                 <p class="text-xs font-bold uppercase tracking-wider text-slate-600">Branch Office Timezones</p>
                                 <div v-for="br in branches ?? []" :key="br.id" class="flex items-center justify-between gap-2 p-2.5 rounded border bg-white text-xs">
                                     <span><strong>{{ br.code }}</strong> · {{ br.name }} ({{ br.legal_entity_code }})</span>
-                                    <Input v-model="dtForm.branch_timezones[String(br.id)]" class="w-48 h-7 text-xs font-mono" />
+                                    <Input class="w-48 h-7 text-xs font-mono" v-model="dtForm.branch_timezones[String(br.id)]"/>
                                 </div>
                             </div>
                         </div>
@@ -470,7 +510,7 @@ const scheduleForm = useForm({
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                             <div v-for="(rate, code) in currencyForm.exchange_rates" :key="code" class="p-3 rounded border bg-slate-50 flex items-center justify-between">
                                 <span class="font-bold">1 {{ currencyForm.base_reporting_currency }} = {{ code }}</span>
-                                <Input v-model="currencyForm.exchange_rates[code]" type="number" step="0.0001" class="w-32 h-8 text-xs font-mono" />
+                                <Input class="w-32 h-8 text-xs font-mono" step="0.0001" type="number" v-model="currencyForm.exchange_rates[code]"/>
                             </div>
                         </div>
                     </CardContent>
@@ -487,33 +527,33 @@ const scheduleForm = useForm({
                     <form class="space-y-4" @submit.prevent="modulesForm.post('/administration/settings/modules')">
                         <div class="max-w-xs">
                             <Label>Global Rows Per Page (Pagination Size)</Label>
-                            <Input v-model="modulesForm.per_page" type="number" min="5" max="100" class="mt-1" required />
+                            <Input class="mt-1" max="100" min="5" required type="number" v-model="modulesForm.per_page"/>
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                             <div class="p-3 rounded border bg-slate-50 flex items-center justify-between gap-2">
                                 <label class="flex items-center gap-2 font-semibold"><input type="checkbox" :checked="modulesForm.module_organization === '1'" @change="modulesForm.module_organization = ($event.target as HTMLInputElement).checked ? '1' : '0'" /> Organization</label>
-                                <Input v-model="modulesForm.label_organization" class="w-56 h-8 text-xs" />
+                                <Input class="w-56 h-8 text-xs" v-model="modulesForm.label_organization"/>
                             </div>
                             <div class="p-3 rounded border bg-slate-50 flex items-center justify-between gap-2">
                                 <label class="flex items-center gap-2 font-semibold"><input type="checkbox" :checked="modulesForm.module_employees === '1'" @change="modulesForm.module_employees = ($event.target as HTMLInputElement).checked ? '1' : '0'" /> Employees</label>
-                                <Input v-model="modulesForm.label_employees" class="w-56 h-8 text-xs" />
+                                <Input class="w-56 h-8 text-xs" v-model="modulesForm.label_employees"/>
                             </div>
                             <div class="p-3 rounded border bg-slate-50 flex items-center justify-between gap-2">
                                 <label class="flex items-center gap-2 font-semibold"><input type="checkbox" :checked="modulesForm.module_leave_attendance === '1'" @change="modulesForm.module_leave_attendance = ($event.target as HTMLInputElement).checked ? '1' : '0'" /> Leave & Attendance</label>
-                                <Input v-model="modulesForm.label_leave_attendance" class="w-56 h-8 text-xs" />
+                                <Input class="w-56 h-8 text-xs" v-model="modulesForm.label_leave_attendance"/>
                             </div>
                             <div class="p-3 rounded border bg-slate-50 flex items-center justify-between gap-2">
                                 <label class="flex items-center gap-2 font-semibold"><input type="checkbox" :checked="modulesForm.module_payroll === '1'" @change="modulesForm.module_payroll = ($event.target as HTMLInputElement).checked ? '1' : '0'" /> Payroll</label>
-                                <Input v-model="modulesForm.label_payroll" class="w-56 h-8 text-xs" />
+                                <Input class="w-56 h-8 text-xs" v-model="modulesForm.label_payroll"/>
                             </div>
                             <div class="p-3 rounded border bg-slate-50 flex items-center justify-between gap-2">
                                 <label class="flex items-center gap-2 font-semibold"><input type="checkbox" :checked="modulesForm.module_recruitment === '1'" @change="modulesForm.module_recruitment = ($event.target as HTMLInputElement).checked ? '1' : '0'" /> Recruitment</label>
-                                <Input v-model="modulesForm.label_recruitment" class="w-56 h-8 text-xs" />
+                                <Input class="w-56 h-8 text-xs" v-model="modulesForm.label_recruitment"/>
                             </div>
                             <div class="p-3 rounded border bg-slate-50 flex items-center justify-between gap-2">
                                 <label class="flex items-center gap-2 font-semibold"><input type="checkbox" :checked="modulesForm.module_talent_expenses === '1'" @change="modulesForm.module_talent_expenses = ($event.target as HTMLInputElement).checked ? '1' : '0'" /> Talent & Expenses</label>
-                                <Input v-model="modulesForm.label_talent_expenses" class="w-56 h-8 text-xs" />
+                                <Input class="w-56 h-8 text-xs" v-model="modulesForm.label_talent_expenses"/>
                             </div>
                         </div>
                         <Button type="submit">Save Page & Pagination Settings</Button>
@@ -531,8 +571,8 @@ const scheduleForm = useForm({
                         </CardHeader>
                         <CardContent class="space-y-3">
                             <div class="grid grid-cols-2 gap-3">
-                                <div><Label>SMTP Host *</Label><Input v-model="smtpForm.smtp_host" class="mt-1" required /></div>
-                                <div><Label>Port *</Label><Input v-model="smtpForm.smtp_port" type="number" class="mt-1" required /></div>
+                                <div><Label>SMTP Host *</Label><Input class="mt-1" required v-model="smtpForm.smtp_host"/></div>
+                                <div><Label>Port *</Label><Input class="mt-1" required type="number" v-model="smtpForm.smtp_port"/></div>
                             </div>
                             <div class="grid grid-cols-3 gap-3">
                                 <div>
@@ -543,12 +583,12 @@ const scheduleForm = useForm({
                                         <option value="none">None</option>
                                     </select>
                                 </div>
-                                <div><Label>SMTP Username</Label><Input v-model="smtpForm.smtp_username" class="mt-1" /></div>
-                                <div><Label>SMTP Password / App Password</Label><Input v-model="smtpForm.smtp_password" type="password" class="mt-1" /></div>
+                                <div><Label>SMTP Username</Label><Input class="mt-1" v-model="smtpForm.smtp_username"/></div>
+                                <div><Label>SMTP Password / App Password</Label><Input class="mt-1" type="password" v-model="smtpForm.smtp_password"/></div>
                             </div>
                             <div class="grid grid-cols-2 gap-3">
-                                <div><Label>From Email Address *</Label><Input v-model="smtpForm.smtp_from_address" type="email" class="mt-1" required /></div>
-                                <div><Label>From Display Name *</Label><Input v-model="smtpForm.smtp_from_name" class="mt-1" required /></div>
+                                <div><Label>From Email Address *</Label><Input class="mt-1" required type="email" v-model="smtpForm.smtp_from_address"/></div>
+                                <div><Label>From Display Name *</Label><Input class="mt-1" required v-model="smtpForm.smtp_from_name"/></div>
                             </div>
                         </CardContent>
                     </Card>
@@ -570,29 +610,29 @@ const scheduleForm = useForm({
                         <CardContent class="space-y-3 text-xs">
                             <div>
                                 <Label>Closing Line (Optional)</Label>
-                                <Input v-model="smtpForm.email_signature_closing" class="mt-1" />
+                                <Input class="mt-1" v-model="smtpForm.email_signature_closing"/>
                             </div>
                             <div class="grid grid-cols-2 gap-3">
-                                <div><Label>Sender Full Name</Label><Input v-model="smtpForm.email_signature_name" class="mt-1" /></div>
-                                <div><Label>Job Title / Designation</Label><Input v-model="smtpForm.email_signature_title" class="mt-1" /></div>
+                                <div><Label>Sender Full Name</Label><Input class="mt-1" v-model="smtpForm.email_signature_name"/></div>
+                                <div><Label>Job Title / Designation</Label><Input class="mt-1" v-model="smtpForm.email_signature_title"/></div>
                             </div>
                             <div class="grid grid-cols-2 gap-3">
-                                <div><Label>Company / Entity Header</Label><Input v-model="smtpForm.email_signature_company" class="mt-1" /></div>
+                                <div><Label>Company / Entity Header</Label><Input class="mt-1" v-model="smtpForm.email_signature_company"/></div>
                                 <div>
                                     <Label>Company Text Color</Label>
                                     <div class="mt-1 flex items-center gap-2">
                                         <input v-model="smtpForm.email_signature_color" type="color" class="h-8 w-14 rounded border" />
-                                        <Input v-model="smtpForm.email_signature_color" class="font-mono" />
+                                        <Input class="font-mono" v-model="smtpForm.email_signature_color"/>
                                     </div>
                                 </div>
                             </div>
                             <div class="grid grid-cols-2 gap-3">
-                                <div><Label>Signature Email</Label><Input v-model="smtpForm.email_signature_email" class="mt-1" /></div>
-                                <div><Label>Direct Line / Phone</Label><Input v-model="smtpForm.email_signature_phone" class="mt-1" /></div>
+                                <div><Label>Signature Email</Label><Input class="mt-1" v-model="smtpForm.email_signature_email"/></div>
+                                <div><Label>Direct Line / Phone</Label><Input class="mt-1" v-model="smtpForm.email_signature_phone"/></div>
                             </div>
                             <div>
                                 <Label>Additional Footer Note / Address (Optional)</Label>
-                                <Input v-model="smtpForm.email_signature_footer" class="mt-1" />
+                                <Input class="mt-1" v-model="smtpForm.email_signature_footer"/>
                             </div>
                         </CardContent>
                     </Card>
@@ -605,9 +645,9 @@ const scheduleForm = useForm({
                             <form class="space-y-3" @submit.prevent="testEmailForm.post('/administration/settings/smtp/test')">
                                 <div>
                                     <Label>Recipient Email for Testing</Label>
-                                    <Input v-model="testEmailForm.test_recipient" type="email" class="mt-1" required />
+                                    <Input class="mt-1" required type="email" v-model="testEmailForm.test_recipient"/>
                                 </div>
-                                <Button type="submit" variant="outline" class="w-full">Send Real Test Email</Button>
+                                <Button class="w-full" type="submit" variant="outline">Send Real Test Email</Button>
                             </form>
                         </CardContent>
                     </Card>
@@ -638,9 +678,9 @@ const scheduleForm = useForm({
                             <option value="microsoft">Microsoft Entra ID</option>
                             <option value="okta">Okta OIDC</option>
                         </select>
-                        <Input v-model="ssoForm.display_name" placeholder="Display Name" required />
-                        <Input v-model="ssoForm.client_id" placeholder="Client ID" required />
-                        <Input v-model="ssoForm.client_secret" type="password" placeholder="Client Secret" required />
+                        <Input placeholder="Display Name" required v-model="ssoForm.display_name"/>
+                        <Input placeholder="Client ID" required v-model="ssoForm.client_id"/>
+                        <Input placeholder="Client Secret" required type="password" v-model="ssoForm.client_secret"/>
                         <Button type="submit">Save SSO Provider</Button>
                     </form>
 
@@ -653,16 +693,28 @@ const scheduleForm = useForm({
                 </CardContent>
             </Card>
 
-            <!-- 7. API KEYS & RBAC + TELEMETRY -->
+            <!-- 7. API KEYS & RBAC + EXTERNAL INTEGRATIONS + TELEMETRY -->
             <div v-if="activeTab === 'api'" class="space-y-6">
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <Card>
-                        <CardHeader><CardTitle class="text-base">Generate New API Key</CardTitle></CardHeader>
+                        <CardHeader><CardTitle class="text-base">Generate New API & Integration Client Key</CardTitle></CardHeader>
                         <CardContent>
                             <form class="space-y-3 text-xs" @submit.prevent="submitApiForm">
-                                <div>
-                                    <Label>Integration / Client Name *</Label>
-                                    <Input v-model="apiForm.name" class="mt-1" placeholder="e.g., SAP ERP Sync, Mobile Attendance App" required />
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    <div>
+                                        <Label>Integration / Client Name *</Label>
+                                        <Input class="mt-1" placeholder="e.g., SAP ERP Sync, Store POS, WMS" required v-model="apiForm.name"/>
+                                    </div>
+                                    <div>
+                                        <Label>External System Preset</Label>
+                                        <select :value="apiForm.system_type" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-2" @change="applySystemPreset(($event.target as HTMLSelectElement).value)">
+                                            <option value="universal">Universal / Custom App</option>
+                                            <option value="erp">ERP & Accounting System</option>
+                                            <option value="mobile">Mobile App (ESS / Field / Approvals)</option>
+                                            <option value="pos">POS Terminal / Store Shifts</option>
+                                            <option value="inventory">Inventory / Warehouse (WMS)</option>
+                                        </select>
+                                    </div>
                                 </div>
                                 <div class="grid grid-cols-2 gap-3">
                                     <div>
@@ -673,7 +725,16 @@ const scheduleForm = useForm({
                                     </div>
                                     <div>
                                         <Label>Rate Limit (Req / Min)</Label>
-                                        <Input v-model="apiForm.rate_limit" type="number" min="10" max="10000" class="mt-1" />
+                                        <Input class="mt-1" max="10000" min="10" type="number" v-model="apiForm.rate_limit"/>
+                                    </div>
+                                </div>
+                                <div v-if="(legalEntities ?? []).length > 0">
+                                    <Label>Allowed Legal Entities (Leave empty for all entities)</Label>
+                                    <div class="mt-1 flex flex-wrap gap-2 rounded border p-2 bg-slate-50">
+                                        <label v-for="le in legalEntities ?? []" :key="le.id" class="flex items-center gap-1.5 cursor-pointer">
+                                            <input v-model="selectedEntityIds" type="checkbox" :value="le.id" />
+                                            <span>{{ le.code }}</span>
+                                        </label>
                                     </div>
                                 </div>
                                 <div>
@@ -685,11 +746,21 @@ const scheduleForm = useForm({
                                         </label>
                                     </div>
                                 </div>
-                                <div class="grid grid-cols-2 gap-3">
-                                    <div><Label>Allowed IP Allowlist (Optional)</Label><Input v-model="apiForm.ip_allowlist" class="mt-1" placeholder="e.g., 192.168.1.10" /></div>
-                                    <div><Label>Expiry Date (Optional)</Label><Input v-model="apiForm.expires_at" type="date" class="mt-1" /></div>
+                                <div class="rounded border p-2.5 bg-slate-50 space-y-2">
+                                    <Label>Outbound Webhook Endpoint (Optional — HMAC-SHA256 Signed)</Label>
+                                    <Input placeholder="https://erp.example.com/webhooks/hrms" v-model="apiForm.webhook_url"/>
+                                    <div class="flex flex-wrap gap-3 pt-1">
+                                        <label v-for="ev in ['*', 'attendance.punched', 'expense.submitted']" :key="ev" class="flex items-center gap-1.5 cursor-pointer">
+                                            <input v-model="selectedWebhookEvents" type="checkbox" :value="ev" />
+                                            <span class="font-mono">{{ ev }}</span>
+                                        </label>
+                                    </div>
                                 </div>
-                                <Button type="submit" class="w-full">Generate API Key</Button>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div><Label>Allowed IP Allowlist (Optional)</Label><Input class="mt-1" placeholder="e.g., 192.168.1.10" v-model="apiForm.ip_allowlist"/></div>
+                                    <div><Label>Expiry Date (Optional)</Label><Input class="mt-1" type="date" v-model="apiForm.expires_at"/></div>
+                                </div>
+                                <Button class="w-full" type="submit">Generate API Key</Button>
                             </form>
                         </CardContent>
                     </Card>
@@ -698,13 +769,19 @@ const scheduleForm = useForm({
                         <Card>
                             <CardHeader><CardTitle class="text-base">Issued API Keys & RBAC Policies ({{ apiClients.length }})</CardTitle></CardHeader>
                             <CardContent class="space-y-2 text-xs">
-                                <div v-for="c in apiClients" :key="c.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between">
+                                <div v-for="c in apiClients" :key="c.uuid" class="p-2.5 rounded bg-slate-50 border flex items-center justify-between gap-2">
                                     <div>
-                                        <p class="font-bold">{{ c.name }} <span class="font-mono font-normal text-slate-500">({{ c.key_prefix }}...)</span></p>
+                                        <p class="font-bold">
+                                            {{ c.name }}
+                                            <span class="font-mono font-normal text-slate-500">({{ c.key_prefix }}...)</span>
+                                            <span v-if="c.system_type" class="ml-1 uppercase font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200">{{ c.system_type }}</span>
+                                        </p>
                                         <p class="text-slate-500">{{ parseClientMeta(c.scopes).role }} · {{ parseClientMeta(c.scopes).count }} scope(s) · {{ parseClientMeta(c.scopes).rate_limit }}/min</p>
+                                        <p v-if="c.webhook_url" class="text-[11px] font-mono text-slate-600 truncate max-w-xs">Webhook: {{ c.webhook_url }} ({{ c.last_webhook_status || 'pending' }})</p>
                                     </div>
-                                    <div class="flex items-center gap-2">
+                                    <div class="flex items-center gap-2 shrink-0">
                                         <Badge :variant="c.is_active ? 'default' : 'secondary'">{{ c.is_active ? 'Active' : 'Paused' }}</Badge>
+                                        <button v-if="c.webhook_url" type="button" class="text-sky-700 underline" @click="router.post(`/administration/settings/api-clients/${c.uuid}/test-webhook`)">Ping</button>
                                         <button type="button" class="text-amber-700 underline" @click="router.post(`/administration/settings/api-clients/${c.uuid}/toggle`)">{{ c.is_active ? 'Pause' : 'Enable' }}</button>
                                         <button type="button" class="text-red-600 underline" @click="router.delete(`/administration/settings/api-clients/${c.uuid}`)">Revoke</button>
                                     </div>
@@ -729,12 +806,18 @@ const scheduleForm = useForm({
                 </div>
 
                 <Card>
-                    <CardHeader><CardTitle class="text-base">REST API v1 Quick Reference</CardTitle></CardHeader>
+                    <CardHeader><CardTitle class="text-base">REST API v1 Quick Reference (ERP, Mobile, POS, Inventory)</CardTitle></CardHeader>
                     <CardContent class="space-y-2 text-xs">
                         <p class="text-slate-500">Base URL:</p>
                         <pre class="rounded bg-slate-100 p-2.5 font-mono text-rose-700">/api/v1</pre>
-                        <p class="text-slate-500">Example cURL Request:</p>
-                        <pre class="rounded bg-slate-900 text-slate-100 p-3 font-mono overflow-x-auto">curl -H "Authorization: Bearer YOUR_TOKEN" "http://localhost:8000/api/v1/employees?per_page=25"</pre>
+                        <p class="text-slate-500">Key Endpoints (all list routes support ?page=1&per_page=25; writes support Idempotency-Key header):</p>
+                        <pre class="rounded bg-slate-900 text-slate-100 p-3 font-mono overflow-x-auto">GET  /api/v1/health | /api/v1/organization/entities | /api/v1/organization/branches | /api/v1/organization/departments | /api/v1/organization/cost-centres
+GET  /api/v1/employees | /api/v1/employees/{uuid}
+GET  /api/v1/attendance/shifts | /api/v1/attendance/records | POST /api/v1/attendance/clock | POST /api/v1/attendance/bulk-punches
+GET  /api/v1/leave/balances | /api/v1/leave/requests | POST /api/v1/leave/requests
+GET  /api/v1/payroll/runs | /api/v1/payroll/runs/{uuid}/payslips
+GET  /api/v1/expenses/claims | POST /api/v1/expenses/claims
+curl -H "Authorization: Bearer YOUR_TOKEN" "http://localhost:8000/api/v1/employees?per_page=25"</pre>
                     </CardContent>
                 </Card>
             </div>
@@ -747,7 +830,7 @@ const scheduleForm = useForm({
                         <CardContent class="space-y-3 text-xs">
                             <p class="text-slate-600">Generates a complete JSON archive containing organization entities, branches, departments, employees, and system settings inside <code>storage/app/backups/</code>.</p>
                             <form class="flex gap-2" @submit.prevent="backupForm.post('/administration/settings/backups')">
-                                <Input v-model="backupForm.backup_label" required />
+                                <Input required v-model="backupForm.backup_label"/>
                                 <Button type="submit">Create Backup Now</Button>
                             </form>
                         </CardContent>
@@ -759,7 +842,7 @@ const scheduleForm = useForm({
                             <form class="space-y-3 text-xs" @submit.prevent="restoreUploadForm.post('/administration/settings/backups/upload-restore', { forceFormData: true })">
                                 <div>
                                     <Label>Select Backup File (.json)</Label>
-                                    <FileDropzone v-model="restoreUploadForm.backup_file" accept=".json" label="Upload Backup Snapshot (.json)" hint="Select a previously exported HRMS JSON backup file" compact required />
+                                    <FileDropzone accept=".json" compact hint="Select a previously exported HRMS JSON backup file" label="Upload Backup Snapshot (.json)" required v-model="restoreUploadForm.backup_file"/>
                                 </div>
                                 <label class="flex items-center gap-2">
                                     <input v-model="restoreUploadForm.restore_attachments" type="checkbox" />
@@ -784,14 +867,14 @@ const scheduleForm = useForm({
                                 </div>
                                 <div>
                                     <Label>Preferred Hour (UTC)</Label>
-                                    <Input v-model="scheduleForm.backup_hour" class="mt-1" required />
+                                    <Input class="mt-1" required v-model="scheduleForm.backup_hour"/>
                                 </div>
                                 <div>
                                     <Label>Retention (Days)</Label>
-                                    <Input v-model="scheduleForm.backup_retention_days" type="number" class="mt-1" required />
+                                    <Input class="mt-1" required type="number" v-model="scheduleForm.backup_retention_days"/>
                                 </div>
                                 <div class="col-span-3 pt-1">
-                                    <Button type="submit" size="sm">Save Backup Schedule</Button>
+                                    <Button size="sm" type="submit">Save Backup Schedule</Button>
                                 </div>
                             </form>
                         </CardContent>
@@ -807,7 +890,7 @@ const scheduleForm = useForm({
                                 <p class="text-slate-500 font-mono">{{ b.completed_at }} · SHA256: {{ b.checksum_sha256.slice(0, 12) }}...</p>
                             </div>
                             <div class="flex items-center gap-2">
-                                <Button size="sm" variant="outline" @click="router.post(`/administration/settings/backups/${b.uuid}/restore`)">Restore</Button>
+                                <Button @click="router.post(`/administration/settings/backups/${b.uuid}/restore`)" size="sm" variant="outline">Restore</Button>
                                 <a :href="`/administration/settings/backups/${b.uuid}/download`" class="text-blue-700 underline font-medium">Download</a>
                                 <button type="button" class="text-red-600 underline" @click="router.delete(`/administration/settings/backups/${b.uuid}`)">Delete</button>
                             </div>

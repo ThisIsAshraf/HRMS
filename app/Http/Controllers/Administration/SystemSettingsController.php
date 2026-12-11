@@ -315,15 +315,22 @@ class SystemSettingsController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
+            'system_type' => ['nullable', 'in:universal,erp,mobile,pos,inventory'],
             'scopes' => ['required', 'string', 'max:500'],
             'role_name' => ['nullable', 'string', 'max:80'],
             'rate_limit' => ['nullable', 'integer', 'min:10', 'max:10000'],
-            'ip_allowlist' => ['nullable', 'string', 'max:255'],
+            'ip_allowlist' => ['nullable', 'string', 'max:500'],
             'expires_at' => ['nullable', 'date'],
+            'legal_entity_ids' => ['nullable', 'array'],
+            'legal_entity_ids.*' => ['integer'],
+            'webhook_url' => ['nullable', 'url', 'max:500'],
+            'webhook_events' => ['nullable', 'array'],
+            'webhook_events.*' => ['string', 'max:80'],
         ]);
 
         $prefix = strtolower(trim((string) ($this->settingsService->allSettings()['org_prefix'] ?? 'hrms')));
         $plainKey = "{$prefix}_live_".Str::random(36);
+        $webhookSecret = ! empty($validated['webhook_url']) ? 'whsec_'.Str::random(32) : null;
         $scopesArray = array_values(array_filter(array_map('trim', explode(',', $validated['scopes']))));
 
         $meta = [
@@ -333,7 +340,7 @@ class SystemSettingsController extends Controller
             'scopes' => $scopesArray,
         ];
 
-        DB::table('api_clients')->insert([
+        $insert = [
             'uuid' => (string) Str::uuid(),
             'name' => $validated['name'],
             'key_prefix' => substr($plainKey, 0, 14),
@@ -343,11 +350,60 @@ class SystemSettingsController extends Controller
             'created_by_user_id' => $user->id,
             'created_at' => now('UTC'),
             'updated_at' => now('UTC'),
-        ]);
+        ];
 
-        return redirect()->back()->with('success', "API Key generated (copy now, shown once): {$plainKey}");
+        if (Schema::hasColumn('api_clients', 'system_type')) {
+            $insert['system_type'] = $validated['system_type'] ?? 'universal';
+        }
+        if (Schema::hasColumn('api_clients', 'legal_entity_ids')) {
+            $insert['legal_entity_ids'] = ! empty($validated['legal_entity_ids'])
+                ? (string) json_encode(array_values(array_map('intval', $validated['legal_entity_ids'])))
+                : null;
+        }
+        if (Schema::hasColumn('api_clients', 'ip_allowlist')) {
+            $insert['ip_allowlist'] = $validated['ip_allowlist'] ?? null;
+        }
+        if (Schema::hasColumn('api_clients', 'rate_limit_per_min')) {
+            $insert['rate_limit_per_min'] = (int) ($validated['rate_limit'] ?? 120);
+        }
+        if (Schema::hasColumn('api_clients', 'expires_at')) {
+            $insert['expires_at'] = ! empty($validated['expires_at']) ? $validated['expires_at'].' 23:59:59' : null;
+        }
+        if (Schema::hasColumn('api_clients', 'webhook_url')) {
+            $insert['webhook_url'] = $validated['webhook_url'] ?? null;
+        }
+        if (Schema::hasColumn('api_clients', 'webhook_secret')) {
+            $insert['webhook_secret'] = $webhookSecret;
+        }
+        if (Schema::hasColumn('api_clients', 'webhook_events')) {
+            $insert['webhook_events'] = ! empty($validated['webhook_events'])
+                ? (string) json_encode(array_values($validated['webhook_events']))
+                : (string) json_encode(['*']);
+        }
+
+        DB::table('api_clients')->insert($insert);
+
+        $secretNote = $webhookSecret !== null ? " | Webhook HMAC Secret: {$webhookSecret}" : '';
+
+        return redirect()->back()->with('success', "API Key generated (copy now, shown once): {$plainKey}{$secretNote}");
     }
 
+    public function testApiWebhook(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $client = DB::table('api_clients')->where('uuid', $uuid)->first();
+        abort_if($client === null, 404);
+
+        $result = app(\App\Services\IntegrationWebhookService::class)->sendToClient($client, 'integration.ping', [
+            'client_name' => $client->name,
+            'triggered_by' => $user->email,
+        ]);
+
+        return redirect()->back()->with('success', "Webhook test dispatched ({$result['status']}).");
+    }
     public function toggleApiClient(Request $request, string $uuid): RedirectResponse
     {
         /** @var User $user */
