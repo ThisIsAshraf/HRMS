@@ -37,6 +37,7 @@ const props = defineProps<{
         legal_entity_id: number;
         name: string;
         company_name?: string;
+        company_type?: string;
     }>;
     jobPositions: Array<{ id: number; legal_entity_id: number; title: string }>;
     employmentTypes: Array<{ id: number; name: string }>;
@@ -222,11 +223,26 @@ const filteredBranches = computed(() =>
         (b) => b.legal_entity_id === Number(form.legal_entity_id),
     ),
 );
-const filteredDepts = computed(() =>
-    props.departments.filter(
-        (d) => d.legal_entity_id === Number(form.legal_entity_id),
-    ),
-);
+
+// Show departments belonging to the selected Legal Entity PLUS all global HQ (parent company) departments
+const filteredDepts = computed(() => {
+    const seenNames = new Set<string>();
+    return props.departments.filter((d) => {
+        const matchesEntity =
+            d.legal_entity_id === Number(form.legal_entity_id);
+        const isGlobalHq = d.company_type === "parent";
+        if (!matchesEntity && !isGlobalHq) {
+            return false;
+        }
+        const dedupeKey = `${d.company_type ?? ""}:${d.name.toLowerCase()}`;
+        if (seenNames.has(dedupeKey)) {
+            return false;
+        }
+        seenNames.add(dedupeKey);
+        return true;
+    });
+});
+
 const filteredPositions = computed(() =>
     props.jobPositions.filter(
         (p) => p.legal_entity_id === Number(form.legal_entity_id),
@@ -250,8 +266,8 @@ const submit = (): void => {
                     </h1>
                     <p class="text-sm text-slate-500">
                         Creates global identity, office/personal emails,
-                        dashboard login credentials, profile photo, Resume/CV &
-                        compliance vault, and reporting line.
+                        dashboard login credentials, profile photo, Resume/CV
+                        &amp; compliance vault, and reporting line.
                     </p>
                 </div>
                 <div class="flex items-center gap-2">
@@ -427,8 +443,8 @@ const submit = (): void => {
                             Access</CardTitle
                         >
                         <CardDescription
-                            >Employee ID auto-assigns by Subsidiary sequence,
-                            and dashboard credentials generate
+                            >Global HQ departments are available across all
+                            countries and subsidiaries
                             automatically.</CardDescription
                         >
                     </CardHeader>
@@ -484,7 +500,7 @@ const submit = (): void => {
                                 </select>
                             </div>
                             <div>
-                                <Label>Department *</Label>
+                                <Label>Department (Entity + Global HQ) *</Label>
                                 <select
                                     v-model="form.department_id"
                                     class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
@@ -497,10 +513,11 @@ const submit = (): void => {
                                         :value="d.id"
                                     >
                                         {{
-                                            d.company_name
-                                                ? `${d.company_name} · `
-                                                : ""
-                                        }}{{ d.name }}
+                                            d.company_type === "parent"
+                                                ? "[Global HQ]"
+                                                : (d.company_name ?? "")
+                                        }}
+                                        · {{ d.name }}
                                     </option>
                                 </select>
                             </div>

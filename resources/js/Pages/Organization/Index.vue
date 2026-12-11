@@ -83,6 +83,7 @@ const props = defineProps<{
         name: string;
         legal_entity_code: string;
         company_name?: string;
+        company_type?: string;
     }>;
     allCostCentres: Array<{
         id: number;
@@ -768,9 +769,9 @@ const posForm = useForm({
                     >
                     <CardDescription
                         >Page {{ departments.current_page }} of
-                        {{ departments.last_page }} · Select HQ or Subsidiary
-                        first, then pick its Country Legal Entity and add the
-                        Department.</CardDescription
+                        {{ departments.last_page }} · Departments created under
+                        HQ are automatically accessible across all countries and
+                        subsidiaries.</CardDescription
                     >
                 </CardHeader>
                 <CardContent class="space-y-4">
@@ -989,8 +990,12 @@ const posForm = useForm({
                                 :key="d.id"
                                 :value="d.id"
                             >
-                                {{ d.company_name }} ·
-                                {{ d.legal_entity_code }} · {{ d.name }}
+                                {{
+                                    d.company_type === "parent"
+                                        ? "[Global HQ]"
+                                        : d.company_name
+                                }}
+                                · {{ d.name }}
                             </option>
                         </select>
                         <Input
@@ -1123,7 +1128,9 @@ const posForm = useForm({
                     >
                     <CardDescription
                         >Page {{ positions.current_page }} of
-                        {{ positions.last_page }}</CardDescription
+                        {{ positions.last_page }} · Entity-specific and Global
+                        HQ departments are available for every
+                        position.</CardDescription
                     >
                 </CardHeader>
                 <CardContent class="space-y-4">
@@ -1165,12 +1172,19 @@ const posForm = useForm({
                                         v-for="d in allDepartments.filter(
                                             (x) =>
                                                 x.legal_entity_id ===
-                                                Number(posForm.legal_entity_id),
+                                                    Number(
+                                                        posForm.legal_entity_id,
+                                                    ) ||
+                                                x.company_type === 'parent',
                                         )"
                                         :key="d.id"
                                         :value="d.id"
                                     >
-                                        {{ d.name }}
+                                        {{
+                                            d.company_type === "parent"
+                                                ? "[Global HQ] "
+                                                : ""
+                                        }}{{ d.name }}
                                     </option>
                                 </select>
                                 <select

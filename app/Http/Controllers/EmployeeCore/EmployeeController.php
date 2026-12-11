@@ -194,8 +194,8 @@ class EmployeeController extends Controller
                 'SUB-CHOICEST',
                 'BD',
                 'Choice Staffing Bangladesh Office',
-                'Accounting',
-                'Senior Accountant',
+                'IT Enterprise',
+                'Systems Engineer',
                 '100001',
                 '2026-03-01',
                 '65000',
@@ -285,14 +285,34 @@ class EmployeeController extends Controller
                     ->first()
                     ?? DB::table('branches')->where('legal_entity_id', $entity->id)->first();
 
+                // Look up department inside this Legal Entity first, then fall back to Global HQ (parent company) departments
                 $deptInput = $data['department_name'] ?? ($data['department_code'] ?? '');
-                $dept = DB::table('departments')
-                    ->where('legal_entity_id', $entity->id)
-                    ->where(static function ($q) use ($deptInput): void {
-                        $q->where('code', $deptInput)->orWhere('name', $deptInput);
-                    })
-                    ->first()
-                    ?? DB::table('departments')->where('legal_entity_id', $entity->id)->first();
+                $dept = null;
+                if ($deptInput !== '') {
+                    $dept = DB::table('departments')
+                        ->where('legal_entity_id', $entity->id)
+                        ->whereNull('deleted_at')
+                        ->where(static function ($q) use ($deptInput): void {
+                            $q->where('code', $deptInput)->orWhere('name', $deptInput);
+                        })
+                        ->first();
+
+                    if ($dept === null) {
+                        $dept = DB::table('departments')
+                            ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+                            ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
+                            ->where('companies.company_type', '=', 'parent')
+                            ->whereNull('departments.deleted_at')
+                            ->where(static function ($q) use ($deptInput): void {
+                                $q->where('departments.code', $deptInput)->orWhere('departments.name', $deptInput);
+                            })
+                            ->select(['departments.*'])
+                            ->first();
+                    }
+                }
+                if ($dept === null) {
+                    $dept = DB::table('departments')->where('legal_entity_id', $entity->id)->whereNull('deleted_at')->first();
+                }
 
                 $posInput = $data['position_title'] ?? ($data['position_code'] ?? '');
                 $pos = DB::table('job_positions')
@@ -514,9 +534,22 @@ class EmployeeController extends Controller
             'departments' => DB::table('departments')
                 ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
                 ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
-                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
+                ->when($allowedEntityIds !== null, static function ($q) use ($allowedEntityIds): void {
+                    $q->where(static function ($sub) use ($allowedEntityIds): void {
+                        $sub->whereIn('departments.legal_entity_id', $allowedEntityIds)
+                            ->orWhere('companies.company_type', '=', 'parent');
+                    });
+                })
                 ->whereNull('departments.deleted_at')
-                ->select(['departments.id', 'departments.legal_entity_id', 'departments.code', 'departments.name', 'companies.name as company_name'])
+                ->select([
+                    'departments.id',
+                    'departments.legal_entity_id',
+                    'departments.code',
+                    'departments.name',
+                    'companies.name as company_name',
+                    'companies.company_type',
+                ])
+                ->orderByRaw("CASE WHEN companies.company_type = 'parent' THEN 0 ELSE 1 END")
                 ->orderBy('departments.name')
                 ->get(),
             'jobPositions' => DB::table('job_positions')
@@ -991,9 +1024,23 @@ class EmployeeController extends Controller
             'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name', 'has_expiry'])->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code'])->get(),
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->get(),
-            'branches' => DB::table('branches')->where('legal_entity_id', $employment->legal_entity_id)->select(['id', 'name'])->get(),
-            'departments' => DB::table('departments')->where('legal_entity_id', $employment->legal_entity_id)->select(['id', 'name'])->get(),
-            'jobPositions' => DB::table('job_positions')->where('legal_entity_id', $employment->legal_entity_id)->select(['id', 'title'])->get(),
+            'branches' => DB::table('branches')->where('legal_entity_id', $employment->legal_entity_id)->whereNull('deleted_at')->select(['id', 'name'])->get(),
+            'departments' => DB::table('departments')
+                ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+                ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
+                ->whereNull('departments.deleted_at')
+                ->where(static function ($q) use ($employment): void {
+                    $q->where('departments.legal_entity_id', $employment->legal_entity_id)
+                        ->orWhere('companies.company_type', '=', 'parent');
+                })
+                ->select([
+                    'departments.id',
+                    DB::raw("CASE WHEN companies.company_type = 'parent' THEN CONCAT('[Global HQ] ', departments.name) ELSE departments.name END as name"),
+                ])
+                ->orderByRaw("CASE WHEN companies.company_type = 'parent' THEN 0 ELSE 1 END")
+                ->orderBy('departments.name')
+                ->get(),
+            'jobPositions' => DB::table('job_positions')->where('legal_entity_id', $employment->legal_entity_id)->whereNull('deleted_at')->select(['id', 'title'])->get(),
             'terminationReasons' => DB::table('termination_reasons')->select(['id', 'name'])->get(),
         ]);
     }

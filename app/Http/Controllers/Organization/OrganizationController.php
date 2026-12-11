@@ -131,7 +131,12 @@ class OrganizationController extends Controller
         $allDepartments = DB::table('departments')
             ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
             ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
-            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, static function ($q) use ($allowedEntityIds): void {
+                $q->where(static function ($sub) use ($allowedEntityIds): void {
+                    $sub->whereIn('departments.legal_entity_id', $allowedEntityIds)
+                        ->orWhere('companies.company_type', '=', 'parent');
+                });
+            })
             ->whereNull('departments.deleted_at')
             ->select([
                 'departments.id',
@@ -140,7 +145,9 @@ class OrganizationController extends Controller
                 'departments.name',
                 'legal_entities.code as legal_entity_code',
                 'companies.name as company_name',
+                'companies.company_type',
             ])
+            ->orderByRaw("CASE WHEN companies.company_type = 'parent' THEN 0 ELSE 1 END")
             ->orderBy('companies.name')
             ->orderBy('departments.name')
             ->get();
