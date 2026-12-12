@@ -30,6 +30,9 @@ class UserAccessController extends Controller
         $this->scopeService->authorizePermission($user, 'rbac.manage');
 
         $perPage = $this->settingsService->perPage();
+        $search = trim((string) $request->query('search', ''));
+        $filterRoleId = (int) $request->query('role_id', 0);
+        $filterStatus = (string) $request->query('status', '');
 
         $users = DB::table('users')
             ->leftJoin('persons', 'persons.id', '=', 'users.person_id')
@@ -38,6 +41,24 @@ class UserAccessController extends Controller
                     ->whereNull('employments.deleted_at');
             })
             ->whereNull('users.deleted_at')
+            ->when($search !== '', static function ($q) use ($search): void {
+                $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $search) . '%';
+                $q->where(static function ($sub) use ($like): void {
+                    $sub->where('users.name', 'like', $like)
+                        ->orWhere('users.email', 'like', $like)
+                        ->orWhere('employments.employee_number', 'like', $like);
+                });
+            })
+            ->when($filterRoleId > 0, static function ($q) use ($filterRoleId): void {
+                $q->whereExists(static function ($sub) use ($filterRoleId): void {
+                    $sub->select(DB::raw(1))
+                        ->from('user_roles')
+                        ->whereColumn('user_roles.user_id', 'users.id')
+                        ->where('user_roles.role_id', $filterRoleId);
+                });
+            })
+            ->when($filterStatus === 'active', static fn($q) => $q->where('users.is_active', true))
+            ->when($filterStatus === 'disabled', static fn($q) => $q->where('users.is_active', false))
             ->select([
                 'users.id',
                 'users.uuid',
@@ -166,6 +187,11 @@ class UserAccessController extends Controller
             ->get();
 
         return Inertia::render('Administration/UsersAndScopes', [
+            'filters' => [
+                'search' => $search,
+                'role_id' => $filterRoleId > 0 ? $filterRoleId : '',
+                'status' => $filterStatus,
+            ],
             'users' => $users->items(),
             'paginatedUsers' => $users,
             'roles' => $roles,

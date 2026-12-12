@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
+import { Search } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
+import SearchableSelect from "@/components/SearchableSelect.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,6 +17,11 @@ import {
 import { Badge } from "@/components/ui/badge";
 
 const props = defineProps<{
+    filters?: {
+        search?: string;
+        role_id?: number | string;
+        status?: string;
+    };
     users: Array<{
         id: number;
         person_id?: number | null;
@@ -74,6 +81,49 @@ const props = defineProps<{
         timezone: string;
     }>;
 }>();
+
+const searchInput = ref(props.filters?.search ?? "");
+const filterRoleId = ref<string | number>(props.filters?.role_id ?? "");
+const filterStatus = ref(props.filters?.status ?? "");
+
+const applyUserFilters = (): void => {
+    router.get(
+        "/administration/users",
+        {
+            search: searchInput.value || undefined,
+            role_id: filterRoleId.value || undefined,
+            status: filterStatus.value || undefined,
+        },
+        { preserveState: true, replace: true },
+    );
+};
+
+const resetUserFilters = (): void => {
+    searchInput.value = "";
+    filterRoleId.value = "";
+    filterStatus.value = "";
+    router.get(
+        "/administration/users",
+        {},
+        { preserveState: true, replace: true },
+    );
+};
+
+const employeeOptions = computed(() =>
+    (props.employees ?? []).map((emp) => ({
+        value: emp.person_id,
+        label: `${emp.employee_number} — ${emp.first_name} ${emp.last_name ?? ""}`.trim(),
+        sublabel: `${emp.legal_entity_code}${emp.work_email ? ` · ${emp.work_email}` : ""}`,
+    })),
+);
+
+const roleOptions = computed(() =>
+    props.roles.map((r) => ({
+        value: r.id,
+        label: r.name,
+        sublabel: r.description,
+    })),
+);
 
 const form = useForm({
     person_id: "" as number | string,
@@ -187,12 +237,24 @@ const formatScopeBadge = (
 // Role Permission Matrix (RBAC)
 const showNewRoleForm = ref(false);
 const newRoleForm = useForm({ name: "", description: "" });
+const permissionSearch = ref("");
 
 const activeRoleId = ref<number>(props.roles[0]?.id ?? 1);
 const activeRole = computed(
     () =>
         props.roles.find((r) => r.id === activeRoleId.value) ?? props.roles[0],
 );
+
+const filteredPermissions = computed(() => {
+    const q = permissionSearch.value.trim().toLowerCase();
+    if (!q) return props.permissions ?? [];
+    return (props.permissions ?? []).filter(
+        (p) =>
+            p.name.toLowerCase().includes(q) ||
+            p.code.toLowerCase().includes(q) ||
+            p.module.toLowerCase().includes(q),
+    );
+});
 
 const selectedPermIds = ref<number[]>([
     ...(activeRole.value?.permission_ids ?? []),
@@ -265,27 +327,15 @@ const saveRolePermissions = (): void => {
                                     >Link Employee / Manager Profile
                                     (Optional)</Label
                                 >
-                                <select
-                                    v-model="form.person_id"
-                                    class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                                    @change="onSelectEmployee"
-                                >
-                                    <option value="">
-                                        -- Standalone / Admin User (No Employee
-                                        Link) --
-                                    </option>
-                                    <option
-                                        v-for="emp in employees ?? []"
-                                        :key="emp.employment_id"
-                                        :value="emp.person_id"
-                                    >
-                                        {{ emp.employee_number }} —
-                                        {{ emp.first_name }}
-                                        {{ emp.last_name ?? "" }} ({{
-                                            emp.legal_entity_code
-                                        }})
-                                    </option>
-                                </select>
+                                <div class="mt-1">
+                                    <SearchableSelect
+                                        v-model="form.person_id"
+                                        :options="employeeOptions"
+                                        placeholder="-- Standalone / Search Employee # or Name --"
+                                        search-placeholder="Type employee # or name..."
+                                        @change="onSelectEmployee"
+                                    />
+                                </div>
                             </div>
                             <div>
                                 <Label>Full Name *</Label>
@@ -336,18 +386,14 @@ const saveRolePermissions = (): void => {
                             </div>
                             <div>
                                 <Label>Role Permission *</Label>
-                                <select
-                                    v-model="form.role_id"
-                                    class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
-                                >
-                                    <option
-                                        v-for="r in roles"
-                                        :key="r.id"
-                                        :value="r.id"
-                                    >
-                                        {{ r.name }}
-                                    </option>
-                                </select>
+                                <div class="mt-1">
+                                    <SearchableSelect
+                                        v-model="form.role_id"
+                                        :options="roleOptions"
+                                        placeholder="Select Role..."
+                                        search-placeholder="Search role..."
+                                    />
+                                </div>
                             </div>
                             <div class="grid grid-cols-2 gap-2">
                                 <div>
@@ -400,18 +446,81 @@ const saveRolePermissions = (): void => {
                 </Card>
 
                 <Card class="lg:col-span-2">
-                    <CardHeader
-                        class="flex flex-row items-center justify-between"
-                    >
-                        <CardTitle class="text-base"
-                            >System Operators, Managers & ESS Logins</CardTitle
+                    <CardHeader class="space-y-3">
+                        <div
+                            class="flex flex-wrap items-center justify-between gap-2"
                         >
-                        <Badge variant="secondary"
-                            >{{
-                                paginatedUsers?.total ?? users.length
-                            }}
-                            Account(s)</Badge
+                            <CardTitle class="text-base"
+                                >System Operators, Managers & ESS
+                                Logins</CardTitle
+                            >
+                            <Badge variant="secondary"
+                                >{{
+                                    paginatedUsers?.total ?? users.length
+                                }}
+                                Account(s)</Badge
+                            >
+                        </div>
+                        <form
+                            class="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs"
+                            @submit.prevent="applyUserFilters"
                         >
+                            <div class="sm:col-span-5 relative">
+                                <Search
+                                    class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"
+                                />
+                                <Input
+                                    v-model="searchInput"
+                                    placeholder="Search name, email, or Emp #..."
+                                    class="pl-8 h-8 text-xs"
+                                />
+                            </div>
+                            <select
+                                v-model="filterRoleId"
+                                class="sm:col-span-3 h-8 rounded-md border border-slate-300 px-2 text-xs bg-white"
+                                @change="applyUserFilters"
+                            >
+                                <option value="">All Roles</option>
+                                <option
+                                    v-for="r in roles"
+                                    :key="r.id"
+                                    :value="r.id"
+                                >
+                                    {{ r.name }}
+                                </option>
+                            </select>
+                            <select
+                                v-model="filterStatus"
+                                class="sm:col-span-2 h-8 rounded-md border border-slate-300 px-2 text-xs bg-white"
+                                @change="applyUserFilters"
+                            >
+                                <option value="">All Status</option>
+                                <option value="active">Active</option>
+                                <option value="disabled">Disabled</option>
+                            </select>
+                            <div class="sm:col-span-2 flex gap-1">
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    class="h-8 flex-1"
+                                    >Filter</Button
+                                >
+                                <Button
+                                    v-if="
+                                        filters?.search ||
+                                        filters?.role_id ||
+                                        filters?.status
+                                    "
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    class="h-8 px-2"
+                                    @click="resetUserFilters"
+                                >
+                                    Reset
+                                </Button>
+                            </div>
+                        </form>
                     </CardHeader>
                     <CardContent class="overflow-x-auto space-y-3">
                         <table class="w-full text-left text-xs">
@@ -742,6 +851,15 @@ const saveRolePermissions = (): void => {
                                         </td>
                                     </tr>
                                 </template>
+                                <tr v-if="users.length === 0">
+                                    <td
+                                        colspan="5"
+                                        class="p-6 text-center text-slate-500"
+                                    >
+                                        No user accounts matched your search or
+                                        filter criteria.
+                                    </td>
+                                </tr>
                             </tbody>
                         </table>
 
@@ -884,16 +1002,30 @@ const saveRolePermissions = (): void => {
                     </div>
 
                     <div v-if="activeRole" class="space-y-4">
-                        <div class="flex items-center gap-2">
-                            <span class="text-slate-500">Role:</span>
-                            <strong class="text-sm text-slate-900">{{
-                                activeRole.name
-                            }}</strong>
-                            <Badge variant="outline">{{
-                                activeRole.is_system
-                                    ? "System Role"
-                                    : "Custom Role"
-                            }}</Badge>
+                        <div
+                            class="flex flex-wrap items-center justify-between gap-2"
+                        >
+                            <div class="flex items-center gap-2">
+                                <span class="text-slate-500">Role:</span>
+                                <strong class="text-sm text-slate-900">{{
+                                    activeRole.name
+                                }}</strong>
+                                <Badge variant="outline">{{
+                                    activeRole.is_system
+                                        ? "System Role"
+                                        : "Custom Role"
+                                }}</Badge>
+                            </div>
+                            <div class="relative w-64">
+                                <Search
+                                    class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2"
+                                />
+                                <Input
+                                    v-model="permissionSearch"
+                                    placeholder="Filter permissions..."
+                                    class="pl-8 h-8 text-xs"
+                                />
+                            </div>
                         </div>
 
                         <!-- 3-Column Granular Permission Checkbox Grid -->
@@ -901,7 +1033,7 @@ const saveRolePermissions = (): void => {
                             class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"
                         >
                             <label
-                                v-for="perm in permissions ?? []"
+                                v-for="perm in filteredPermissions"
                                 :key="perm.id"
                                 class="flex items-start gap-2.5 p-3 rounded-lg border bg-white hover:bg-slate-50 cursor-pointer transition"
                                 :class="
