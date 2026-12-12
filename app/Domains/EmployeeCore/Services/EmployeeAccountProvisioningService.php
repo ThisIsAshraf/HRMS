@@ -16,6 +16,11 @@ class EmployeeAccountProvisioningService
 
     public const DEFAULT_MANAGER_PASSWORD = '654321';
 
+    private const PROTECTED_ADMIN_ROLE_CODES = [
+        'global_super_admin',
+        'global_hr_admin',
+    ];
+
     /**
      * Provision or update a dashboard login account with strict role and legal-entity scope.
      * - Standard employee: role `employee`, password `123456` (unless overridden), scoped to `legal_entity`.
@@ -139,11 +144,18 @@ class EmployeeAccountProvisioningService
      * - Strict `employee` or `department_manager` role (no `global_super_admin` / no `global` scope)
      * - `legal_entity` scope matching their active employment
      * - Password `654321` for managers and `123456` for non-manager employees.
+     * Skips system/admin accounts (`admin@noorstaffing.com`, `global_super_admin`, `global_hr_admin`).
      *
-     * @return array{updated:int,managers:int,employees:int}
+     * @return array{updated:int,managers:int,employees:int,skipped_admins:int}
      */
     public function repairExistingEmployeeAccounts(): array
     {
+        $protectedRoleIds = DB::table('roles')
+            ->whereIn('code', self::PROTECTED_ADMIN_ROLE_CODES)
+            ->pluck('id')
+            ->map(static fn($id): int => (int) $id)
+            ->all();
+
         $managerRoleIds = DB::table('roles')
             ->whereIn('code', ['department_manager', 'reporting_manager'])
             ->pluck('id')
@@ -172,10 +184,26 @@ class EmployeeAccountProvisioningService
         $updated = 0;
         $managers = 0;
         $employees = 0;
+        $skippedAdmins = 0;
 
         foreach ($rows as $row) {
             $user = User::find((int) $row->user_id);
             if ($user === null) {
+                continue;
+            }
+
+            $isProtectedAdmin = strtolower((string) $user->email) === 'admin@noorstaffing.com'
+                || ($protectedRoleIds !== [] && DB::table('user_roles')
+                    ->where('user_id', $user->id)
+                    ->whereIn('role_id', $protectedRoleIds)
+                    ->exists())
+                || DB::table('user_scope_assignments')
+                ->where('user_id', $user->id)
+                ->where('scope_type', 'global')
+                ->exists();
+
+            if ($isProtectedAdmin) {
+                $skippedAdmins++;
                 continue;
             }
 
@@ -218,6 +246,7 @@ class EmployeeAccountProvisioningService
             'updated' => $updated,
             'managers' => $managers,
             'employees' => $employees,
+            'skipped_admins' => $skippedAdmins,
         ];
     }
 }
