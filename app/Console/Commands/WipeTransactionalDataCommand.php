@@ -14,7 +14,7 @@ class WipeTransactionalDataCommand extends Command
 {
     protected $signature = 'hrms:wipe-data {--force : Skip interactive confirmation prompt}';
 
-    protected $description = 'Truncate all HRMS transactional & company data while preserving system_settings, admin@noorstaffing.com, RBAC, and all master reference lookup tables.';
+    protected $description = 'Truncate all HRMS transactional, organization, country/currency & demo data while preserving system_settings, admin@noorstaffing.com, RBAC, and core system types.';
 
     /**
      * Tables strictly preserved during data wipe.
@@ -36,9 +36,7 @@ class WipeTransactionalDataCommand extends Command
         'cache',
         'cache_locks',
         'sessions',
-        // Core system lookup / dropdown reference tables
-        'countries',
-        'currencies',
+        // Core system enum/type lookup tables
         'time_zones',
         'identifier_types',
         'employment_statuses',
@@ -67,7 +65,7 @@ class WipeTransactionalDataCommand extends Command
 
     public function handle(): int
     {
-        if (! $this->option('force') && ! $this->confirm('This will permanently wipe all organization entities, employees, payroll, leave, attendance, recruitment, audit logs, and non-admin users (preserving only admin@noorstaffing.com, system_settings, RBAC, and master lookup tables). Continue?')) {
+        if (! $this->option('force') && ! $this->confirm('This will permanently wipe all organization entities, countries, currencies, employees, payroll, leave, attendance, recruitment, audit logs, and non-admin users (preserving only admin@noorstaffing.com, system_settings, RBAC, and core system types). Continue?')) {
             $this->warn('Operation cancelled.');
 
             return self::SUCCESS;

@@ -39,16 +39,14 @@ const props = defineProps<{
     }>;
 }>();
 
-const allCountryIds = (props.countries ?? []).map((c) => c.id);
-
 const createForm = useForm({
     code: "",
     name: "",
     company_type: "subsidiary",
     parent_company_id:
         props.allCompanies.find((c) => c.company_type === "parent")?.id ?? "",
-    country_ids: [...allCountryIds],
-    starter_departments: "Accounting, Sales, Backoffice",
+    country_ids: [] as number[],
+    starter_departments: "",
 });
 
 const toggleCreateCountry = (id: number): void => {
@@ -62,17 +60,14 @@ const toggleCreateCountry = (id: number): void => {
 
 const provisioningId = ref<number | null>(null);
 const provisionForm = useForm({
-    country_ids: [...allCountryIds],
-    starter_departments: "Accounting, Sales, Backoffice",
+    country_ids: [] as number[],
+    starter_departments: "",
 });
 
 const openProvision = (company: { id: number; company_type: string }): void => {
     provisioningId.value = company.id;
-    provisionForm.country_ids = [...allCountryIds];
-    provisionForm.starter_departments =
-        company.company_type === "parent"
-            ? "IT, Finance, Accounts, Human Resources"
-            : "Accounting, Sales, Backoffice";
+    provisionForm.country_ids = [];
+    provisionForm.starter_departments = "";
 };
 
 const toggleProvisionCountry = (id: number): void => {
@@ -103,9 +98,9 @@ const editData = ref({
             >
             <CardDescription>
                 Page {{ companies.current_page }} of {{ companies.last_page }} ·
-                Add a Subsidiary (e.g. NSGDOe) and automatically create its
-                Country Legal Entities (USA / Bangladesh), Offices, and Starter
-                Departments in one click.
+                Create your Head Office or Subsidiary and optionally provision
+                Country Legal Entities, Offices, and Starter Departments from
+                your configured Countries &amp; Currencies.
             </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4 text-xs">
@@ -151,11 +146,11 @@ const editData = ref({
                     />
                     <Input
                         v-model="createForm.name"
-                        placeholder="Company Name (e.g. NSGDOe) *"
+                        placeholder="Company / Brand Name *"
                         required
                     />
                     <Button type="submit" :disabled="createForm.processing"
-                        >Add &amp; Auto-Setup</Button
+                        >Add &amp; Setup</Button
                     >
                 </div>
 
@@ -165,6 +160,13 @@ const editData = ref({
                     <span class="font-semibold text-slate-700"
                         >Auto-Create Entities in:</span
                     >
+                    <span
+                        v-if="(countries ?? []).length === 0"
+                        class="text-slate-500"
+                    >
+                        No countries configured yet — add them in the
+                        <strong>Countries &amp; Currencies</strong> tab first.
+                    </span>
                     <label
                         v-for="c in countries ?? []"
                         :key="c.id"
@@ -184,7 +186,7 @@ const editData = ref({
                         <Input
                             v-model="createForm.starter_departments"
                             class="h-7 text-xs bg-white"
-                            placeholder="Accounting, Sales, Backoffice"
+                            placeholder="Optional comma-separated departments"
                         />
                     </div>
                 </div>
@@ -380,6 +382,15 @@ const editData = ref({
                                         <span class="font-bold text-slate-900"
                                             >Setup {{ c.name }}:</span
                                         >
+                                        <span
+                                            v-if="
+                                                (countries ?? []).length === 0
+                                            "
+                                            class="text-slate-500"
+                                        >
+                                            Configure countries in Countries
+                                            &amp; Currencies first.
+                                        </span>
                                         <label
                                             v-for="cnt in countries ?? []"
                                             :key="cnt.id"
@@ -405,7 +416,7 @@ const editData = ref({
                                                 provisionForm.starter_departments
                                             "
                                             class="h-7 w-72 text-xs bg-white"
-                                            placeholder="Accounting, Sales, Backoffice"
+                                            placeholder="Optional comma-separated departments"
                                         />
                                         <Button
                                             type="submit"

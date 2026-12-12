@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Link, router, useForm } from "@inertiajs/vue3";
+import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import ModuleSectionSwitcher from "@/components/ModuleSectionSwitcher.vue";
 import CompaniesSubsidiariesSection from "@/components/Organization/CompaniesSubsidiariesSection.vue";
@@ -25,6 +25,11 @@ interface Paginated<T> {
     links: Array<{ url: string | null; label: string; active: boolean }>;
 }
 
+const page = usePage<{ platformSettings?: Record<string, string> }>();
+const siteTitle = computed(
+    () => page.props.platformSettings?.site_title || "Organization",
+);
+
 const props = defineProps<{
     allCompanies?: Array<{
         id: number;
@@ -42,7 +47,13 @@ const props = defineProps<{
         parent_company_name: string | null;
         legal_entities_count: number;
     }>;
-    countries?: Array<{ id: number; iso2: string; name: string }>;
+    countries?: Array<{
+        id: number;
+        iso2: string;
+        name: string;
+        default_currency_id?: number | null;
+        default_timezone?: string;
+    }>;
     currencies?: Array<{
         id: number;
         code: string;
@@ -252,13 +263,28 @@ const editGradeRank = ref(1);
 
 const leForm = useForm({
     company_id: props.allCompanies?.[0]?.id ?? "",
-    country_id: props.countries?.[0]?.id ?? 1,
-    base_currency_id: props.currencies?.[0]?.id ?? 1,
+    country_id: props.countries?.[0]?.id ?? "",
+    base_currency_id: props.currencies?.[0]?.id ?? "",
     code: "",
     legal_name: "",
-    timezone: "America/New_York",
+    timezone: props.countries?.[0]?.default_timezone ?? "UTC",
     registration_number: "",
 });
+
+watch(
+    () => leForm.country_id,
+    (countryId) => {
+        const selected = props.countries?.find(
+            (c) => Number(c.id) === Number(countryId),
+        );
+        if (selected?.default_currency_id) {
+            leForm.base_currency_id = selected.default_currency_id;
+        }
+        if (selected?.default_timezone) {
+            leForm.timezone = selected.default_timezone;
+        }
+    },
+);
 
 const branchForm = useForm({
     legal_entity_id: props.allLegalEntities[0]?.id ?? "",
@@ -312,10 +338,9 @@ const posForm = useForm({
                     Departments
                 </h1>
                 <p class="text-sm text-slate-500">
-                    Manage Noor Staffing Group HQ and Subsidiaries (Choice
-                    Staffing, Global Health Care, Noor Locums, Star Hospitality,
-                    NSGDOe, Flatrate), their USA &amp; Bangladesh Legal
-                    Entities, Branches, and Departments.
+                    Manage {{ siteTitle }} HQ, Subsidiaries, Country Legal
+                    Entities, Branches, Departments, and configured Countries
+                    &amp; Currencies.
                 </p>
             </div>
 
@@ -344,8 +369,8 @@ const posForm = useForm({
                     <CardDescription
                         >Page {{ legalEntities.current_page }} of
                         {{ legalEntities.last_page }} · Assign each Country
-                        Legal Entity (USA / Bangladesh) to HQ or a specific
-                        Subsidiary Company.</CardDescription
+                        Legal Entity to HQ or a specific Subsidiary
+                        Company.</CardDescription
                     >
                 </CardHeader>
                 <CardContent class="space-y-4">
@@ -383,6 +408,7 @@ const posForm = useForm({
                         <select
                             v-model="leForm.country_id"
                             class="rounded-md border border-slate-300 px-2 py-2"
+                            required
                         >
                             <option
                                 v-for="c in countries ?? []"
@@ -395,6 +421,7 @@ const posForm = useForm({
                         <select
                             v-model="leForm.base_currency_id"
                             class="rounded-md border border-slate-300 px-2 py-2"
+                            required
                         >
                             <option
                                 v-for="cur in currencies ?? []"
@@ -416,7 +443,7 @@ const posForm = useForm({
                         <div class="flex gap-1.5">
                             <Input
                                 v-model="leForm.timezone"
-                                placeholder="America/New_York"
+                                placeholder="Timezone (e.g. UTC)"
                                 required
                             />
                             <Button type="submit">Create</Button>
@@ -615,7 +642,7 @@ const posForm = useForm({
                         />
                         <Input
                             v-model="branchForm.name"
-                            placeholder="Branch Name (e.g. New York HQ) *"
+                            placeholder="Branch / Office Name *"
                             required
                         />
                         <Input
@@ -827,7 +854,7 @@ const posForm = useForm({
                         />
                         <Input
                             v-model="deptForm.name"
-                            placeholder="Department (e.g. Sales, Accounting, IT) *"
+                            placeholder="Department Name *"
                             required
                         />
                         <Button
@@ -1242,7 +1269,7 @@ const posForm = useForm({
                                 />
                                 <Input
                                     v-model="gradeForm.name"
-                                    placeholder="Senior Band *"
+                                    placeholder="Grade Name *"
                                     class="text-xs"
                                     required
                                 />
