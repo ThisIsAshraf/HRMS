@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Ess;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
+use App\Domains\Documents\Services\DocumentManagementService;
+use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -17,13 +19,14 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EssPortalController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SystemSettingsService $settingsService,
+        private readonly DocumentManagementService $documentService,
     ) {}
 
     public function index(Request $request): Response
@@ -45,9 +48,10 @@ class EssPortalController extends Controller
             return DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->leftJoin('employment_assignments as ea', static function ($join): void {
+                ->leftJoin('employee_assignments as ea', static function ($join): void {
                     $join->on('ea.employment_id', '=', 'employments.id')
-                        ->where('ea.is_current', '=', true);
+                        ->where('ea.is_primary', '=', true)
+                        ->whereNull('ea.effective_to');
                 })
                 ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
                 ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
@@ -83,7 +87,7 @@ class EssPortalController extends Controller
         $empId = $myEmployment !== null ? (int) $myEmployment->id : 0;
         $personId = $myEmployment !== null ? (int) $myEmployment->person_id : (int) ($user->person_id ?? 0);
 
-        // Contacts, Addresses, Emergency Contacts, Dependents & Bank Account (strictly own record)
+        // Contacts, Addresses, Emergency Contacts, Dependents & Bank Accounts (strictly own record)
         $contacts = $personId > 0
             ? DB::table('person_contact_details')
             ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
@@ -128,16 +132,17 @@ class EssPortalController extends Controller
 
         $bankAccounts = $empId > 0
             ? DB::table('employee_bank_accounts')
+            ->leftJoin('banks', 'banks.id', '=', 'employee_bank_accounts.bank_id')
             ->leftJoin('currencies', 'currencies.id', '=', 'employee_bank_accounts.currency_id')
             ->where('employee_bank_accounts.employment_id', $empId)
+            ->whereNull('employee_bank_accounts.deleted_at')
             ->select([
                 'employee_bank_accounts.id',
                 'employee_bank_accounts.account_holder_name',
-                'employee_bank_accounts.bank_name',
-                'employee_bank_accounts.account_number_masked',
+                DB::raw('COALESCE(banks.name, "Bank Account") as bank_name'),
+                'employee_bank_accounts.masked_account_number',
                 'employee_bank_accounts.swift_bic',
-                'employee_bank_accounts.routing_code',
-                'employee_bank_accounts.branch_address',
+                'employee_bank_accounts.country_routing_details',
                 'employee_bank_accounts.verification_status',
                 'employee_bank_accounts.is_primary',
                 'currencies.code as currency_code',
@@ -189,7 +194,8 @@ class EssPortalController extends Controller
             ? DB::table('employee_documents')
             ->join('document_types', 'document_types.id', '=', 'employee_documents.document_type_id')
             ->where('employee_documents.employment_id', $empId)
-            ->select(['employee_documents.uuid', 'employee_documents.title', 'employee_documents.expiry_date', 'employee_documents.file_path', 'document_types.name as type_name'])
+            ->whereNull('employee_documents.deleted_at')
+            ->select(['employee_documents.uuid', 'employee_documents.title', 'employee_documents.expiry_date', 'document_types.name as type_name'])
             ->orderByDesc('employee_documents.id')
             ->paginate($perPage, ['*'], 'documents_page')
             ->withQueryString()
@@ -340,6 +346,7 @@ class EssPortalController extends Controller
         ]);
 
         $personId = (int) $emp->person_id;
+        $entityCountryId = (int) (DB::table('legal_entities')->where('id', (int) $emp->legal_entity_id)->value('country_id') ?? 1);
         $now = now('UTC');
 
         DB::table('persons')->where('id', $personId)->update([
@@ -371,7 +378,7 @@ class EssPortalController extends Controller
             [
                 'present' => [
                     'name' => 'Present Address',
-                    'country_id' => $validated['present_country_id'] ?? $emp->country_id,
+                    'country_id' => $validated['present_country_id'] ?? $entityCountryId,
                     'line1' => $validated['present_address'] ?? '',
                     'city' => $validated['present_city'] ?? null,
                     'postal' => $validated['present_postal_code'] ?? null,
@@ -379,7 +386,7 @@ class EssPortalController extends Controller
                 ],
                 'permanent' => [
                     'name' => 'Permanent Address',
-                    'country_id' => $validated['permanent_country_id'] ?? $emp->country_id,
+                    'country_id' => $validated['permanent_country_id'] ?? $entityCountryId,
                     'line1' => $validated['permanent_address'] ?? '',
                     'city' => $validated['permanent_city'] ?? null,
                     'postal' => $validated['permanent_postal_code'] ?? null,
@@ -396,7 +403,7 @@ class EssPortalController extends Controller
             DB::table('person_addresses')->updateOrInsert(
                 ['person_id' => $personId, 'address_type_id' => $typeId],
                 [
-                    'country_id' => (int) ($addr['country_id'] ?: $emp->country_id),
+                    'country_id' => (int) ($addr['country_id'] ?: $entityCountryId),
                     'address_line_1' => trim((string) $addr['line1']),
                     'city' => $addr['city'] ?: null,
                     'postal_code' => $addr['postal'] ?: null,
@@ -485,13 +492,33 @@ class EssPortalController extends Controller
         ]);
 
         $entity = DB::table('legal_entities')->where('id', (int) $emp->legal_entity_id)->first();
+        $countryId = (int) ($entity->country_id ?? 1);
+        $currencyId = (int) ($entity->base_currency_id ?? 1);
+        $now = now('UTC');
+
+        $bankName = trim($validated['bank_name']);
+        $bankId = (int) (DB::table('banks')->where('name', $bankName)->value('id')
+            ?? DB::table('banks')->insertGetId([
+                'country_id' => $countryId,
+                'code' => strtoupper(Str::slug($bankName, '_')),
+                'name' => $bankName,
+                'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
+                'is_active' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]));
+
         $rawAccount = preg_replace('/\s+/', '', trim($validated['account_number'])) ?? trim($validated['account_number']);
         $masked = strlen($rawAccount) > 4
             ? str_repeat('*', max(4, strlen($rawAccount) - 4)) . substr($rawAccount, -4)
             : $rawAccount;
 
-        $now = now('UTC');
         $bankTypeId = (int) (DB::table('bank_account_types')->value('id') ?? 1);
+
+        $routingParts = array_filter([
+            ! empty($validated['routing_code']) ? 'Routing: ' . trim($validated['routing_code']) : null,
+            ! empty($validated['branch_address']) ? 'Branch: ' . trim($validated['branch_address']) : null,
+        ]);
 
         DB::table('employee_bank_accounts')
             ->where('employment_id', (int) $emp->id)
@@ -500,18 +527,18 @@ class EssPortalController extends Controller
         DB::table('employee_bank_accounts')->insert([
             'uuid' => (string) Str::uuid(),
             'employment_id' => (int) $emp->id,
-            'country_id' => (int) ($entity->country_id ?? 1),
-            'currency_id' => (int) ($entity->base_currency_id ?? 1),
+            'bank_id' => $bankId,
             'bank_account_type_id' => $bankTypeId,
+            'currency_id' => $currencyId,
             'account_holder_name' => trim($validated['account_holder_name']),
-            'bank_name' => trim($validated['bank_name']),
-            'account_number_encrypted' => encrypt($rawAccount),
-            'account_number_masked' => $masked,
+            'encrypted_account_number' => encrypt($rawAccount),
+            'account_number_hash' => hash('sha256', $rawAccount),
+            'masked_account_number' => $masked,
             'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
-            'routing_code' => ! empty($validated['routing_code']) ? trim($validated['routing_code']) : null,
-            'branch_address' => ! empty($validated['branch_address']) ? trim($validated['branch_address']) : null,
+            'country_routing_details' => $routingParts !== [] ? json_encode(['info' => implode(' | ', $routingParts)]) : null,
             'is_primary' => true,
             'verification_status' => 'pending',
+            'is_active' => true,
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -533,30 +560,17 @@ class EssPortalController extends Controller
             'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
         ]);
 
+        /** @var Employment $employmentModel */
+        $employmentModel = Employment::findOrFail((int) $emp->id);
+
         /** @var UploadedFile $file */
         $file = $validated['file'];
-        $path = $file->store("private/documents/{$emp->uuid}", 'local');
-        $statusId = (int) (DB::table('document_verification_statuses')->where('code', 'pending')->value('id') ?? 1);
-
-        DB::table('employee_documents')->insert([
-            'uuid' => (string) Str::uuid(),
-            'employment_id' => (int) $emp->id,
-            'document_type_id' => (int) $validated['document_type_id'],
-            'document_verification_status_id' => $statusId,
-            'title' => trim($validated['title']),
-            'file_path' => $path,
-            'mime_type' => $file->getClientMimeType(),
-            'file_size_bytes' => $file->getSize(),
-            'expiry_date' => $validated['expiry_date'] ?: null,
-            'uploaded_by_user_id' => $user->id,
-            'created_at' => now('UTC'),
-            'updated_at' => now('UTC'),
-        ]);
+        $this->documentService->uploadDocument($employmentModel, $file, $validated, $user->id);
 
         return redirect()->back()->with('success', 'Personal document uploaded securely to your vault.');
     }
 
-    public function downloadDocument(Request $request, string $uuid): BinaryFileResponse
+    public function downloadDocument(Request $request, string $uuid): StreamedResponse
     {
         /** @var User $user */
         $user = $request->user();
@@ -566,13 +580,28 @@ class EssPortalController extends Controller
         $doc = DB::table('employee_documents')
             ->where('uuid', $uuid)
             ->where('employment_id', (int) $emp->id)
+            ->whereNull('deleted_at')
             ->first();
         abort_if($doc === null, 404);
 
-        $fullPath = Storage::disk('local')->path((string) $doc->file_path);
-        abort_unless(file_exists($fullPath), 404);
+        $version = DB::table('document_versions')
+            ->where('employee_document_id', (int) $doc->id)
+            ->orderByDesc('version_number')
+            ->first();
+        abort_if($version === null, 404);
 
-        return response()->download($fullPath);
+        $disk = (string) ($version->disk ?: 'local');
+        $key = (string) $version->storage_key;
+
+        /** @var \Illuminate\Filesystem\FilesystemAdapter $adapter */
+        $adapter = Storage::disk($disk);
+        abort_unless($adapter->exists($key), 404);
+
+        return $adapter->download(
+            $key,
+            (string) $version->original_filename,
+            ['Content-Type' => (string) ($version->mime_type ?: 'application/octet-stream')]
+        );
     }
 
     public function storeFamilyMember(Request $request): RedirectResponse

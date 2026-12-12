@@ -57,10 +57,9 @@ const props = defineProps<{
         id: number;
         account_holder_name: string;
         bank_name: string;
-        account_number_masked: string;
+        masked_account_number: string;
         swift_bic: string | null;
-        routing_code: string | null;
-        branch_address: string | null;
+        country_routing_details: string | null;
         verification_status: string;
         is_primary: boolean;
         currency_code: string | null;
@@ -447,7 +446,7 @@ const familyForm = useForm({
                             <p class="font-bold text-slate-900">
                                 {{ b.bank_name }} ·
                                 <span class="font-mono">{{
-                                    b.account_number_masked
+                                    b.masked_account_number
                                 }}</span>
                             </p>
                             <p class="text-slate-500">
