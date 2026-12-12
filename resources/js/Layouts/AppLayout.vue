@@ -83,6 +83,9 @@ const resolveInitialPortal = (): PortalMode => {
     if (isEssOnlyUser.value) {
         return "ess";
     }
+    if (page.url.startsWith("/dashboard") && canAccessAdminPortal.value) {
+        return "admin";
+    }
     if (page.url.startsWith("/ess")) {
         return "ess";
     }
@@ -107,6 +110,7 @@ const resolveInitialPortal = (): PortalMode => {
 };
 
 const activePortal = ref<PortalMode>(resolveInitialPortal());
+const switchingPortal = ref(false);
 const settingsMenuOpen = ref(page.url.startsWith("/administration/settings"));
 
 watch(activePortal, (mode) => {
@@ -138,8 +142,12 @@ watch(
         if (isManagerOnlyUser.value && activePortal.value === "admin") {
             activePortal.value = "manager";
         }
-        if (url.startsWith("/ess")) {
-            activePortal.value = "ess";
+        if (!switchingPortal.value) {
+            if (url.startsWith("/dashboard") && canAccessAdminPortal.value) {
+                activePortal.value = "admin";
+            } else if (url.startsWith("/ess")) {
+                activePortal.value = "ess";
+            }
         }
         if (url.startsWith("/administration/settings")) {
             settingsMenuOpen.value = true;
@@ -155,13 +163,24 @@ const selectPortal = (mode: PortalMode): void => {
     if (mode === "manager" && !canAccessManagerPortal.value) {
         return;
     }
+    switchingPortal.value = true;
     activePortal.value = mode;
+    try {
+        window.sessionStorage.setItem("hrms_active_portal", mode);
+    } catch {
+        // Ignore storage restrictions
+    }
+    const finishSwitch = (): void => {
+        switchingPortal.value = false;
+    };
     if (mode === "ess" && !page.url.startsWith("/ess")) {
-        router.visit("/ess");
+        router.visit("/ess", { onFinish: finishSwitch });
     } else if (mode === "manager" && page.url.startsWith("/ess")) {
-        router.visit("/approvals");
+        router.visit("/approvals", { onFinish: finishSwitch });
     } else if (mode === "admin" && page.url.startsWith("/ess")) {
-        router.visit("/dashboard");
+        router.visit("/dashboard", { onFinish: finishSwitch });
+    } else {
+        switchingPortal.value = false;
     }
 };
 
@@ -359,6 +378,11 @@ const navItems = computed(() => {
 });
 
 const logout = (): void => {
+    try {
+        window.sessionStorage.removeItem("hrms_active_portal");
+    } catch {
+        // Ignore storage restrictions
+    }
     router.post("/logout");
 };
 </script>
