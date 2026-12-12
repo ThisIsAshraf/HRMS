@@ -41,39 +41,17 @@ class EssPortalController extends Controller
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
 
         // Regular employees are strictly bound to their own person_id; HR/Admins may preview an accessible employment if unlinked
-        $myEmployment = $user->person_id !== null
-            ? DB::table('employments')
-            ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-            ->leftJoin('departments', 'departments.id', '=', 'employments.department_id')
-            ->leftJoin('branches', 'branches.id', '=', 'employments.branch_id')
-            ->leftJoin('job_positions', 'job_positions.id', '=', 'employments.job_position_id')
-            ->where('employments.person_id', $user->person_id)
-            ->whereNull('employments.deleted_at')
-            ->select([
-                'employments.*',
-                'persons.first_name',
-                'persons.last_name',
-                'persons.preferred_name',
-                'persons.marital_status',
-                'persons.blood_group',
-                'persons.gender_code',
-                'persons.date_of_birth',
-                'legal_entities.code as legal_entity_code',
-                'legal_entities.legal_name',
-                'departments.name as department_name',
-                'branches.name as branch_name',
-                'job_positions.title as position_title',
-            ])
-            ->first()
-            : ($canManageHr
-                ? DB::table('employments')
+        $buildEmploymentQuery = static function () {
+            return DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->leftJoin('departments', 'departments.id', '=', 'employments.department_id')
-                ->leftJoin('branches', 'branches.id', '=', 'employments.branch_id')
-                ->leftJoin('job_positions', 'job_positions.id', '=', 'employments.job_position_id')
-                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->leftJoin('employment_assignments as ea', static function ($join): void {
+                    $join->on('ea.employment_id', '=', 'employments.id')
+                        ->where('ea.is_current', '=', true);
+                })
+                ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
+                ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
+                ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
                 ->whereNull('employments.deleted_at')
                 ->select([
                     'employments.*',
@@ -89,7 +67,16 @@ class EssPortalController extends Controller
                     'departments.name as department_name',
                     'branches.name as branch_name',
                     'job_positions.title as position_title',
-                ])
+                ]);
+        };
+
+        $myEmployment = $user->person_id !== null
+            ? $buildEmploymentQuery()
+            ->where('employments.person_id', $user->person_id)
+            ->first()
+            : ($canManageHr
+                ? $buildEmploymentQuery()
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->first()
                 : null);
 
