@@ -33,6 +33,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class EmployeeController extends Controller
 {
@@ -237,35 +238,45 @@ class EmployeeController extends Controller
         $this->scopeService->authorizePermission($user, 'employee.create');
 
         $request->validate([
-            'file' => ['required', 'file', 'max:10240'],
+            'file' => ['required', 'file', 'mimes:csv,txt,xlsx,xls', 'max:20480'],
         ]);
 
         /** @var UploadedFile $file */
         $file = $request->file('file');
-        $handle = fopen($file->getRealPath(), 'r');
-        abort_if($handle === false, 422, 'Unable to read uploaded CSV file.');
+        $rows = $this->parseSpreadsheetRows($file);
 
-        $headers = fgetcsv($handle);
-        if (! is_array($headers)) {
-            fclose($handle);
-
-            return redirect()->back()->with('error', 'CSV file is empty.');
+        if ($rows === []) {
+            return redirect()->back()->with('error', 'Uploaded spreadsheet or CSV file is empty.');
         }
-        $headers = array_map(static fn($h): string => trim((string) $h), $headers);
+
+        $rawHeaders = array_shift($rows);
+        if (! is_array($rawHeaders) || $rawHeaders === []) {
+            return redirect()->back()->with('error', 'Spreadsheet header row is missing.');
+        }
+
+        $headers = array_map(
+            fn($h): string => strtolower(trim($this->normalizeUtf8String((string) $h))),
+            $rawHeaders
+        );
 
         $ftId = (int) DB::table('employment_types')->where('code', 'full_time')->value('id');
         $monthlyFreqId = (int) DB::table('pay_frequencies')->where('code', 'monthly')->value('id');
         $imported = 0;
 
-        DB::transaction(function () use ($handle, $headers, $user, $ftId, $monthlyFreqId, &$imported): void {
-            while (($row = fgetcsv($handle)) !== false) {
-                if (count($row) < 3) {
+        DB::transaction(function () use ($rows, $headers, $user, $ftId, $monthlyFreqId, &$imported): void {
+            foreach ($rows as $row) {
+                if (! is_array($row) || count($row) < 3) {
                     continue;
                 }
+
                 $data = [];
                 foreach ($headers as $idx => $col) {
-                    $data[$col] = trim((string) ($row[$idx] ?? ''));
+                    if ($col === '') {
+                        continue;
+                    }
+                    $data[$col] = trim($this->normalizeUtf8String((string) ($row[$idx] ?? '')));
                 }
+
                 if (($data['first_name'] ?? '') === '') {
                     continue;
                 }
@@ -523,9 +534,68 @@ class EmployeeController extends Controller
             }
         });
 
-        fclose($handle);
-
         return redirect()->back()->with('success', "Bulk import completed: {$imported} employee(s) onboarded with banking, tax ID, and default dashboard logins (123456 / 654321 for managers).");
+    }
+
+    /**
+     * Parse both Excel (.xlsx, .xls) and CSV (.csv, .txt) spreadsheets into rows.
+     *
+     * @return array<int, array<int, mixed>>
+     */
+    private function parseSpreadsheetRows(UploadedFile $file): array
+    {
+        $ext = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: '');
+        $path = $file->getRealPath();
+        abort_if($path === false || ! file_exists($path), 422, 'Unable to read uploaded spreadsheet file.');
+
+        if (in_array($ext, ['xlsx', 'xls'], true)) {
+            $spreadsheet = IOFactory::load($path);
+            $sheet = $spreadsheet->getActiveSheet();
+
+            return $sheet->toArray(null, true, true, false);
+        }
+
+        // For CSV/TXT: read raw bytes, strip UTF-8 BOM, convert Windows-1252/CP1252 to clean UTF-8
+        $raw = (string) file_get_contents($path);
+        $raw = preg_replace('/^\xEF\xBB\xBF/', '', $raw) ?? $raw;
+        $cleanUtf8 = $this->normalizeUtf8String($raw);
+
+        $stream = fopen('php://temp', 'r+');
+        abort_if($stream === false, 422, 'Unable to open temporary CSV stream.');
+        fwrite($stream, $cleanUtf8);
+        rewind($stream);
+
+        $rows = [];
+        while (($row = fgetcsv($stream)) !== false) {
+            $rows[] = $row;
+        }
+        fclose($stream);
+
+        return $rows;
+    }
+
+    /**
+     * Convert Windows-1252 / CP1252 / ISO-8859-1 bytes (such as 0x96 en-dash) into valid UTF-8.
+     */
+    private function normalizeUtf8String(string $value): string
+    {
+        if ($value === '') {
+            return '';
+        }
+
+        $value = preg_replace('/^\xEF\xBB\xBF/', '', $value) ?? $value;
+
+        if (! mb_check_encoding($value, 'UTF-8')) {
+            $converted = @mb_convert_encoding($value, 'UTF-8', 'Windows-1252');
+            if (is_string($converted) && $converted !== '') {
+                $value = $converted;
+            }
+        }
+
+        // Strip any remaining invalid UTF-8 sequences so MySQL utf8mb4 never rejects a row
+        $sanitized = @iconv('UTF-8', 'UTF-8//IGNORE', $value);
+
+        return is_string($sanitized) ? $sanitized : $value;
     }
 
     public function destroy(Request $request, string $uuid): RedirectResponse

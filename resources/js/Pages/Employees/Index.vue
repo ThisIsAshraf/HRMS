@@ -139,11 +139,10 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                         <div class="flex-1 max-w-xl">
                             <FileDropzone
                                 v-model="bulkForm.file"
-                                accept=".csv,text/csv"
-                                label="Upload Employee Onboarding CSV File"
-                                hint="Accepted format: .csv (UTF-8) · Download the sample template above first"
+                                accept=".csv,.xlsx,.xls"
                                 compact
-                                required
+                                label="Upload Employee Spreadsheet (.xlsx, .xls, .csv)"
+                                hint="Supports Excel (.xlsx, .xls) and CSV (.csv)"
                             />
                         </div>
                         <Button
