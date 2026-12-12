@@ -301,6 +301,7 @@ const saveRolePermissions = (): void => {
                                 <Input
                                     v-model="form.email"
                                     type="email"
+                                    autocomplete="off"
                                     placeholder="operator@noorstaffing.com"
                                     class="mt-1"
                                     required
@@ -328,6 +329,7 @@ const saveRolePermissions = (): void => {
                                 <Input
                                     v-model="form.password"
                                     type="password"
+                                    autocomplete="new-password"
                                     class="mt-1"
                                     required
                                 />
@@ -450,7 +452,16 @@ const saveRolePermissions = (): void => {
                                                     "
                                                 >
                                                     <Badge
-                                                        v-for="s in u.scopes"
+                                                        v-for="s in u.scopes.filter(
+                                                            (sc) =>
+                                                                sc.scope_type ===
+                                                                    'global' ||
+                                                                !u.scopes.some(
+                                                                    (g) =>
+                                                                        g.scope_type ===
+                                                                        'global',
+                                                                ),
+                                                        )"
                                                         :key="s.id"
                                                         class="bg-rose-700 text-white"
                                                     >
@@ -850,7 +861,7 @@ const saveRolePermissions = (): void => {
                     </form>
 
                     <!-- Role Tabs with Assigned Permission Counts -->
-                    <div class="flex flex-wrap gap-1.5 border-b pb-2">
+                    <div class="flex flex-wrap gap-2 border-b pb-3">
                         <button
                             v-for="r in roles"
                             :key="r.id"
