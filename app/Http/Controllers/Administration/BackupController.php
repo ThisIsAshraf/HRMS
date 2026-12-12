@@ -40,7 +40,7 @@ class BackupController extends Controller
 
             return redirect()->back()->with(
                 'success',
-                "Full backup '{$meta['label']}' created ({$meta['tables']} tables, {$meta['rows']} rows) and SHA-256 verified."
+                "Full backup '{$meta['label']}' created ({$meta['tables']} tables, {$meta['rows']} rows, {$meta['files']} file(s)) and SHA-256 verified."
             );
         } catch (Throwable $e) {
             return redirect()->back()->with('error', "Backup failed: {$e->getMessage()}");
@@ -72,20 +72,20 @@ class BackupController extends Controller
         $this->scopeService->authorizePermission($user, 'audit.view');
 
         $validated = $request->validate([
-            'backup_file' => ['required', 'file', 'max:51200'],
+            'backup_file' => ['required', 'file', 'max:524288'],
             'restore_attachments' => ['nullable', 'boolean'],
         ]);
 
         /** @var UploadedFile $file */
         $file = $validated['backup_file'];
-        $raw = (string) file_get_contents($file->getRealPath());
 
         try {
+            $raw = $this->backupService->extractJsonFromFile($file->getRealPath());
             $res = $this->backupService->restoreFromRawJson($raw, (bool) ($validated['restore_attachments'] ?? true));
 
             return redirect()->back()->with(
                 'success',
-                "Uploaded archive restored ({$res['tables_restored']} tables, {$res['rows_restored']} rows, {$res['attachments_restored']} file(s))."
+                "Uploaded archive restored cleanly ({$res['tables_restored']} tables, {$res['rows_restored']} rows, {$res['attachments_restored']} file(s))."
             );
         } catch (Throwable $e) {
             return redirect()->back()->with('error', "Upload restore failed: {$e->getMessage()}");
@@ -121,10 +121,12 @@ class BackupController extends Controller
         $snap = DB::table('system_backup_snapshots')->where('uuid', $uuid)->first();
         abort_if($snap === null, 404);
 
-        $path = Storage::disk('local')->path("backups/{$uuid}.json");
-        abort_unless(file_exists($path), 404);
+        $relPath = $this->backupService->resolveArchivePath($uuid);
+        abort_if($relPath === null, 404);
 
-        $filename = preg_replace('/[^A-Za-z0-9._-]+/', '_', (string) $snap->backup_label) . '.json';
+        $path = Storage::disk('local')->path($relPath);
+        $ext = pathinfo($relPath, PATHINFO_EXTENSION) ?: 'zip';
+        $filename = (preg_replace('/[^A-Za-z0-9._-]+/', '_', (string) $snap->backup_label) ?: 'hrms_backup') . '.' . $ext;
 
         return response()->download($path, $filename);
     }
@@ -135,7 +137,7 @@ class BackupController extends Controller
         $user = $request->user();
         $this->scopeService->authorizePermission($user, 'audit.view');
 
-        Storage::disk('local')->delete("backups/{$uuid}.json");
+        Storage::disk('local')->delete(["backups/{$uuid}.zip", "backups/{$uuid}.json"]);
         DB::table('system_backup_snapshots')->where('uuid', $uuid)->delete();
 
         return redirect()->back()->with('success', 'Backup archive deleted from storage and database.');

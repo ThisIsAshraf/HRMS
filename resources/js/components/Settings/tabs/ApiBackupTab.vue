@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { router, useForm, usePage } from "@inertiajs/vue3";
+import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,25 @@ import {
     CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+
+interface BackupRow {
+    id: number;
+    uuid: string;
+    backup_label: string;
+    checksum_sha256: string;
+    status: string;
+    completed_at: string;
+    file_exists?: boolean;
+    size_human?: string;
+}
+
+interface Paginated<T> {
+    data: T[];
+    current_page: number;
+    last_page: number;
+    total: number;
+    links: Array<{ url: string | null; label: string; active: boolean }>;
+}
 
 const props = defineProps<{
     mode: "api" | "backup";
@@ -36,17 +55,20 @@ const props = defineProps<{
         auditable_type: string;
         occurred_at: string;
     }>;
-    backups: Array<{
-        id: number;
-        uuid: string;
-        backup_label: string;
-        checksum_sha256: string;
-        status: string;
-        completed_at: string;
-        file_exists?: boolean;
-        size_human?: string;
-    }>;
+    backups: Paginated<BackupRow> | BackupRow[];
 }>();
+
+const backupRows = computed<BackupRow[]>(() =>
+    Array.isArray(props.backups) ? props.backups : (props.backups?.data ?? []),
+);
+const backupTotal = computed<number>(() =>
+    Array.isArray(props.backups)
+        ? props.backups.length
+        : (props.backups?.total ?? 0),
+);
+const backupPagination = computed<Paginated<BackupRow> | null>(() =>
+    Array.isArray(props.backups) ? null : props.backups,
+);
 
 const page = usePage();
 const flashSuccess = computed(
@@ -156,7 +178,7 @@ const scheduleForm = useForm({
 const confirmRestore = (uuid: string, label: string): void => {
     if (
         !window.confirm(
-            `Restore database and attachments from '${label}'? Current table rows will be replaced with the snapshot data.`,
+            `Restore all database tables and user attachments from '${label}'? Current database rows will be replaced with the snapshot data.`,
         )
     ) {
         return;
@@ -184,7 +206,8 @@ const confirmRestore = (uuid: string, label: string): void => {
             <Card>
                 <CardHeader
                     ><CardTitle class="text-base"
-                        >Generate New API & Integration Client Key</CardTitle
+                        >Generate New API &amp; Integration Client
+                        Key</CardTitle
                     ></CardHeader
                 >
                 <CardContent>
@@ -308,12 +331,12 @@ const confirmRestore = (uuid: string, label: string): void => {
             <Card>
                 <CardHeader>
                     <CardTitle class="text-base"
-                        >On-Demand Full Snapshot</CardTitle
+                        >On-Demand Full System Snapshot</CardTitle
                     >
                     <CardDescription
-                        >Captures all MySQL tables, system settings, and
-                        uploaded branding/storage files with SHA-256
-                        verification.</CardDescription
+                        >Captures 100% of database tables, settings, users,
+                        private employee documents/avatars, and branding files
+                        into a SHA-256 verified ZIP archive.</CardDescription
                     >
                 </CardHeader>
                 <CardContent>
@@ -324,8 +347,14 @@ const confirmRestore = (uuid: string, label: string): void => {
                         "
                     >
                         <Input required v-model="backupForm.backup_label" />
-                        <Button type="submit" :disabled="backupForm.processing"
-                            >Create Backup Now</Button
+                        <Button
+                            type="submit"
+                            :disabled="backupForm.processing"
+                            >{{
+                                backupForm.processing
+                                    ? "Creating..."
+                                    : "Create Full Backup"
+                            }}</Button
                         >
                     </form>
                 </CardContent>
@@ -334,11 +363,12 @@ const confirmRestore = (uuid: string, label: string): void => {
             <Card>
                 <CardHeader>
                     <CardTitle class="text-base"
-                        >Upload & Restore Snapshot</CardTitle
+                        >Upload &amp; Restore Snapshot</CardTitle
                     >
                     <CardDescription
-                        >Upload a previously exported HRMS `.json` snapshot to
-                        restore all tables and uploaded files.</CardDescription
+                        >Upload a previously exported HRMS `.zip` or `.json`
+                        archive to restore every database table and user
+                        attachment.</CardDescription
                     >
                 </CardHeader>
                 <CardContent>
@@ -356,10 +386,10 @@ const confirmRestore = (uuid: string, label: string): void => {
                         "
                     >
                         <FileDropzone
-                            accept=".json"
+                            accept=".zip,.json"
                             compact
-                            hint="Select HRMS JSON backup"
-                            label="Upload Backup Snapshot (.json)"
+                            hint="Select HRMS backup archive (.zip or .json)"
+                            label="Upload Backup Snapshot (.zip / .json)"
                             required
                             v-model="restoreUploadForm.backup_file"
                         />
@@ -370,8 +400,8 @@ const confirmRestore = (uuid: string, label: string): void => {
                                 v-model="restoreUploadForm.restore_attachments"
                                 type="checkbox"
                             />
-                            Also restore uploaded branding logos & public
-                            storage attachments
+                            Also restore all user documents, avatars, branding
+                            logos &amp; storage attachments
                         </label>
                         <Button
                             type="submit"
@@ -381,7 +411,11 @@ const confirmRestore = (uuid: string, label: string): void => {
                                 !restoreUploadForm.backup_file
                             "
                         >
-                            Upload & Restore Database
+                            {{
+                                restoreUploadForm.processing
+                                    ? "Restoring..."
+                                    : "Upload & Restore Everything"
+                            }}
                         </Button>
                     </form>
                 </CardContent>
@@ -390,7 +424,7 @@ const confirmRestore = (uuid: string, label: string): void => {
             <Card>
                 <CardHeader>
                     <CardTitle class="text-base"
-                        >Automated Schedule & Retention</CardTitle
+                        >Automated Schedule &amp; Retention</CardTitle
                     >
                     <CardDescription
                         >Runs via Laravel Scheduler (`php artisan
@@ -452,16 +486,17 @@ const confirmRestore = (uuid: string, label: string): void => {
         <Card>
             <CardHeader>
                 <CardTitle class="text-base"
-                    >Stored Backup Archives ({{ backups.length }})</CardTitle
+                    >Stored Backup Archives ({{ backupTotal }})</CardTitle
                 >
                 <CardDescription
-                    >Every archive is SHA-256 checksum verified prior to
-                    restore.</CardDescription
+                    >Page {{ backupPagination?.current_page ?? 1 }} of
+                    {{ backupPagination?.last_page ?? 1 }} · Every archive is
+                    SHA-256 checksum verified prior to restore.</CardDescription
                 >
             </CardHeader>
             <CardContent class="space-y-2.5 text-xs">
                 <div
-                    v-for="b in backups"
+                    v-for="b in backupRows"
                     :key="b.uuid"
                     class="p-3 rounded bg-slate-50 border flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
@@ -516,13 +551,34 @@ const confirmRestore = (uuid: string, label: string): void => {
                     </div>
                 </div>
                 <p
-                    v-if="backups.length === 0"
+                    v-if="backupRows.length === 0"
                     class="text-slate-500 py-4 text-center"
                 >
                     No backup snapshots stored yet. Click
-                    <strong>Create Backup Now</strong> to generate your first
+                    <strong>Create Full Backup</strong> to generate your first
                     archive.
                 </p>
+                <div
+                    v-if="backupPagination && backupPagination.last_page > 1"
+                    class="flex flex-wrap gap-1 pt-2"
+                >
+                    <template
+                        v-for="(lnk, i) in backupPagination.links"
+                        :key="i"
+                    >
+                        <Link
+                            v-if="lnk.url"
+                            :href="lnk.url"
+                            class="px-2.5 py-1 rounded border"
+                            :class="
+                                lnk.active
+                                    ? 'bg-slate-900 text-white'
+                                    : 'bg-white'
+                            "
+                            v-html="lnk.label"
+                        />
+                    </template>
+                </div>
             </CardContent>
         </Card>
     </div>

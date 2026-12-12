@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
+use ZipArchive;
 
 class SystemBackupService
 {
@@ -37,12 +38,15 @@ class SystemBackupService
     ) {}
 
     /**
-     * Create a verified full-database + public storage attachments JSON snapshot.
+     * Create a verified full-database + all private & public storage attachments snapshot.
      *
-     * @return array{uuid:string,label:string,tables:int,rows:int,size_bytes:int,checksum:string}
+     * @return array{uuid:string,label:string,tables:int,rows:int,files:int,size_bytes:int,checksum:string}
      */
     public function createSnapshot(string $label, ?int $actorUserId = null): array
     {
+        @ini_set('memory_limit', '1024M');
+        @set_time_limit(300);
+
         $uuid = (string) Str::uuid();
         $cleanLabel = preg_replace('/[^A-Za-z0-9._-]+/', '_', trim($label)) ?: 'hrms_backup_' . now('UTC')->format('Ymd_His');
 
@@ -60,16 +64,15 @@ class SystemBackupService
                 $data[$table] = $rows;
                 $totalRows += count($rows);
             } catch (Throwable) {
-                // Skip inaccessible views or transient tables safely without aborting the entire snapshot
                 continue;
             }
         }
 
-        $attachments = $this->collectPublicAttachments();
+        $attachments = $this->collectAllStorageAttachments();
 
         $payload = [
             'manifest' => [
-                'format' => 'enterprise-hrms-snapshot-v2',
+                'format' => 'enterprise-hrms-snapshot-v3',
                 'db_connection' => (string) config('database.default'),
                 'db_name' => (string) DB::getDatabaseName(),
                 'backup_label' => $cleanLabel,
@@ -82,15 +85,28 @@ class SystemBackupService
             'attachments' => $attachments,
         ];
 
-        $json = (string) json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        $json = (string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($json === '') {
-            throw new RuntimeException('Failed to encode database snapshot JSON.');
+            throw new RuntimeException('Failed to encode full database & attachment snapshot.');
         }
 
-        $checksum = hash('sha256', $json);
-        $relativePath = "backups/{$uuid}.json";
-        Storage::disk('local')->put($relativePath, $json);
+        Storage::disk('local')->makeDirectory('backups');
+        $relativePath = "backups/{$uuid}.zip";
+        $fullZipPath = Storage::disk('local')->path($relativePath);
 
+        if (class_exists(ZipArchive::class)) {
+            $zip = new ZipArchive();
+            if ($zip->open($fullZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+                throw new RuntimeException('Unable to create compressed backup ZIP archive.');
+            }
+            $zip->addFromString('snapshot.json', $json);
+            $zip->close();
+        } else {
+            $relativePath = "backups/{$uuid}.json";
+            Storage::disk('local')->put($relativePath, $json);
+        }
+
+        $checksum = (string) hash_file('sha256', Storage::disk('local')->path($relativePath));
         $sizeBytes = (int) Storage::disk('local')->size($relativePath);
 
         DB::table('system_backup_snapshots')->insert([
@@ -110,9 +126,24 @@ class SystemBackupService
             'label' => $cleanLabel,
             'tables' => count($data),
             'rows' => $totalRows,
+            'files' => count($attachments),
             'size_bytes' => $sizeBytes,
             'checksum' => $checksum,
         ];
+    }
+
+    /**
+     * Resolve the stored archive relative path (.zip or legacy .json).
+     */
+    public function resolveArchivePath(string $uuid): ?string
+    {
+        foreach (["backups/{$uuid}.zip", "backups/{$uuid}.json"] as $candidate) {
+            if (Storage::disk('local')->exists($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -127,18 +158,19 @@ class SystemBackupService
             throw new RuntimeException('Backup snapshot record not found.');
         }
 
-        $relativePath = "backups/{$uuid}.json";
-        if (! Storage::disk('local')->exists($relativePath)) {
-            throw new RuntimeException("Backup archive file missing at storage/app/{$relativePath}.");
+        $relativePath = $this->resolveArchivePath($uuid);
+        if ($relativePath === null) {
+            throw new RuntimeException("Backup archive file missing for UUID {$uuid}.");
         }
 
-        $raw = (string) Storage::disk('local')->get($relativePath);
-        $actualHash = hash('sha256', $raw);
+        $fullPath = Storage::disk('local')->path($relativePath);
+        $actualHash = (string) hash_file('sha256', $fullPath);
         if (! hash_equals((string) $snap->checksum_sha256, $actualHash)) {
             throw new RuntimeException('SHA-256 integrity check failed: backup archive has been modified or corrupted.');
         }
 
-        $result = $this->restoreFromRawJson($raw, $restoreAttachments);
+        $rawJson = $this->extractJsonFromFile($fullPath);
+        $result = $this->restoreFromRawJson($rawJson, $restoreAttachments);
 
         DB::table('system_backup_snapshots')->where('uuid', $uuid)->update([
             'status' => 'restored',
@@ -149,19 +181,52 @@ class SystemBackupService
     }
 
     /**
-     * Validate and restore database tables + optional attachments from raw JSON archive.
+     * Extract snapshot JSON from an uploaded .zip or .json file path.
+     */
+    public function extractJsonFromFile(string $filePath): string
+    {
+        if (! file_exists($filePath)) {
+            throw new RuntimeException('Backup archive file could not be read from disk.');
+        }
+
+        $header = (string) file_get_contents($filePath, false, null, 0, 4);
+        if ($header === "PK\x03\x04") {
+            if (! class_exists(ZipArchive::class)) {
+                throw new RuntimeException('PHP ZipArchive extension is required to extract .zip backup archives.');
+            }
+            $zip = new ZipArchive();
+            if ($zip->open($filePath) !== true) {
+                throw new RuntimeException('Invalid or corrupted ZIP backup archive.');
+            }
+            $content = $zip->getFromName('snapshot.json');
+            $zip->close();
+
+            if ($content === false || $content === '') {
+                throw new RuntimeException('ZIP archive is missing snapshot.json payload.');
+            }
+
+            return $content;
+        }
+
+        return (string) file_get_contents($filePath);
+    }
+
+    /**
+     * Validate and restore every database table and every private/public attachment from raw JSON archive.
      *
      * @return array{tables_restored:int,rows_restored:int,attachments_restored:int}
      */
     public function restoreFromRawJson(string $rawJson, bool $restoreAttachments = true): array
     {
+        @ini_set('memory_limit', '1024M');
+        @set_time_limit(300);
+
         /** @var array<string, mixed>|null $decoded */
         $decoded = json_decode($rawJson, true);
         if (! is_array($decoded)) {
-            throw new RuntimeException('Invalid JSON backup file: unable to parse archive.');
+            throw new RuntimeException('Invalid backup archive: unable to parse JSON payload.');
         }
 
-        // Support both v2 format ({manifest, tables, attachments}) and legacy v1 flat table map
         /** @var array<string, array<int, array<string, mixed>>> $tableMap */
         $tableMap = isset($decoded['tables']) && is_array($decoded['tables'])
             ? $decoded['tables']
@@ -227,10 +292,19 @@ class SystemBackupService
                 if (! is_array($att) || empty($att['path']) || ! isset($att['base64'])) {
                     continue;
                 }
-                $relPath = ltrim(str_replace('..', '', (string) $att['path']), '/');
+
+                $disk = in_array((string) ($att['disk'] ?? 'public'), ['local', 'public'], true)
+                    ? (string) $att['disk']
+                    : 'public';
+
+                $relPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string) $att['path']), '/');
+                if ($relPath === '' || str_starts_with($relPath, 'backups/') || str_starts_with($relPath, 'public/')) {
+                    continue;
+                }
+
                 $binary = base64_decode((string) $att['base64'], true);
-                if ($relPath !== '' && $binary !== false) {
-                    Storage::disk('public')->put($relPath, $binary);
+                if ($binary !== false) {
+                    Storage::disk($disk)->put($relPath, $binary);
                     $attachmentsRestored++;
                 }
             }
@@ -257,25 +331,12 @@ class SystemBackupService
 
         $deleted = 0;
         foreach ($expired as $snap) {
-            Storage::disk('local')->delete("backups/{$snap->uuid}.json");
+            Storage::disk('local')->delete(["backups/{$snap->uuid}.zip", "backups/{$snap->uuid}.json"]);
             DB::table('system_backup_snapshots')->where('id', $snap->id)->delete();
             $deleted++;
         }
 
         return $deleted;
-    }
-
-    /**
-     * Enrich snapshot rows with human-readable archive size and table/row counts from disk.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    public function listEnrichedSnapshots(): array
-    {
-        $perPage = $this->settingsService->perPage();
-        $rows = DB::table('system_backup_snapshots')->orderByDesc('id')->limit(max(30, $perPage))->get();
-
-        return $this->mapSnapshotRows($rows->all());
     }
 
     /**
@@ -293,8 +354,7 @@ class SystemBackupService
     }
 
     /**
-     * Strictly discover BASE TABLEs belonging ONLY to the active database schema
-     * (prevents cross-database tables like nsg_asset.accounting_coa or broken views from being queried).
+     * Strictly discover BASE TABLEs belonging ONLY to the active database schema.
      *
      * @return array<int, string>
      */
@@ -347,26 +407,12 @@ class SystemBackupService
     }
 
     /**
-     * @param  array<int, object>  $rows
-     * @return array<int, array<string, mixed>>
-     */
-    private function mapSnapshotRows(array $rows): array
-    {
-        $out = [];
-        foreach ($rows as $r) {
-            $out[] = $this->formatSnapshotRow($r);
-        }
-
-        return $out;
-    }
-
-    /**
      * @return array<string, mixed>
      */
     private function formatSnapshotRow(object $r): array
     {
-        $rel = "backups/{$r->uuid}.json";
-        $exists = Storage::disk('local')->exists($rel);
+        $rel = $this->resolveArchivePath((string) $r->uuid);
+        $exists = $rel !== null;
         $bytes = $exists ? (int) Storage::disk('local')->size($rel) : 0;
 
         return [
@@ -382,29 +428,53 @@ class SystemBackupService
     }
 
     /**
-     * Collect files inside storage/app/public (branding logos, etc.) up to 2MB per file.
+     * Collect ALL files across both 'public' (logos, public uploads) and 'local' (private employee documents,
+     * passports, contracts, avatars, templates) disks—excluding only the 'backups/' directory itself.
      *
-     * @return array<int, array{path:string,base64:string}>
+     * @return array<int, array{disk:string,path:string,base64:string}>
      */
-    private function collectPublicAttachments(): array
+    private function collectAllStorageAttachments(): array
     {
-        $root = storage_path('app/public');
-        if (! is_dir($root)) {
-            return [];
+        $items = [];
+
+        // 1. Public disk (storage/app/public)
+        $publicRoot = storage_path('app/public');
+        if (is_dir($publicRoot)) {
+            foreach (File::allFiles($publicRoot) as $file) {
+                if ($file->getFilename() === '.gitignore') {
+                    continue;
+                }
+                $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($publicRoot))), '/');
+                $bytes = file_get_contents($file->getPathname());
+                if ($bytes !== false) {
+                    $items[] = [
+                        'disk' => 'public',
+                        'path' => $rel,
+                        'base64' => base64_encode($bytes),
+                    ];
+                }
+            }
         }
 
-        $items = [];
-        foreach (File::allFiles($root) as $file) {
-            if ($file->getFilename() === '.gitignore' || $file->getSize() > 2 * 1024 * 1024) {
-                continue;
-            }
-            $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($root))), '/');
-            $bytes = file_get_contents($file->getPathname());
-            if ($bytes !== false) {
-                $items[] = [
-                    'path' => $rel,
-                    'base64' => base64_encode($bytes),
-                ];
+        // 2. Local private disk (storage/app — excluding public/ and backups/)
+        $localRoot = storage_path('app');
+        if (is_dir($localRoot)) {
+            foreach (File::allFiles($localRoot) as $file) {
+                if ($file->getFilename() === '.gitignore') {
+                    continue;
+                }
+                $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($localRoot))), '/');
+                if ($rel === '' || str_starts_with($rel, 'public/') || str_starts_with($rel, 'backups/')) {
+                    continue;
+                }
+                $bytes = file_get_contents($file->getPathname());
+                if ($bytes !== false) {
+                    $items[] = [
+                        'disk' => 'local',
+                        'path' => $rel,
+                        'base64' => base64_encode($bytes),
+                    ];
+                }
             }
         }
 

@@ -88,7 +88,7 @@ class SystemSettingsController extends Controller
                 ->select(['id', 'uuid', 'provider_key', 'display_name', 'client_id', 'issuer_or_tenant_url', 'is_active'])
                 ->orderByDesc('id')
                 ->get(),
-            'backups' => $this->backupService->listEnrichedSnapshots(),
+            'backups' => $this->backupService->paginateEnrichedSnapshots(),
         ]);
     }
 
