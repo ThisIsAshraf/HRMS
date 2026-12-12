@@ -14,7 +14,7 @@ class WipeTransactionalDataCommand extends Command
 {
     protected $signature = 'hrms:wipe-data {--force : Skip interactive confirmation prompt}';
 
-    protected $description = 'Truncate all HRMS transactional & company data while preserving system_settings, user logins/passwords, RBAC, and core reference lookup tables.';
+    protected $description = 'Truncate all HRMS transactional & company data while preserving system_settings, admin@noorstaffing.com, RBAC, and all master reference lookup tables.';
 
     /**
      * Tables strictly preserved during data wipe.
@@ -27,6 +27,7 @@ class WipeTransactionalDataCommand extends Command
         'users',
         'password_reset_tokens',
         'personal_access_tokens',
+        'permission_groups',
         'roles',
         'permissions',
         'role_permissions',
@@ -38,35 +39,51 @@ class WipeTransactionalDataCommand extends Command
         // Core system lookup / dropdown reference tables
         'countries',
         'currencies',
+        'time_zones',
+        'identifier_types',
         'employment_statuses',
         'employment_types',
+        'document_categories',
         'document_types',
         'document_verification_statuses',
         'leave_types',
         'pay_frequencies',
+        'component_types',
+        'calculation_methods',
+        'payroll_adjustment_types',
+        'payroll_payment_methods',
         'contact_types',
         'address_types',
         'relationships',
         'contract_types',
         'attendance_sources',
+        'application_stages',
+        'expense_categories',
         'termination_reasons',
         'banks',
         'bank_account_types',
+        'translations',
     ];
 
     public function handle(): int
     {
-        if (! $this->option('force') && ! $this->confirm('This will permanently wipe all organization entities, employees, payroll, leave, attendance, recruitment, and audit logs (preserving system_settings, user logins, RBAC, and lookup types). Continue?')) {
+        if (! $this->option('force') && ! $this->confirm('This will permanently wipe all organization entities, employees, payroll, leave, attendance, recruitment, audit logs, and non-admin users (preserving only admin@noorstaffing.com, system_settings, RBAC, and master lookup tables). Continue?')) {
             $this->warn('Operation cancelled.');
 
             return self::SUCCESS;
         }
 
+        $driver = DB::getDriverName();
         $dbName = DB::getDatabaseName();
-        $rows = DB::select(
-            "SELECT table_name AS tbl FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE' ORDER BY table_name",
-            [$dbName]
-        );
+
+        if ($driver === 'sqlite') {
+            $rows = DB::select("SELECT name AS tbl FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
+        } else {
+            $rows = DB::select(
+                "SELECT table_name AS tbl FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE' ORDER BY table_name",
+                [$dbName]
+            );
+        }
 
         $truncated = [];
         $skipped = [];
@@ -89,9 +106,42 @@ class WipeTransactionalDataCommand extends Command
                 DB::table($table)->truncate();
                 $truncated[] = $table;
             }
+
+            // Retain only admin@noorstaffing.com and clear dangling person_id / entity scopes
+            $adminEmail = 'admin@noorstaffing.com';
+            $adminUser = DB::table('users')->where('email', $adminEmail)->first();
+
+            if ($adminUser) {
+                DB::table('users')->where('id', '!=', $adminUser->id)->delete();
+                DB::table('users')->where('id', $adminUser->id)->update([
+                    'person_id' => null,
+                    'is_active' => true,
+                    'updated_at' => now('UTC'),
+                ]);
+
+                $superRoleId = (int) DB::table('roles')->where('code', 'global_super_admin')->value('id');
+                DB::table('user_roles')->where('user_id', '!=', $adminUser->id)->delete();
+                if ($superRoleId > 0) {
+                    DB::table('user_roles')->updateOrInsert(
+                        ['user_id' => $adminUser->id, 'role_id' => $superRoleId],
+                        ['created_at' => now('UTC'), 'updated_at' => now('UTC')]
+                    );
+                }
+
+                DB::table('user_scope_assignments')->delete();
+                DB::table('user_scope_assignments')->insert([
+                    'user_id' => $adminUser->id,
+                    'role_id' => $superRoleId > 0 ? $superRoleId : null,
+                    'scope_type' => 'global',
+                    'scope_id' => null,
+                    'include_children' => true,
+                    'created_at' => now('UTC'),
+                    'updated_at' => now('UTC'),
+                ]);
+            }
         } catch (Throwable $e) {
             Schema::enableForeignKeyConstraints();
-            $this->error('Database wipe failed: '.$e->getMessage());
+            $this->error('Database wipe failed: ' . $e->getMessage());
 
             return self::FAILURE;
         }
@@ -105,8 +155,9 @@ class WipeTransactionalDataCommand extends Command
         }
 
         $this->info("Database wipe completed cleanly on '{$dbName}'.");
-        $this->line('Preserved tables ('.count($skipped).'): '.implode(', ', $skipped));
-        $this->line('Truncated tables ('.count($truncated).'): '.count($truncated).' tables emptied.');
+        $this->line('Preserved tables (' . count($skipped) . '): ' . implode(', ', $skipped));
+        $this->line('Truncated tables (' . count($truncated) . '): ' . count($truncated) . ' tables emptied.');
+        $this->line('Retained sole user: admin@noorstaffing.com (Global Scope).');
 
         return self::SUCCESS;
     }
