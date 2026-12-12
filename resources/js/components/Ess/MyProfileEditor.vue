@@ -38,7 +38,7 @@ const props = defineProps<{
         country_id: number;
         country_name: string | null;
         address_line_1: string;
-        city: string | null;
+        address_line_2: string | null;
         postal_code: string | null;
     }>;
     emergencyContacts: Array<{
@@ -94,12 +94,12 @@ const profileForm = useForm({
     phone: props.contacts.mobile ?? props.contacts.mobile_phone ?? "",
     present_country_id: presentAddr?.country_id ?? props.countries[0]?.id ?? "",
     present_address: presentAddr?.address_line_1 ?? "",
-    present_city: presentAddr?.city ?? "",
+    present_city: presentAddr?.address_line_2 ?? "",
     present_postal_code: presentAddr?.postal_code ?? "",
     permanent_country_id:
         permanentAddr?.country_id ?? props.countries[0]?.id ?? "",
     permanent_address: permanentAddr?.address_line_1 ?? "",
-    permanent_city: permanentAddr?.city ?? "",
+    permanent_city: permanentAddr?.address_line_2 ?? "",
     permanent_postal_code: permanentAddr?.postal_code ?? "",
 });
 
@@ -303,7 +303,7 @@ const familyForm = useForm({
                             </select>
                             <Input
                                 v-model="profileForm.present_city"
-                                placeholder="City"
+                                placeholder="City / Area"
                             />
                             <Input
                                 v-model="profileForm.present_postal_code"
@@ -335,7 +335,7 @@ const familyForm = useForm({
                             </select>
                             <Input
                                 v-model="profileForm.permanent_city"
-                                placeholder="City"
+                                placeholder="City / Area"
                             />
                             <Input
                                 v-model="profileForm.permanent_postal_code"

@@ -108,7 +108,7 @@ class EssPortalController extends Controller
                 'person_addresses.country_id',
                 'countries.name as country_name',
                 'person_addresses.address_line_1',
-                'person_addresses.city',
+                'person_addresses.address_line_2',
                 'person_addresses.postal_code',
             ])
             ->get()
@@ -337,11 +337,11 @@ class EssPortalController extends Controller
             'phone' => ['nullable', 'string', 'max:40'],
             'present_country_id' => ['nullable', 'integer', 'exists:countries,id'],
             'present_address' => ['nullable', 'string', 'max:255'],
-            'present_city' => ['nullable', 'string', 'max:100'],
+            'present_city' => ['nullable', 'string', 'max:255'],
             'present_postal_code' => ['nullable', 'string', 'max:30'],
             'permanent_country_id' => ['nullable', 'integer', 'exists:countries,id'],
             'permanent_address' => ['nullable', 'string', 'max:255'],
-            'permanent_city' => ['nullable', 'string', 'max:100'],
+            'permanent_city' => ['nullable', 'string', 'max:255'],
             'permanent_postal_code' => ['nullable', 'string', 'max:30'],
         ]);
 
@@ -380,7 +380,7 @@ class EssPortalController extends Controller
                     'name' => 'Present Address',
                     'country_id' => $validated['present_country_id'] ?? $entityCountryId,
                     'line1' => $validated['present_address'] ?? '',
-                    'city' => $validated['present_city'] ?? null,
+                    'line2' => $validated['present_city'] ?? null,
                     'postal' => $validated['present_postal_code'] ?? null,
                     'is_primary' => false,
                 ],
@@ -388,7 +388,7 @@ class EssPortalController extends Controller
                     'name' => 'Permanent Address',
                     'country_id' => $validated['permanent_country_id'] ?? $entityCountryId,
                     'line1' => $validated['permanent_address'] ?? '',
-                    'city' => $validated['permanent_city'] ?? null,
+                    'line2' => $validated['permanent_city'] ?? null,
                     'postal' => $validated['permanent_postal_code'] ?? null,
                     'is_primary' => true,
                 ],
@@ -405,7 +405,7 @@ class EssPortalController extends Controller
                 [
                     'country_id' => (int) ($addr['country_id'] ?: $entityCountryId),
                     'address_line_1' => trim((string) $addr['line1']),
-                    'city' => $addr['city'] ?: null,
+                    'address_line_2' => $addr['line2'] ?: null,
                     'postal_code' => $addr['postal'] ?: null,
                     'is_primary' => $addr['is_primary'],
                     'updated_at' => $now,

@@ -49,7 +49,7 @@ const props = defineProps<{
         country_id: number;
         country_name: string | null;
         address_line_1: string;
-        city: string | null;
+        address_line_2: string | null;
         postal_code: string | null;
     }>;
     emergencyContacts: Array<{
