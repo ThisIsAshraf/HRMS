@@ -37,6 +37,7 @@ class UserAccessController extends Controller
                 $join->on('employments.person_id', '=', 'persons.id')
                     ->whereNull('employments.deleted_at');
             })
+            ->whereNull('users.deleted_at')
             ->select([
                 'users.id',
                 'users.uuid',
@@ -54,7 +55,7 @@ class UserAccessController extends Controller
             ->withQueryString()
             ->through(static function ($u): array {
                 $scopes = DB::table('user_scope_assignments')
-                    ->join('roles', 'roles.id', '=', 'user_scope_assignments.role_id')
+                    ->leftJoin('roles', 'roles.id', '=', 'user_scope_assignments.role_id')
                     ->leftJoin('legal_entities', static function ($join): void {
                         $join->on('legal_entities.id', '=', 'user_scope_assignments.scope_id')
                             ->where('user_scope_assignments.scope_type', '=', 'legal_entity');
@@ -69,6 +70,12 @@ class UserAccessController extends Controller
                         'legal_entities.code as legal_entity_code',
                         'user_scope_assignments.include_children',
                     ])
+                    ->get();
+
+                $assignedRoles = DB::table('user_roles')
+                    ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+                    ->where('user_roles.user_id', $u->id)
+                    ->select(['roles.id', 'roles.code', 'roles.name'])
                     ->get();
 
                 $authMode = (string) (DB::table('system_settings')
@@ -87,6 +94,7 @@ class UserAccessController extends Controller
                     'is_active' => (bool) $u->is_active,
                     'mfa_enabled' => (bool) $u->mfa_enabled,
                     'signin_mode' => $authMode,
+                    'roles' => $assignedRoles,
                     'scopes' => $scopes,
                 ];
             });

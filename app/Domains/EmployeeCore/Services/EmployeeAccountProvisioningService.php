@@ -22,9 +22,10 @@ class EmployeeAccountProvisioningService
     ];
 
     /**
-     * Provision or update a dashboard login account with strict role and legal-entity scope.
-     * - Standard employee: role `employee`, password `123456` (unless overridden), scoped to `legal_entity`.
-     * - Manager: roles `employee` + `department_manager`, password `654321` (unless overridden), scoped to `legal_entity`.
+     * Provision or update an employee login account:
+     * - Username / login email: work email (falls back to personal email if work email is empty)
+     * - Password: `123456` for employees, `654321` for managers (unless explicitly overridden)
+     * - Role & scope: `employee` (plus `department_manager` if manager), scoped to `legal_entity`.
      */
     public function provisionAccount(
         Person $person,
@@ -56,6 +57,9 @@ class EmployeeAccountProvisioningService
         if ((int) ($user->person_id ?? 0) !== (int) $person->id) {
             $updates['person_id'] = $person->id;
         }
+        if ($person->full_name !== '' && $user->name !== $person->full_name) {
+            $updates['name'] = $person->full_name;
+        }
         if (! $user->is_active) {
             $updates['is_active'] = true;
         }
@@ -73,7 +77,7 @@ class EmployeeAccountProvisioningService
 
     /**
      * Assign `employee` (and `department_manager` when applicable) and bind `legal_entity` scope,
-     * while never granting `global_super_admin` or `global` scope to bulk/onboarded employees.
+     * while never granting `global_super_admin` or `global` scope to imported employees.
      */
     public function syncEmployeeOrManagerRolesAndScope(User $user, int $legalEntityId, bool $isManager): void
     {
@@ -85,10 +89,13 @@ class EmployeeAccountProvisioningService
             $roleIds[] = $employeeRoleId;
         }
 
+        $primaryRoleId = $employeeRoleId;
+
         if ($isManager) {
             $deptMgrRoleId = (int) DB::table('roles')->where('code', 'department_manager')->value('id');
             if ($deptMgrRoleId > 0) {
                 $roleIds[] = $deptMgrRoleId;
+                $primaryRoleId = $deptMgrRoleId;
             }
         }
 
@@ -113,7 +120,6 @@ class EmployeeAccountProvisioningService
             );
         }
 
-        // Remove any unintended global scope if this account is an employee/manager login
         DB::table('user_scope_assignments')
             ->where('user_id', $user->id)
             ->where('scope_type', 'global')
@@ -129,22 +135,26 @@ class EmployeeAccountProvisioningService
             if ($existingScope === null) {
                 DB::table('user_scope_assignments')->insert([
                     'user_id' => $user->id,
+                    'role_id' => $primaryRoleId > 0 ? $primaryRoleId : null,
                     'scope_type' => 'legal_entity',
                     'scope_id' => $legalEntityId,
                     'include_children' => false,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
+            } elseif ((int) ($existingScope->role_id ?? 0) === 0 && $primaryRoleId > 0) {
+                DB::table('user_scope_assignments')
+                    ->where('id', $existingScope->id)
+                    ->update([
+                        'role_id' => $primaryRoleId,
+                        'updated_at' => $now,
+                    ]);
             }
         }
     }
 
     /**
-     * Repair already-provisioned employee/manager accounts so they have:
-     * - Strict `employee` or `department_manager` role (no `global_super_admin` / no `global` scope)
-     * - `legal_entity` scope matching their active employment
-     * - Password `654321` for managers and `123456` for non-manager employees.
-     * Skips system/admin accounts (`admin@noorstaffing.com`, `global_super_admin`, `global_hr_admin`).
+     * Repair already-provisioned employee/manager accounts while skipping protected admin accounts.
      *
      * @return array{updated:int,managers:int,employees:int,skipped_admins:int}
      */
