@@ -108,7 +108,9 @@ class LoginController extends Controller
             return redirect()->intended('/ess');
         }
 
-        return redirect()->intended(route('dashboard'));
+        $request->session()->forget('url.intended');
+
+        return redirect()->to(route('dashboard'));
     }
 
     public function destroy(Request $request): RedirectResponse
