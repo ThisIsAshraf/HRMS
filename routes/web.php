@@ -55,12 +55,19 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/organization/legal-entities/{uuid}', [DashboardController::class, 'showLegalEntity'])
         ->name('organization.legal-entities.show');
 
-    // Employee Self-Service (ESS) Portal & Announcements
+    // Employee Self-Service (ESS) Portal, Full Profile Editor & Announcements
     Route::get('/ess', [EssPortalController::class, 'index'])->name('ess.index');
     Route::post('/ess/announcements', [EssPortalController::class, 'storeAnnouncement'])->name('ess.announcements.store');
     Route::post('/ess/requests', [EssPortalController::class, 'storeHrRequest'])->name('ess.requests.store');
     Route::post('/ess/requests/{uuid}/resolve', [EssPortalController::class, 'resolveHrRequest'])->name('ess.requests.resolve');
     Route::post('/ess/profile', [EssPortalController::class, 'updateProfile'])->name('ess.profile.update');
+    Route::post('/ess/profile/avatar', [EssPortalController::class, 'updateAvatar'])->name('ess.profile.avatar');
+    Route::post('/ess/profile/password', [EssPortalController::class, 'updatePassword'])->name('ess.profile.password');
+    Route::post('/ess/profile/bank', [EssPortalController::class, 'updateBankDetails'])->name('ess.profile.bank');
+    Route::post('/ess/profile/documents', [EssPortalController::class, 'uploadDocument'])->name('ess.profile.documents.store');
+    Route::get('/ess/profile/documents/{uuid}/download', [EssPortalController::class, 'downloadDocument'])->name('ess.profile.documents.download');
+    Route::post('/ess/profile/family', [EssPortalController::class, 'storeFamilyMember'])->name('ess.profile.family.store');
+    Route::delete('/ess/profile/family/{type}/{id}', [EssPortalController::class, 'destroyFamilyMember'])->name('ess.profile.family.destroy');
 
     // Unified Approvals Inbox & Delegations
     Route::get('/approvals', [WorkflowAndConfigController::class, 'approvalsInbox'])->name('approvals.index');

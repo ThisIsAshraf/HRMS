@@ -9,7 +9,6 @@ import {
     CalendarCheck,
     Briefcase,
     GraduationCap,
-    Receipt,
     BarChart3,
     ShieldCheck,
     LogOut,
@@ -46,6 +45,26 @@ type PortalMode = "admin" | "manager" | "ess";
 const userRoles = computed<string[]>(
     () => (page.props.auth.user as { roles?: string[] } | null)?.roles ?? [],
 );
+
+const userPermissions = computed<string[]>(
+    () =>
+        (page.props.auth.user as { permissions?: string[] } | null)
+            ?.permissions ?? [],
+);
+
+const hasGlobalScope = computed<boolean>(
+    () =>
+        Boolean(
+            (page.props.auth.user as { has_global_scope?: boolean } | null)
+                ?.has_global_scope,
+        ) || userRoles.value.includes("global_super_admin"),
+);
+
+const hasPermission = (perm: string | string[]): boolean => {
+    if (hasGlobalScope.value) return true;
+    const list = Array.isArray(perm) ? perm : [perm];
+    return list.some((p) => userPermissions.value.includes(p));
+};
 
 const ADMIN_ROLES = [
     "global_super_admin",
@@ -196,6 +215,18 @@ const settingsSubItems = [
     { label: "Backup & Recovery", tab: "backup", icon: DatabaseBackup },
 ];
 
+const canViewApprovals = computed(() =>
+    hasPermission([
+        "leave.approve",
+        "attendance.approve",
+        "expenses.approve.manager",
+        "expenses.approve.finance",
+        "payroll.approve",
+        "workflows.manage",
+        "employee.update",
+    ]),
+);
+
 const navItems = computed(() => {
     const s = cfg.value;
     if (activePortal.value === "ess") {
@@ -210,25 +241,33 @@ const navItems = computed(() => {
                 label: "Leave & Attendance",
                 href: "/leave-attendance",
                 icon: CalendarCheck,
-                enabled: true,
+                enabled: hasPermission(["leave.view", "attendance.view"]),
             },
             {
                 label: "Payslips & Compensation",
                 href: "/payroll",
                 icon: Wallet,
-                enabled: true,
+                enabled: hasPermission([
+                    "compensation.view",
+                    "payroll.process",
+                ]),
             },
             {
                 label: "Goals & Expense Claims",
                 href: "/talent-expenses",
-                icon: Receipt,
-                enabled: true,
+                icon: GraduationCap,
+                enabled: hasPermission([
+                    "performance.manage",
+                    "training.manage",
+                    "expenses.approve.manager",
+                    "expenses.approve.finance",
+                ]),
             },
             {
                 label: "My Approvals & Alerts",
                 href: "/approvals",
                 icon: Inbox,
-                enabled: true,
+                enabled: canViewApprovals.value,
             },
             {
                 label: "Two-Factor Security",
@@ -236,7 +275,7 @@ const navItems = computed(() => {
                 icon: ShieldCheck,
                 enabled: true,
             },
-        ];
+        ].filter((i) => i.enabled);
     }
 
     if (activePortal.value === "manager") {
@@ -245,37 +284,41 @@ const navItems = computed(() => {
                 label: "Unified Approvals Inbox",
                 href: "/approvals",
                 icon: Inbox,
-                enabled: true,
+                enabled: canViewApprovals.value,
             },
             {
                 label: "Team Directory",
                 href: "/employees",
                 icon: Users,
-                enabled: true,
+                enabled: hasPermission("employee.view"),
             },
             {
                 label: "Leave & Attendance",
                 href: "/leave-attendance",
                 icon: UserCheck,
-                enabled: true,
+                enabled: hasPermission(["leave.view", "attendance.view"]),
             },
             {
                 label: "Hiring Pipeline",
                 href: "/recruitment",
                 icon: Briefcase,
-                enabled: true,
+                enabled: hasPermission("recruitment.manage"),
             },
             {
                 label: "KPIs & Expenses",
                 href: "/talent-expenses",
                 icon: GraduationCap,
-                enabled: true,
+                enabled: hasPermission([
+                    "performance.manage",
+                    "training.manage",
+                    "expenses.approve.manager",
+                ]),
             },
             {
                 label: "Team Reports",
                 href: "/reports",
                 icon: BarChart3,
-                enabled: true,
+                enabled: hasPermission("reports.view"),
             },
             {
                 label: "Employee Self-Service (ESS)",
@@ -283,7 +326,7 @@ const navItems = computed(() => {
                 icon: LayoutDashboard,
                 enabled: true,
             },
-        ];
+        ].filter((i) => i.enabled);
     }
 
     const items = [
@@ -291,7 +334,7 @@ const navItems = computed(() => {
             label: "Command Dashboard",
             href: "/dashboard",
             icon: LayoutDashboard,
-            enabled: true,
+            enabled: canAccessAdminPortal.value,
         },
         {
             label: "Employee Self-Service (ESS)",
@@ -303,68 +346,87 @@ const navItems = computed(() => {
             label: "Unified Approvals Inbox",
             href: "/approvals",
             icon: Inbox,
-            enabled: true,
+            enabled: canViewApprovals.value,
         },
         {
             label: s.label_organization ?? "Organization & Entities",
             href: "/organization",
             icon: Building2,
-            enabled: (s.module_organization ?? "1") === "1",
+            enabled:
+                (s.module_organization ?? "1") === "1" &&
+                hasPermission("org.view"),
         },
         {
             label: s.label_employees ?? "Employees, Docs & Banking",
             href: "/employees",
             icon: Users,
-            enabled: (s.module_employees ?? "1") === "1",
+            enabled:
+                (s.module_employees ?? "1") === "1" &&
+                hasPermission("employee.view"),
         },
         {
             label: s.label_leave_attendance ?? "Leave & Attendance",
             href: "/leave-attendance",
             icon: CalendarCheck,
-            enabled: (s.module_leave_attendance ?? "1") === "1",
+            enabled:
+                (s.module_leave_attendance ?? "1") === "1" &&
+                hasPermission(["leave.view", "attendance.view"]),
         },
         {
             label: s.label_payroll ?? "Compensation & Payroll",
             href: "/payroll",
             icon: Wallet,
-            enabled: (s.module_payroll ?? "1") === "1",
+            enabled:
+                (s.module_payroll ?? "1") === "1" &&
+                hasPermission(["compensation.view", "payroll.process"]),
         },
         {
             label: s.label_recruitment ?? "Recruitment & Lifecycle",
             href: "/recruitment",
             icon: Briefcase,
-            enabled: (s.module_recruitment ?? "1") === "1",
+            enabled:
+                (s.module_recruitment ?? "1") === "1" &&
+                hasPermission("recruitment.manage"),
         },
         {
             label:
                 s.label_talent_expenses ?? "Performance, Training & Expenses",
             href: "/talent-expenses",
             icon: GraduationCap,
-            enabled: (s.module_talent_expenses ?? "1") === "1",
+            enabled:
+                (s.module_talent_expenses ?? "1") === "1" &&
+                hasPermission([
+                    "performance.manage",
+                    "training.manage",
+                    "expenses.approve.manager",
+                    "expenses.approve.finance",
+                ]),
         },
         {
             label: s.label_reports ?? "Reports & Analytics",
             href: "/reports",
             icon: BarChart3,
-            enabled: (s.module_reports ?? "1") === "1",
+            enabled:
+                (s.module_reports ?? "1") === "1" &&
+                hasPermission("reports.view"),
         },
         {
             label: "Users, Roles & Entity Scopes",
             href: "/administration/users",
             icon: KeyRound,
-            enabled: true,
+            enabled: hasPermission("rbac.manage"),
         },
         {
             label: "Workflows, Delegations & Fields",
             href: "/administration/config",
             icon: Sliders,
-            enabled: true,
+            enabled: hasPermission(["workflows.manage", "forms.manage"]),
         },
         {
             label: "Immutable Security & Audit",
             href: "/administration/audit",
             icon: FileSearch,
-            enabled: true,
+            enabled: hasPermission("audit.view"),
         },
         {
             label: "TOTP MFA Setup",
@@ -512,7 +574,11 @@ const logout = (): void => {
 
                 <!-- Collapsible Site Settings Sub-Menu (Admin Portal Only) -->
                 <div
-                    v-if="activePortal === 'admin' && canAccessAdminPortal"
+                    v-if="
+                        activePortal === 'admin' &&
+                        canAccessAdminPortal &&
+                        hasPermission('audit.view')
+                    "
                     class="pt-2 border-t border-white/15"
                 >
                     <button
@@ -622,13 +688,16 @@ const logout = (): void => {
                     class="flex flex-wrap items-center gap-3 text-xs text-slate-500"
                 >
                     <Link
-                        v-if="canAccessAdminPortal"
+                        v-if="
+                            canAccessAdminPortal && hasPermission('audit.view')
+                        "
                         href="/administration/settings?tab=branding"
                         class="font-medium hover:underline whitespace-nowrap"
                         :style="{ color: cfg.primary_color || '#0284c7' }"
                         >Site Settings</Link
                     >
                     <Link
+                        v-if="canViewApprovals"
                         href="/approvals"
                         class="font-medium hover:underline whitespace-nowrap"
                         :style="{ color: cfg.primary_color || '#0284c7' }"

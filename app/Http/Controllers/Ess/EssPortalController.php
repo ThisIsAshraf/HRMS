@@ -5,106 +5,244 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Ess;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class EssPortalController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly SystemSettingsService $settingsService,
     ) {}
 
     public function index(Request $request): Response
     {
         /** @var User $user */
         $user = $request->user();
+        $perPage = $this->settingsService->perPage();
+
+        $canManageHr = $this->scopeService->hasGlobalScope($user)
+            || $this->userHasPermission($user, 'employee.update')
+            || $this->userHasPermission($user, 'org.manage');
+
+        $canPublishAnnouncements = $this->scopeService->hasGlobalScope($user)
+            || $this->userHasPermission($user, 'org.manage');
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
 
-        // Resolve linked person/employment or fallback to first accessible employment for admin preview
+        // Regular employees are strictly bound to their own person_id; HR/Admins may preview an accessible employment if unlinked
         $myEmployment = $user->person_id !== null
             ? DB::table('employments')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->leftJoin('departments', 'departments.id', '=', 'employments.department_id')
+            ->leftJoin('branches', 'branches.id', '=', 'employments.branch_id')
+            ->leftJoin('job_positions', 'job_positions.id', '=', 'employments.job_position_id')
+            ->where('employments.person_id', $user->person_id)
+            ->whereNull('employments.deleted_at')
+            ->select([
+                'employments.*',
+                'persons.first_name',
+                'persons.last_name',
+                'persons.preferred_name',
+                'persons.marital_status',
+                'persons.blood_group',
+                'persons.gender_code',
+                'persons.date_of_birth',
+                'legal_entities.code as legal_entity_code',
+                'legal_entities.legal_name',
+                'departments.name as department_name',
+                'branches.name as branch_name',
+                'job_positions.title as position_title',
+            ])
+            ->first()
+            : ($canManageHr
+                ? DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->where('employments.person_id', $user->person_id)
-                ->select(['employments.*', 'persons.first_name', 'persons.last_name', 'legal_entities.code as legal_entity_code', 'legal_entities.legal_name'])
+                ->leftJoin('departments', 'departments.id', '=', 'employments.department_id')
+                ->leftJoin('branches', 'branches.id', '=', 'employments.branch_id')
+                ->leftJoin('job_positions', 'job_positions.id', '=', 'employments.job_position_id')
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->whereNull('employments.deleted_at')
+                ->select([
+                    'employments.*',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'persons.preferred_name',
+                    'persons.marital_status',
+                    'persons.blood_group',
+                    'persons.gender_code',
+                    'persons.date_of_birth',
+                    'legal_entities.code as legal_entity_code',
+                    'legal_entities.legal_name',
+                    'departments.name as department_name',
+                    'branches.name as branch_name',
+                    'job_positions.title as position_title',
+                ])
                 ->first()
-            : DB::table('employments')
-                ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-                ->select(['employments.*', 'persons.first_name', 'persons.last_name', 'legal_entities.code as legal_entity_code', 'legal_entities.legal_name'])
-                ->first();
+                : null);
 
         $empId = $myEmployment !== null ? (int) $myEmployment->id : 0;
+        $personId = $myEmployment !== null ? (int) $myEmployment->person_id : (int) ($user->person_id ?? 0);
+
+        // Contacts, Addresses, Emergency Contacts, Dependents & Bank Account (strictly own record)
+        $contacts = $personId > 0
+            ? DB::table('person_contact_details')
+            ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
+            ->where('person_contact_details.person_id', $personId)
+            ->pluck('person_contact_details.value', 'contact_types.code')
+            ->all()
+            : [];
+
+        $addresses = $personId > 0
+            ? DB::table('person_addresses')
+            ->join('address_types', 'address_types.id', '=', 'person_addresses.address_type_id')
+            ->leftJoin('countries', 'countries.id', '=', 'person_addresses.country_id')
+            ->where('person_addresses.person_id', $personId)
+            ->select([
+                'person_addresses.id',
+                'address_types.code as type_code',
+                'address_types.name as type_name',
+                'person_addresses.country_id',
+                'countries.name as country_name',
+                'person_addresses.address_line_1',
+                'person_addresses.city',
+                'person_addresses.postal_code',
+            ])
+            ->get()
+            : collect();
+
+        $emergencyContacts = $personId > 0
+            ? DB::table('emergency_contacts')
+            ->leftJoin('relationships', 'relationships.id', '=', 'emergency_contacts.relationship_id')
+            ->where('emergency_contacts.person_id', $personId)
+            ->select(['emergency_contacts.id', 'emergency_contacts.name', 'emergency_contacts.phone', 'relationships.name as relationship_name'])
+            ->get()
+            : collect();
+
+        $dependents = $personId > 0
+            ? DB::table('dependents')
+            ->leftJoin('relationships', 'relationships.id', '=', 'dependents.relationship_id')
+            ->where('dependents.person_id', $personId)
+            ->select(['dependents.id', 'dependents.full_name', 'dependents.date_of_birth', 'relationships.name as relationship_name'])
+            ->get()
+            : collect();
+
+        $bankAccounts = $empId > 0
+            ? DB::table('employee_bank_accounts')
+            ->leftJoin('currencies', 'currencies.id', '=', 'employee_bank_accounts.currency_id')
+            ->where('employee_bank_accounts.employment_id', $empId)
+            ->select([
+                'employee_bank_accounts.id',
+                'employee_bank_accounts.account_holder_name',
+                'employee_bank_accounts.bank_name',
+                'employee_bank_accounts.account_number_masked',
+                'employee_bank_accounts.swift_bic',
+                'employee_bank_accounts.routing_code',
+                'employee_bank_accounts.branch_address',
+                'employee_bank_accounts.verification_status',
+                'employee_bank_accounts.is_primary',
+                'currencies.code as currency_code',
+            ])
+            ->orderByDesc('employee_bank_accounts.is_primary')
+            ->orderByDesc('employee_bank_accounts.id')
+            ->get()
+            : collect();
+
+        $avatarPath = (string) (DB::table('system_settings')
+            ->where('group', 'user_profile')
+            ->where('key', "user_{$user->id}_avatar")
+            ->value('value') ?? '');
 
         $announcements = DB::table('company_announcements')
             ->leftJoin('legal_entities', 'legal_entities.id', '=', 'company_announcements.legal_entity_id')
+            ->when($myEmployment !== null && ! $canManageHr, static function ($q) use ($myEmployment): void {
+                $q->whereNull('company_announcements.legal_entity_id')
+                    ->orWhere('company_announcements.legal_entity_id', (int) $myEmployment->legal_entity_id);
+            })
             ->select(['company_announcements.*', 'legal_entities.code as legal_entity_code'])
             ->orderByDesc('company_announcements.published_at')
-            ->limit(15)
-            ->get();
+            ->paginate($perPage, ['*'], 'announcements_page')
+            ->withQueryString();
 
+        // Regular employees ONLY see their own HR requests; HR/Admins see entity-scoped requests
         $hrRequests = DB::table('hr_service_requests')
             ->join('employments', 'employments.id', '=', 'hr_service_requests.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when(! $canManageHr, fn($q) => $q->where('hr_service_requests.employment_id', $empId))
+            ->when($canManageHr && $allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select(['hr_service_requests.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
             ->orderByDesc('hr_service_requests.id')
-            ->limit(25)
-            ->get();
+            ->paginate($perPage, ['*'], 'requests_page')
+            ->withQueryString();
 
         $myPayslips = $empId > 0
             ? DB::table('payslips')
-                ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
-                ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
-                ->where('payslips.employment_id', $empId)
-                ->select(['payslips.uuid', 'payslips.payslip_number', 'payroll_items.net_pay_amount', 'currencies.code as currency_code'])
-                ->orderByDesc('payslips.id')
-                ->get()
-            : collect();
+            ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
+            ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
+            ->where('payslips.employment_id', $empId)
+            ->select(['payslips.uuid', 'payslips.payslip_number', 'payroll_items.net_pay_amount', 'currencies.code as currency_code'])
+            ->orderByDesc('payslips.id')
+            ->paginate($perPage, ['*'], 'payslips_page')
+            ->withQueryString()
+            : null;
 
         $myDocuments = $empId > 0
             ? DB::table('employee_documents')
-                ->join('document_types', 'document_types.id', '=', 'employee_documents.document_type_id')
-                ->where('employee_documents.employment_id', $empId)
-                ->select(['employee_documents.uuid', 'employee_documents.title', 'employee_documents.expiry_date', 'document_types.name as type_name'])
-                ->get()
-            : collect();
+            ->join('document_types', 'document_types.id', '=', 'employee_documents.document_type_id')
+            ->where('employee_documents.employment_id', $empId)
+            ->select(['employee_documents.uuid', 'employee_documents.title', 'employee_documents.expiry_date', 'employee_documents.file_path', 'document_types.name as type_name'])
+            ->orderByDesc('employee_documents.id')
+            ->paginate($perPage, ['*'], 'documents_page')
+            ->withQueryString()
+            : null;
 
         $myLeaveBalances = $empId > 0
             ? DB::table('leave_entitlements')
-                ->join('leave_types', 'leave_types.id', '=', 'leave_entitlements.leave_type_id')
-                ->where('leave_entitlements.employment_id', $empId)
-                ->select(['leave_entitlements.id', 'leave_types.name as leave_type_name', 'leave_entitlements.available_balance_days'])
-                ->get()
+            ->join('leave_types', 'leave_types.id', '=', 'leave_entitlements.leave_type_id')
+            ->where('leave_entitlements.employment_id', $empId)
+            ->select(['leave_entitlements.id', 'leave_types.name as leave_type_name', 'leave_entitlements.available_balance_days'])
+            ->get()
             : collect();
 
         $myAttendance = $empId > 0
             ? DB::table('attendance_records')
-                ->where('employment_id', $empId)
-                ->orderByDesc('work_date')
-                ->limit(10)
-                ->get()
-            : collect();
+            ->where('employment_id', $empId)
+            ->orderByDesc('work_date')
+            ->paginate($perPage, ['*'], 'attendance_page')
+            ->withQueryString()
+            : null;
 
         return Inertia::render('Ess/Index', [
+            'canManageHr' => $canManageHr,
+            'canPublishAnnouncements' => $canPublishAnnouncements,
+            'avatarUrl' => $avatarPath !== '' ? asset('storage/' . ltrim($avatarPath, '/')) : null,
             'myEmployment' => $myEmployment,
-            'legalEntities' => DB::table('legal_entities')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('id', $allowedEntityIds))
+            'contacts' => $contacts,
+            'addresses' => $addresses,
+            'emergencyContacts' => $emergencyContacts,
+            'dependents' => $dependents,
+            'bankAccounts' => $bankAccounts,
+            'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->orderBy('name')->get(),
+            'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name'])->orderBy('name')->get(),
+            'relationships' => DB::table('relationships')->select(['id', 'code', 'name'])->orderBy('id')->get(),
+            'legalEntities' => $canPublishAnnouncements
+                ? DB::table('legal_entities')
+                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('id', $allowedEntityIds))
                 ->select(['id', 'code', 'legal_name'])
-                ->get(),
-            'employments' => DB::table('employments')
-                ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-                ->whereNull('employments.deleted_at')
-                ->select(['employments.id', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
-                ->get(),
+                ->get()
+                : [],
             'announcements' => $announcements,
             'hrRequests' => $hrRequests,
             'myPayslips' => $myPayslips,
@@ -146,8 +284,11 @@ class EssPortalController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+
+        abort_if($emp === null, 403, 'No employee profile linked to your account.');
+
         $validated = $request->validate([
-            'employment_id' => ['required', 'integer', 'exists:employments,id'],
             'category' => ['required', 'string', 'max:80'],
             'subject' => ['required', 'string', 'max:200'],
             'details' => ['required', 'string'],
@@ -155,7 +296,7 @@ class EssPortalController extends Controller
 
         DB::table('hr_service_requests')->insert([
             'uuid' => (string) Str::uuid(),
-            'employment_id' => (int) $validated['employment_id'],
+            'employment_id' => (int) $emp->id,
             'category' => $validated['category'],
             'subject' => $validated['subject'],
             'details' => $validated['details'],
@@ -192,31 +333,340 @@ class EssPortalController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+        abort_if($emp === null, 403, 'No employee profile linked to your account.');
+
         $validated = $request->validate([
-            'employment_id' => ['required', 'integer', 'exists:employments,id'],
             'preferred_name' => ['nullable', 'string', 'max:100'],
             'marital_status' => ['nullable', 'string', 'max:30'],
+            'blood_group' => ['nullable', 'string', 'max:15'],
+            'personal_email' => ['nullable', 'email', 'max:191'],
             'phone' => ['nullable', 'string', 'max:40'],
+            'present_country_id' => ['nullable', 'integer', 'exists:countries,id'],
+            'present_address' => ['nullable', 'string', 'max:255'],
+            'present_city' => ['nullable', 'string', 'max:100'],
+            'present_postal_code' => ['nullable', 'string', 'max:30'],
+            'permanent_country_id' => ['nullable', 'integer', 'exists:countries,id'],
+            'permanent_address' => ['nullable', 'string', 'max:255'],
+            'permanent_city' => ['nullable', 'string', 'max:100'],
+            'permanent_postal_code' => ['nullable', 'string', 'max:30'],
         ]);
 
-        $emp = DB::table('employments')->where('id', (int) $validated['employment_id'])->first();
-        abort_if($emp === null, 404);
-        $this->scopeService->authorizeLegalEntity($user, (int) $emp->legal_entity_id, 'ess_profile_update');
+        $personId = (int) $emp->person_id;
+        $now = now('UTC');
 
-        DB::table('persons')->where('id', (int) $emp->person_id)->update([
-            'preferred_name' => $validated['preferred_name'] ?? null,
-            'marital_status' => $validated['marital_status'] ?? null,
-            'updated_at' => now('UTC'),
+        DB::table('persons')->where('id', $personId)->update([
+            'preferred_name' => $validated['preferred_name'] ?: null,
+            'marital_status' => $validated['marital_status'] ?: null,
+            'blood_group' => $validated['blood_group'] ?: null,
+            'updated_at' => $now,
         ]);
 
-        if (! empty($validated['phone'])) {
-            $typeId = (int) (DB::table('contact_types')->where('code', 'mobile_phone')->value('id') ?? 1);
+        if (! empty($validated['personal_email'])) {
+            $emailTypeId = (int) (DB::table('contact_types')->where('code', 'personal_email')->value('id')
+                ?? DB::table('contact_types')->insertGetId(['code' => 'personal_email', 'name' => 'Personal Email', 'created_at' => $now, 'updated_at' => $now]));
             DB::table('person_contact_details')->updateOrInsert(
-                ['person_id' => (int) $emp->person_id, 'contact_type_id' => $typeId],
-                ['value' => $validated['phone'], 'is_primary' => true, 'is_verified' => true, 'updated_at' => now('UTC'), 'created_at' => now('UTC')]
+                ['person_id' => $personId, 'contact_type_id' => $emailTypeId],
+                ['value' => trim($validated['personal_email']), 'is_primary' => true, 'is_verified' => false, 'updated_at' => $now, 'created_at' => $now]
             );
         }
 
-        return redirect()->back()->with('success', 'Self-service profile details updated.');
+        if (! empty($validated['phone'])) {
+            $mobileTypeId = (int) (DB::table('contact_types')->whereIn('code', ['mobile', 'mobile_phone'])->value('id')
+                ?? DB::table('contact_types')->insertGetId(['code' => 'mobile', 'name' => 'Mobile Phone', 'created_at' => $now, 'updated_at' => $now]));
+            DB::table('person_contact_details')->updateOrInsert(
+                ['person_id' => $personId, 'contact_type_id' => $mobileTypeId],
+                ['value' => trim($validated['phone']), 'is_primary' => true, 'is_verified' => false, 'updated_at' => $now, 'created_at' => $now]
+            );
+        }
+
+        foreach (
+            [
+                'present' => [
+                    'name' => 'Present Address',
+                    'country_id' => $validated['present_country_id'] ?? $emp->country_id,
+                    'line1' => $validated['present_address'] ?? '',
+                    'city' => $validated['present_city'] ?? null,
+                    'postal' => $validated['present_postal_code'] ?? null,
+                    'is_primary' => false,
+                ],
+                'permanent' => [
+                    'name' => 'Permanent Address',
+                    'country_id' => $validated['permanent_country_id'] ?? $emp->country_id,
+                    'line1' => $validated['permanent_address'] ?? '',
+                    'city' => $validated['permanent_city'] ?? null,
+                    'postal' => $validated['permanent_postal_code'] ?? null,
+                    'is_primary' => true,
+                ],
+            ] as $code => $addr
+        ) {
+            if (trim((string) $addr['line1']) === '') {
+                continue;
+            }
+            $typeId = (int) (DB::table('address_types')->where('code', $code)->value('id')
+                ?? DB::table('address_types')->insertGetId(['code' => $code, 'name' => $addr['name'], 'created_at' => $now, 'updated_at' => $now]));
+
+            DB::table('person_addresses')->updateOrInsert(
+                ['person_id' => $personId, 'address_type_id' => $typeId],
+                [
+                    'country_id' => (int) ($addr['country_id'] ?: $emp->country_id),
+                    'address_line_1' => trim((string) $addr['line1']),
+                    'city' => $addr['city'] ?: null,
+                    'postal_code' => $addr['postal'] ?: null,
+                    'is_primary' => $addr['is_primary'],
+                    'updated_at' => $now,
+                    'created_at' => $now,
+                ]
+            );
+        }
+
+        return redirect()->back()->with('success', 'Your personal profile, contacts, and addresses have been updated.');
+    }
+
+    public function updateAvatar(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+        ]);
+
+        /** @var UploadedFile $file */
+        $file = $validated['avatar'];
+        $oldPath = (string) (DB::table('system_settings')
+            ->where('group', 'user_profile')
+            ->where('key', "user_{$user->id}_avatar")
+            ->value('value') ?? '');
+
+        if ($oldPath !== '' && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        $storedPath = $file->store("avatars/{$user->uuid}", 'public');
+
+        DB::table('system_settings')->updateOrInsert(
+            ['group' => 'user_profile', 'key' => "user_{$user->id}_avatar"],
+            [
+                'value' => $storedPath,
+                'value_type' => 'string',
+                'is_encrypted' => false,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]
+        );
+
+        return redirect()->back()->with('success', 'Profile photo updated.');
+    }
+
+    public function updatePassword(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:6', 'confirmed'],
+        ]);
+
+        if (! Hash::check($validated['current_password'], (string) $user->password)) {
+            return redirect()->back()->with('error', 'Current password is incorrect.');
+        }
+
+        DB::table('users')->where('id', $user->id)->update([
+            'password' => Hash::make($validated['password']),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Your login password has been updated.');
+    }
+
+    public function updateBankDetails(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+        abort_if($emp === null, 403, 'No employee profile linked to your account.');
+
+        $validated = $request->validate([
+            'account_holder_name' => ['required', 'string', 'max:150'],
+            'bank_name' => ['required', 'string', 'max:150'],
+            'account_number' => ['required', 'string', 'max:60'],
+            'swift_bic' => ['nullable', 'string', 'max:30'],
+            'routing_code' => ['nullable', 'string', 'max:40'],
+            'branch_address' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $entity = DB::table('legal_entities')->where('id', (int) $emp->legal_entity_id)->first();
+        $rawAccount = preg_replace('/\s+/', '', trim($validated['account_number'])) ?? trim($validated['account_number']);
+        $masked = strlen($rawAccount) > 4
+            ? str_repeat('*', max(4, strlen($rawAccount) - 4)) . substr($rawAccount, -4)
+            : $rawAccount;
+
+        $now = now('UTC');
+        $bankTypeId = (int) (DB::table('bank_account_types')->value('id') ?? 1);
+
+        DB::table('employee_bank_accounts')
+            ->where('employment_id', (int) $emp->id)
+            ->update(['is_primary' => false, 'updated_at' => $now]);
+
+        DB::table('employee_bank_accounts')->insert([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => (int) $emp->id,
+            'country_id' => (int) ($entity->country_id ?? 1),
+            'currency_id' => (int) ($entity->base_currency_id ?? 1),
+            'bank_account_type_id' => $bankTypeId,
+            'account_holder_name' => trim($validated['account_holder_name']),
+            'bank_name' => trim($validated['bank_name']),
+            'account_number_encrypted' => encrypt($rawAccount),
+            'account_number_masked' => $masked,
+            'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
+            'routing_code' => ! empty($validated['routing_code']) ? trim($validated['routing_code']) : null,
+            'branch_address' => ! empty($validated['branch_address']) ? trim($validated['branch_address']) : null,
+            'is_primary' => true,
+            'verification_status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        return redirect()->back()->with('success', 'Bank account details saved and queued for Payroll/HR verification.');
+    }
+
+    public function uploadDocument(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+        abort_if($emp === null, 403, 'No employee profile linked to your account.');
+
+        $validated = $request->validate([
+            'document_type_id' => ['required', 'integer', 'exists:document_types,id'],
+            'title' => ['required', 'string', 'max:180'],
+            'expiry_date' => ['nullable', 'date'],
+            'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
+        ]);
+
+        /** @var UploadedFile $file */
+        $file = $validated['file'];
+        $path = $file->store("private/documents/{$emp->uuid}", 'local');
+        $statusId = (int) (DB::table('document_verification_statuses')->where('code', 'pending')->value('id') ?? 1);
+
+        DB::table('employee_documents')->insert([
+            'uuid' => (string) Str::uuid(),
+            'employment_id' => (int) $emp->id,
+            'document_type_id' => (int) $validated['document_type_id'],
+            'document_verification_status_id' => $statusId,
+            'title' => trim($validated['title']),
+            'file_path' => $path,
+            'mime_type' => $file->getClientMimeType(),
+            'file_size_bytes' => $file->getSize(),
+            'expiry_date' => $validated['expiry_date'] ?: null,
+            'uploaded_by_user_id' => $user->id,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'Personal document uploaded securely to your vault.');
+    }
+
+    public function downloadDocument(Request $request, string $uuid): BinaryFileResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+        abort_if($emp === null, 403);
+
+        $doc = DB::table('employee_documents')
+            ->where('uuid', $uuid)
+            ->where('employment_id', (int) $emp->id)
+            ->first();
+        abort_if($doc === null, 404);
+
+        $fullPath = Storage::disk('local')->path((string) $doc->file_path);
+        abort_unless(file_exists($fullPath), 404);
+
+        return response()->download($fullPath);
+    }
+
+    public function storeFamilyMember(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+        abort_if($emp === null, 403, 'No employee profile linked to your account.');
+
+        $validated = $request->validate([
+            'type' => ['required', 'in:emergency,dependent'],
+            'name' => ['required', 'string', 'max:150'],
+            'relationship_id' => ['required', 'integer', 'exists:relationships,id'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'date_of_birth' => ['nullable', 'date'],
+        ]);
+
+        $now = now('UTC');
+        if ($validated['type'] === 'emergency') {
+            DB::table('emergency_contacts')->insert([
+                'person_id' => (int) $emp->person_id,
+                'name' => trim($validated['name']),
+                'relationship_id' => (int) $validated['relationship_id'],
+                'phone' => trim((string) ($validated['phone'] ?? '')),
+                'is_primary' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        } else {
+            DB::table('dependents')->insert([
+                'person_id' => (int) $emp->person_id,
+                'full_name' => trim($validated['name']),
+                'relationship_id' => (int) $validated['relationship_id'],
+                'date_of_birth' => $validated['date_of_birth'] ?: null,
+                'is_insurance_beneficiary' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        return redirect()->back()->with('success', 'Family / emergency contact added.');
+    }
+
+    public function destroyFamilyMember(Request $request, string $type, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+        abort_if($emp === null, 403);
+
+        $personId = (int) $emp->person_id;
+        if ($type === 'emergency') {
+            DB::table('emergency_contacts')->where('id', $id)->where('person_id', $personId)->delete();
+        } elseif ($type === 'dependent') {
+            DB::table('dependents')->where('id', $id)->where('person_id', $personId)->delete();
+        } else {
+            abort(404);
+        }
+
+        return redirect()->back()->with('success', 'Record removed.');
+    }
+
+    private function resolveOwnedEmployment(User $user): ?object
+    {
+        if ($user->person_id === null) {
+            return null;
+        }
+
+        return DB::table('employments')
+            ->where('person_id', $user->person_id)
+            ->whereNull('deleted_at')
+            ->first();
+    }
+
+    private function userHasPermission(User $user, string $permissionCode): bool
+    {
+        return DB::table('user_roles')
+            ->join('role_permissions', 'role_permissions.role_id', '=', 'user_roles.role_id')
+            ->join('permissions', 'permissions.id', '=', 'role_permissions.permission_id')
+            ->where('user_roles.user_id', $user->id)
+            ->where('permissions.code', $permissionCode)
+            ->exists();
     }
 }
