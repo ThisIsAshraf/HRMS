@@ -40,7 +40,7 @@ class LoginController extends Controller
             'remember' => ['boolean'],
         ]);
 
-        $throttleKey = Str::transliterate(Str::lower($credentials['email']).'|'.$request->ip());
+        $throttleKey = Str::transliterate(Str::lower($credentials['email']) . '|' . $request->ip());
 
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             $seconds = RateLimiter::availableIn($throttleKey);
@@ -86,6 +86,27 @@ class LoginController extends Controller
 
         $user->update(['last_login_at' => now('UTC')]);
         $this->securityAudit->recordLoginAttempt($user->id, $user->email, 'password', 'success');
+
+        $roleCodes = $user->roles()->pluck('code')->all();
+        $hasAdminRole = array_intersect($roleCodes, [
+            'global_super_admin',
+            'global_hr_admin',
+            'regional_hr_manager',
+            'country_hr_manager',
+            'branch_hr_manager',
+            'payroll_admin',
+            'finance_officer',
+            'it_admin',
+            'auditor',
+        ]) !== [];
+
+        if (! $hasAdminRole) {
+            if (array_intersect($roleCodes, ['department_manager', 'reporting_manager']) !== []) {
+                return redirect()->intended('/approvals');
+            }
+
+            return redirect()->intended('/ess');
+        }
 
         return redirect()->intended(route('dashboard'));
     }

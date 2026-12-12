@@ -46,26 +46,56 @@ type PortalMode = "admin" | "manager" | "ess";
 const userRoles = computed<string[]>(
     () => (page.props.auth.user as { roles?: string[] } | null)?.roles ?? [],
 );
-const isEssOnlyUser = computed(
-    () =>
-        userRoles.value.length > 0 &&
-        userRoles.value.every((r) => r === "employee_ess"),
+
+const ADMIN_ROLES = [
+    "global_super_admin",
+    "global_hr_admin",
+    "regional_hr_manager",
+    "country_hr_manager",
+    "branch_hr_manager",
+    "payroll_admin",
+    "finance_officer",
+    "it_admin",
+    "auditor",
+];
+
+const MANAGER_ROLES = ["department_manager", "reporting_manager"];
+
+const canAccessAdminPortal = computed(() =>
+    userRoles.value.some((r) => ADMIN_ROLES.includes(r)),
 );
-const isManagerOnlyUser = computed(
+
+const canAccessManagerPortal = computed(
     () =>
-        !userRoles.value.includes("global_super_admin") &&
-        !userRoles.value.includes("regional_hr_manager") &&
-        userRoles.value.includes("department_manager"),
+        canAccessAdminPortal.value ||
+        userRoles.value.some((r) => MANAGER_ROLES.includes(r)),
+);
+
+const isEssOnlyUser = computed(
+    () => !canAccessAdminPortal.value && !canAccessManagerPortal.value,
+);
+
+const isManagerOnlyUser = computed(
+    () => !canAccessAdminPortal.value && canAccessManagerPortal.value,
 );
 
 const resolveInitialPortal = (): PortalMode => {
-    if (isEssOnlyUser.value || page.url.startsWith("/ess")) {
+    if (isEssOnlyUser.value) {
+        return "ess";
+    }
+    if (page.url.startsWith("/ess")) {
         return "ess";
     }
     try {
         const saved = window.sessionStorage.getItem("hrms_active_portal");
-        if (saved === "admin" || saved === "manager" || saved === "ess") {
-            return saved;
+        if (saved === "admin" && canAccessAdminPortal.value) {
+            return "admin";
+        }
+        if (saved === "manager" && canAccessManagerPortal.value) {
+            return "manager";
+        }
+        if (saved === "ess") {
+            return "ess";
         }
     } catch {
         // Ignore storage restrictions
@@ -80,6 +110,14 @@ const activePortal = ref<PortalMode>(resolveInitialPortal());
 const settingsMenuOpen = ref(page.url.startsWith("/administration/settings"));
 
 watch(activePortal, (mode) => {
+    if (isEssOnlyUser.value && mode !== "ess") {
+        activePortal.value = "ess";
+        return;
+    }
+    if (isManagerOnlyUser.value && mode === "admin") {
+        activePortal.value = "manager";
+        return;
+    }
     try {
         window.sessionStorage.setItem("hrms_active_portal", mode);
     } catch {
@@ -88,8 +126,18 @@ watch(activePortal, (mode) => {
 });
 
 watch(
-    () => page.url,
-    (url) => {
+    [() => page.url, isEssOnlyUser, isManagerOnlyUser],
+    ([url]) => {
+        if (isEssOnlyUser.value) {
+            activePortal.value = "ess";
+            if (!url.startsWith("/ess") && !url.startsWith("/auth/mfa")) {
+                router.visit("/ess");
+            }
+            return;
+        }
+        if (isManagerOnlyUser.value && activePortal.value === "admin") {
+            activePortal.value = "manager";
+        }
         if (url.startsWith("/ess")) {
             activePortal.value = "ess";
         }
@@ -97,9 +145,16 @@ watch(
             settingsMenuOpen.value = true;
         }
     },
+    { immediate: true },
 );
 
 const selectPortal = (mode: PortalMode): void => {
+    if (mode === "admin" && !canAccessAdminPortal.value) {
+        return;
+    }
+    if (mode === "manager" && !canAccessManagerPortal.value) {
+        return;
+    }
     activePortal.value = mode;
     if (mode === "ess" && !page.url.startsWith("/ess")) {
         router.visit("/ess");
@@ -130,27 +185,37 @@ const navItems = computed(() => {
                 label: "My Self-Service Hub",
                 href: "/ess",
                 icon: LayoutDashboard,
+                enabled: true,
             },
             {
                 label: "Leave & Attendance",
                 href: "/leave-attendance",
                 icon: CalendarCheck,
+                enabled: true,
             },
             {
                 label: "Payslips & Compensation",
                 href: "/payroll",
                 icon: Wallet,
+                enabled: true,
             },
             {
                 label: "Goals & Expense Claims",
                 href: "/talent-expenses",
                 icon: Receipt,
+                enabled: true,
             },
-            { label: "My Approvals & Alerts", href: "/approvals", icon: Inbox },
+            {
+                label: "My Approvals & Alerts",
+                href: "/approvals",
+                icon: Inbox,
+                enabled: true,
+            },
             {
                 label: "Two-Factor Security",
                 href: "/auth/mfa/setup",
                 icon: ShieldCheck,
+                enabled: true,
             },
         ];
     }
@@ -161,20 +226,44 @@ const navItems = computed(() => {
                 label: "Unified Approvals Inbox",
                 href: "/approvals",
                 icon: Inbox,
+                enabled: true,
             },
-            { label: "Team Directory", href: "/employees", icon: Users },
+            {
+                label: "Team Directory",
+                href: "/employees",
+                icon: Users,
+                enabled: true,
+            },
             {
                 label: "Leave & Attendance",
                 href: "/leave-attendance",
                 icon: UserCheck,
+                enabled: true,
             },
-            { label: "Hiring Pipeline", href: "/recruitment", icon: Briefcase },
+            {
+                label: "Hiring Pipeline",
+                href: "/recruitment",
+                icon: Briefcase,
+                enabled: true,
+            },
             {
                 label: "KPIs & Expenses",
                 href: "/talent-expenses",
                 icon: GraduationCap,
+                enabled: true,
             },
-            { label: "Team Reports", href: "/reports", icon: BarChart3 },
+            {
+                label: "Team Reports",
+                href: "/reports",
+                icon: BarChart3,
+                enabled: true,
+            },
+            {
+                label: "Employee Self-Service (ESS)",
+                href: "/ess",
+                icon: LayoutDashboard,
+                enabled: true,
+            },
         ];
     }
 
@@ -316,9 +405,13 @@ const logout = (): void => {
 
                 <div
                     v-if="!isEssOnlyUser"
-                    class="mt-4 grid grid-cols-3 gap-1 bg-black/25 p-1 rounded-lg text-xs"
+                    class="mt-4 grid gap-1 bg-black/25 p-1 rounded-lg text-xs"
+                    :class="
+                        canAccessAdminPortal ? 'grid-cols-3' : 'grid-cols-2'
+                    "
                 >
                     <button
+                        v-if="canAccessAdminPortal"
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
                         :style="
@@ -335,6 +428,7 @@ const logout = (): void => {
                         Global HR
                     </button>
                     <button
+                        v-if="canAccessManagerPortal"
                         type="button"
                         class="py-1.5 rounded-md font-medium transition"
                         :style="
@@ -392,9 +486,9 @@ const logout = (): void => {
                     <span class="truncate">{{ item.label }}</span>
                 </Link>
 
-                <!-- Collapsible Site Settings Sub-Menu -->
+                <!-- Collapsible Site Settings Sub-Menu (Admin Portal Only) -->
                 <div
-                    v-if="activePortal === 'admin'"
+                    v-if="activePortal === 'admin' && canAccessAdminPortal"
                     class="pt-2 border-t border-white/15"
                 >
                     <button
@@ -504,6 +598,7 @@ const logout = (): void => {
                     class="flex flex-wrap items-center gap-3 text-xs text-slate-500"
                 >
                     <Link
+                        v-if="canAccessAdminPortal"
                         href="/administration/settings?tab=branding"
                         class="font-medium hover:underline whitespace-nowrap"
                         :style="{ color: cfg.primary_color || '#0284c7' }"

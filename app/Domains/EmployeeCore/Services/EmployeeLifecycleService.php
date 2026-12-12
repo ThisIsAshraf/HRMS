@@ -11,16 +11,18 @@ use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\EmployeeCore\Models\ProbationPeriod;
 use App\Domains\Identity\Models\Person;
 use App\Domains\Identity\Models\PersonIdentifier;
-use App\Domains\Identity\Models\User;
 use App\Domains\Organization\Models\LegalEntity;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class EmployeeLifecycleService
 {
+    public function __construct(
+        private readonly EmployeeAccountProvisioningService $accountProvisioning,
+    ) {}
+
     /**
      * Hire a new person or create a new employment record for an existing global Person.
      *
@@ -172,44 +174,14 @@ class EmployeeLifecycleService
             }
 
             if ($createAccount && $loginEmail !== '') {
-                $defaultPassword = $isManager ? '654321' : '123456';
-                $rawPassword = trim((string) ($payload['initial_password'] ?? ''));
-                $finalPassword = $rawPassword !== '' ? $rawPassword : $defaultPassword;
-
-                $user = User::firstOrCreate(
-                    ['email' => strtolower($loginEmail)],
-                    [
-                        'person_id' => $person->id,
-                        'name' => $person->full_name,
-                        'password' => Hash::make($finalPassword),
-                        'timezone' => $employment->work_timezone,
-                        'is_active' => true,
-                    ]
+                $this->accountProvisioning->provisionAccount(
+                    person: $person,
+                    legalEntity: $legalEntity,
+                    loginEmail: $loginEmail,
+                    isManager: $isManager,
+                    timezone: (string) $employment->work_timezone,
+                    customPassword: isset($payload['initial_password']) ? (string) $payload['initial_password'] : null,
                 );
-
-                $employeeRoleId = (int) DB::table('roles')->where('code', 'employee')->value('id');
-                if ($employeeRoleId > 0) {
-                    DB::table('user_roles')->updateOrInsert([
-                        'user_id' => $user->id,
-                        'role_id' => $employeeRoleId,
-                    ], [
-                        'created_at' => now('UTC'),
-                        'updated_at' => now('UTC'),
-                    ]);
-                }
-
-                if ($isManager) {
-                    $managerRoleId = (int) DB::table('roles')->where('code', 'manager')->value('id');
-                    if ($managerRoleId > 0) {
-                        DB::table('user_roles')->updateOrInsert([
-                            'user_id' => $user->id,
-                            'role_id' => $managerRoleId,
-                        ], [
-                            'created_at' => now('UTC'),
-                            'updated_at' => now('UTC'),
-                        ]);
-                    }
-                }
             }
 
             return $employment->fresh(['person', 'legalEntity', 'currentPrimaryAssignment']) ?? $employment;
