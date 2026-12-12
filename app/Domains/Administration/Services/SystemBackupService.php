@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Administration\Services;
 
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
@@ -50,9 +51,18 @@ class SystemBackupService
         $totalRows = 0;
 
         foreach ($tables as $table) {
-            $rows = DB::table($table)->get()->map(static fn($r): array => (array) $r)->all();
-            $data[$table] = $rows;
-            $totalRows += count($rows);
+            if (! Schema::hasTable($table)) {
+                continue;
+            }
+
+            try {
+                $rows = DB::table($table)->get()->map(static fn($r): array => (array) $r)->all();
+                $data[$table] = $rows;
+                $totalRows += count($rows);
+            } catch (Throwable) {
+                // Skip inaccessible views or transient tables safely without aborting the entire snapshot
+                continue;
+            }
         }
 
         $attachments = $this->collectPublicAttachments();
@@ -61,9 +71,10 @@ class SystemBackupService
             'manifest' => [
                 'format' => 'enterprise-hrms-snapshot-v2',
                 'db_connection' => (string) config('database.default'),
+                'db_name' => (string) DB::getDatabaseName(),
                 'backup_label' => $cleanLabel,
                 'created_at_utc' => now('UTC')->toIso8601String(),
-                'table_count' => count($tables),
+                'table_count' => count($data),
                 'row_count' => $totalRows,
                 'attachments_count' => count($attachments),
             ],
@@ -97,7 +108,7 @@ class SystemBackupService
         return [
             'uuid' => $uuid,
             'label' => $cleanLabel,
-            'tables' => count($tables),
+            'tables' => count($data),
             'rows' => $totalRows,
             'size_bytes' => $sizeBytes,
             'checksum' => $checksum,
@@ -261,41 +272,71 @@ class SystemBackupService
      */
     public function listEnrichedSnapshots(): array
     {
-        $rows = DB::table('system_backup_snapshots')->orderByDesc('id')->limit(30)->get();
-        $out = [];
+        $perPage = $this->settingsService->perPage();
+        $rows = DB::table('system_backup_snapshots')->orderByDesc('id')->limit(max(30, $perPage))->get();
 
-        foreach ($rows as $r) {
-            $rel = "backups/{$r->uuid}.json";
-            $exists = Storage::disk('local')->exists($rel);
-            $bytes = $exists ? (int) Storage::disk('local')->size($rel) : 0;
-
-            $out[] = [
-                'id' => $r->id,
-                'uuid' => $r->uuid,
-                'backup_label' => $r->backup_label,
-                'checksum_sha256' => $r->checksum_sha256,
-                'status' => $exists ? $r->status : 'missing_file',
-                'completed_at' => $r->completed_at,
-                'file_exists' => $exists,
-                'size_human' => $exists ? $this->formatBytes($bytes) : 'Missing',
-            ];
-        }
-
-        return $out;
+        return $this->mapSnapshotRows($rows->all());
     }
 
     /**
+     * Paginated backup snapshots following admin panel configured per-page setting.
+     */
+    public function paginateEnrichedSnapshots(): LengthAwarePaginator
+    {
+        $perPage = $this->settingsService->perPage();
+
+        return DB::table('system_backup_snapshots')
+            ->orderByDesc('id')
+            ->paginate($perPage, ['*'], 'backups_page')
+            ->withQueryString()
+            ->through(fn($r): array => $this->formatSnapshotRow($r));
+    }
+
+    /**
+     * Strictly discover BASE TABLEs belonging ONLY to the active database schema
+     * (prevents cross-database tables like nsg_asset.accounting_coa or broken views from being queried).
+     *
      * @return array<int, string>
      */
     private function discoverApplicationTables(): array
     {
-        $all = Schema::getTableListing();
-        $filtered = [];
+        $driver = DB::getDriverName();
+        $dbName = (string) DB::getDatabaseName();
+        $rawTables = [];
 
-        foreach ($all as $rawName) {
-            // Strip schema prefix if present (e.g. "hrms.users" -> "users")
-            $name = str_contains($rawName, '.') ? substr($rawName, strpos($rawName, '.') + 1) : $rawName;
-            if (! in_array($name, self::EXCLUDED_TABLES, true)) {
+        if ($driver === 'mysql' && $dbName !== '') {
+            $rows = DB::select(
+                "SELECT TABLE_NAME AS table_name
+                 FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = ?
+                   AND TABLE_TYPE = 'BASE TABLE'",
+                [$dbName]
+            );
+
+            foreach ($rows as $row) {
+                $tName = (string) ($row->table_name ?? $row->TABLE_NAME ?? '');
+                if ($tName !== '') {
+                    $rawTables[] = $tName;
+                }
+            }
+        } else {
+            $all = Schema::getTableListing($dbName !== '' ? $dbName : null, false);
+            foreach ($all as $rawName) {
+                if (str_contains($rawName, '.')) {
+                    [$schemaPrefix, $shortName] = explode('.', $rawName, 2);
+                    if ($dbName !== '' && $schemaPrefix !== $dbName) {
+                        continue;
+                    }
+                    $rawTables[] = $shortName;
+                } else {
+                    $rawTables[] = $rawName;
+                }
+            }
+        }
+
+        $filtered = [];
+        foreach (array_unique($rawTables) as $name) {
+            if ($name !== '' && ! in_array($name, self::EXCLUDED_TABLES, true)) {
                 $filtered[] = $name;
             }
         }
@@ -303,6 +344,41 @@ class SystemBackupService
         sort($filtered);
 
         return $filtered;
+    }
+
+    /**
+     * @param  array<int, object>  $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private function mapSnapshotRows(array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $r) {
+            $out[] = $this->formatSnapshotRow($r);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatSnapshotRow(object $r): array
+    {
+        $rel = "backups/{$r->uuid}.json";
+        $exists = Storage::disk('local')->exists($rel);
+        $bytes = $exists ? (int) Storage::disk('local')->size($rel) : 0;
+
+        return [
+            'id' => $r->id,
+            'uuid' => $r->uuid,
+            'backup_label' => $r->backup_label,
+            'checksum_sha256' => $r->checksum_sha256,
+            'status' => $exists ? $r->status : 'missing_file',
+            'completed_at' => $r->completed_at,
+            'file_exists' => $exists,
+            'size_human' => $exists ? $this->formatBytes($bytes) : 'Missing',
+        ];
     }
 
     /**
