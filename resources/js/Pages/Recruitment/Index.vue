@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { Link, router, useForm } from "@inertiajs/vue3";
+import { Search } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import ModuleSectionSwitcher from "@/components/ModuleSectionSwitcher.vue";
 import OfferLetterGeneratorSection from "@/components/Recruitment/OfferLetterGeneratorSection.vue";
+import SearchableSelect from "@/components/SearchableSelect.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -139,6 +141,36 @@ const props = defineProps<{
 
 const activeSection = ref("interviews_offers");
 
+const employmentOptions = computed(() =>
+    props.employments.map((e) => ({
+        value: e.id,
+        label: `${e.employee_number} — ${e.first_name} ${e.last_name ?? ""}`.trim(),
+    })),
+);
+
+const applicationOptions = computed(() =>
+    props.applications.data.map((a) => ({
+        value: a.id,
+        label: `${a.first_name} ${a.last_name ?? ""}`.trim(),
+        sublabel: `${a.opening_title} · ${a.primary_email}`,
+    })),
+);
+
+const openingOptions = computed(() =>
+    props.openings.data.map((o) => ({
+        value: o.id,
+        label: `${o.title} (${o.requisition_code})`,
+        sublabel: o.legal_entity_code,
+    })),
+);
+
+const positionOptions = computed(() =>
+    props.jobPositions.map((p) => ({
+        value: p.id,
+        label: p.title,
+    })),
+);
+
 const sections = computed(() => [
     {
         key: "openings",
@@ -169,6 +201,32 @@ const sections = computed(() => [
         count: props.resignations.length + props.offboardings.length,
     },
 ]);
+
+// Search filters
+const openingSearch = ref("");
+const filteredOpenings = computed(() => {
+    const q = openingSearch.value.trim().toLowerCase();
+    if (!q) return props.openings.data;
+    return props.openings.data.filter(
+        (o) =>
+            o.title.toLowerCase().includes(q) ||
+            o.requisition_code.toLowerCase().includes(q) ||
+            o.legal_entity_code.toLowerCase().includes(q),
+    );
+});
+
+const candidateSearch = ref("");
+const filteredApplications = computed(() => {
+    const q = candidateSearch.value.trim().toLowerCase();
+    if (!q) return props.applications.data;
+    return props.applications.data.filter(
+        (a) =>
+            a.first_name.toLowerCase().includes(q) ||
+            (a.last_name ?? "").toLowerCase().includes(q) ||
+            a.primary_email.toLowerCase().includes(q) ||
+            a.opening_title.toLowerCase().includes(q),
+    );
+});
 
 const openingForm = useForm({
     legal_entity_id: props.legalEntities[0]?.id ?? "",
@@ -288,20 +346,34 @@ const hireOffer = (offerUuid: string): void => {
 
             <!-- 1. JOB REQUISITIONS & OPENINGS -->
             <Card v-if="activeSection === 'openings'">
-                <CardHeader>
-                    <CardTitle class="text-base"
-                        >Job Requisitions & Active Openings ({{
-                            openings.total
-                        }})</CardTitle
-                    >
-                    <CardDescription
-                        >Page {{ openings.current_page }} of
-                        {{ openings.last_page }}</CardDescription
-                    >
+                <CardHeader
+                    class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                >
+                    <div>
+                        <CardTitle class="text-base"
+                            >Job Requisitions & Active Openings ({{
+                                openings.total
+                            }})</CardTitle
+                        >
+                        <CardDescription
+                            >Page {{ openings.current_page }} of
+                            {{ openings.last_page }}</CardDescription
+                        >
+                    </div>
+                    <div class="relative w-64">
+                        <Search
+                            class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2"
+                        />
+                        <Input
+                            v-model="openingSearch"
+                            placeholder="Search requisitions..."
+                            class="pl-8 h-8 text-xs"
+                        />
+                    </div>
                 </CardHeader>
                 <CardContent class="space-y-4">
                     <form
-                        class="grid grid-cols-1 md:grid-cols-5 gap-2 text-xs border-b pb-4"
+                        class="grid grid-cols-1 md:grid-cols-12 gap-2 text-xs border-b pb-4 items-center"
                         @submit.prevent="
                             openingForm.post('/recruitment/openings', {
                                 onSuccess: () => openingForm.reset('title'),
@@ -310,7 +382,7 @@ const hireOffer = (offerUuid: string): void => {
                     >
                         <select
                             v-model="openingForm.legal_entity_id"
-                            class="rounded-md border border-slate-300 px-2 py-2"
+                            class="md:col-span-2 rounded-md border border-slate-300 px-2 py-2"
                         >
                             <option
                                 v-for="le in legalEntities"
@@ -322,7 +394,7 @@ const hireOffer = (offerUuid: string): void => {
                         </select>
                         <select
                             v-model="openingForm.department_id"
-                            class="rounded-md border border-slate-300 px-2 py-2"
+                            class="md:col-span-2 rounded-md border border-slate-300 px-2 py-2"
                         >
                             <option
                                 v-for="d in departments"
@@ -332,24 +404,22 @@ const hireOffer = (offerUuid: string): void => {
                                 {{ d.name }}
                             </option>
                         </select>
-                        <select
-                            v-model="openingForm.job_position_id"
-                            class="rounded-md border border-slate-300 px-2 py-2"
-                        >
-                            <option
-                                v-for="p in jobPositions"
-                                :key="p.id"
-                                :value="p.id"
-                            >
-                                {{ p.title }}
-                            </option>
-                        </select>
+                        <div class="md:col-span-3">
+                            <SearchableSelect
+                                v-model="openingForm.job_position_id"
+                                :options="positionOptions"
+                                placeholder="Search job position..."
+                            />
+                        </div>
                         <Input
                             v-model="openingForm.title"
                             placeholder="Job Opening Title"
+                            class="md:col-span-3"
                             required
                         />
-                        <Button type="submit">Publish Opening</Button>
+                        <Button type="submit" class="md:col-span-2"
+                            >Publish Opening</Button
+                        >
                     </form>
 
                     <div class="overflow-x-auto">
@@ -364,7 +434,7 @@ const hireOffer = (offerUuid: string): void => {
                                 </tr>
                             </thead>
                             <tbody class="divide-y">
-                                <tr v-for="o in openings.data" :key="o.id">
+                                <tr v-for="o in filteredOpenings" :key="o.id">
                                     <td class="p-2.5 font-mono font-semibold">
                                         {{ o.requisition_code }}
                                     </td>
@@ -418,19 +488,33 @@ const hireOffer = (offerUuid: string): void => {
 
             <!-- 2. CANDIDATES & CV VAULT -->
             <Card v-if="activeSection === 'candidates'">
-                <CardHeader>
-                    <CardTitle class="text-base"
-                        >Candidate Pipeline ({{ applications.total }}) & CV
-                        Vault ({{ candidates.length }})</CardTitle
-                    >
-                    <CardDescription
-                        >Page {{ applications.current_page }} of
-                        {{ applications.last_page }}</CardDescription
-                    >
+                <CardHeader
+                    class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                >
+                    <div>
+                        <CardTitle class="text-base"
+                            >Candidate Pipeline ({{ applications.total }}) & CV
+                            Vault ({{ candidates.length }})</CardTitle
+                        >
+                        <CardDescription
+                            >Page {{ applications.current_page }} of
+                            {{ applications.last_page }}</CardDescription
+                        >
+                    </div>
+                    <div class="relative w-64">
+                        <Search
+                            class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2"
+                        />
+                        <Input
+                            v-model="candidateSearch"
+                            placeholder="Search candidate or job..."
+                            class="pl-8 h-8 text-xs"
+                        />
+                    </div>
                 </CardHeader>
                 <CardContent class="space-y-4 text-xs">
                     <form
-                        class="grid grid-cols-1 md:grid-cols-5 gap-2 border-b pb-4"
+                        class="grid grid-cols-1 md:grid-cols-12 gap-2 border-b pb-4 items-center"
                         @submit.prevent="
                             appForm.post('/recruitment/applications', {
                                 onSuccess: () =>
@@ -442,36 +526,34 @@ const hireOffer = (offerUuid: string): void => {
                             })
                         "
                     >
-                        <select
-                            v-model="appForm.job_opening_id"
-                            class="rounded-md border border-slate-300 px-2 py-2"
-                            required
-                        >
-                            <option
-                                v-for="o in openings.data"
-                                :key="o.id"
-                                :value="o.id"
-                            >
-                                {{ o.title }} ({{ o.legal_entity_code }})
-                            </option>
-                        </select>
+                        <div class="md:col-span-4">
+                            <SearchableSelect
+                                v-model="appForm.job_opening_id"
+                                :options="openingOptions"
+                                placeholder="Search job opening..."
+                            />
+                        </div>
                         <Input
                             v-model="appForm.first_name"
                             placeholder="First Name"
+                            class="md:col-span-2"
                             required
                         />
                         <Input
                             v-model="appForm.last_name"
                             placeholder="Last Name"
+                            class="md:col-span-2"
                         />
                         <Input
                             v-model="appForm.primary_email"
                             type="email"
                             placeholder="candidate@example.com"
+                            class="md:col-span-2"
                             required
                         />
                         <Button
                             type="submit"
+                            class="md:col-span-2"
                             :disabled="openings.data.length === 0"
                             >Add Candidate</Button
                         >
@@ -483,7 +565,7 @@ const hireOffer = (offerUuid: string): void => {
                                 Active Pipeline Applications
                             </p>
                             <div
-                                v-for="a in applications.data"
+                                v-for="a in filteredApplications"
                                 :key="a.uuid"
                                 class="p-2.5 rounded bg-slate-50 border flex items-center justify-between"
                             >
@@ -512,27 +594,6 @@ const hireOffer = (offerUuid: string): void => {
                                         >Move to Interview</Button
                                     >
                                 </div>
-                            </div>
-                            <div
-                                v-if="applications.last_page > 1"
-                                class="flex flex-wrap gap-1 pt-2"
-                            >
-                                <template
-                                    v-for="(lnk, i) in applications.links"
-                                    :key="i"
-                                >
-                                    <Link
-                                        v-if="lnk.url"
-                                        :href="lnk.url"
-                                        class="px-2.5 py-1 rounded border"
-                                        :class="
-                                            lnk.active
-                                                ? 'bg-slate-900 text-white'
-                                                : 'bg-white'
-                                        "
-                                        v-html="lnk.label"
-                                    />
-                                </template>
                             </div>
                         </div>
 
@@ -611,21 +672,11 @@ const hireOffer = (offerUuid: string): void => {
                                 <p class="font-semibold text-slate-700">
                                     Schedule Interview Round
                                 </p>
-                                <select
+                                <SearchableSelect
                                     v-model="interviewForm.application_id"
-                                    class="w-full rounded-md border border-slate-300 px-2 py-1.5"
-                                    required
-                                >
-                                    <option
-                                        v-for="a in applications.data"
-                                        :key="a.id"
-                                        :value="a.id"
-                                    >
-                                        {{ a.first_name }} {{ a.last_name }} ({{
-                                            a.opening_title
-                                        }})
-                                    </option>
-                                </select>
+                                    :options="applicationOptions"
+                                    placeholder="Search candidate..."
+                                />
                                 <div class="grid grid-cols-2 gap-2">
                                     <Input
                                         v-model="interviewForm.round_name"
@@ -664,21 +715,11 @@ const hireOffer = (offerUuid: string): void => {
                                 <p class="font-semibold text-slate-700">
                                     Record ATS Pipeline Offer
                                 </p>
-                                <select
+                                <SearchableSelect
                                     v-model="offerForm.application_id"
-                                    class="w-full rounded-md border border-slate-300 px-2 py-1.5"
-                                    required
-                                >
-                                    <option
-                                        v-for="a in applications.data"
-                                        :key="a.id"
-                                        :value="a.id"
-                                    >
-                                        {{ a.first_name }} {{ a.last_name }} ({{
-                                            a.opening_title
-                                        }})
-                                    </option>
-                                </select>
+                                    :options="applicationOptions"
+                                    placeholder="Search candidate..."
+                                />
                                 <div class="grid grid-cols-2 gap-2">
                                     <Input
                                         v-model="offerForm.offered_gross_salary"
@@ -768,27 +809,21 @@ const hireOffer = (offerUuid: string): void => {
                 >
                 <CardContent class="space-y-4 text-xs">
                     <form
-                        class="grid grid-cols-1 md:grid-cols-4 gap-2 border-b pb-4"
+                        class="grid grid-cols-1 md:grid-cols-12 gap-2 border-b pb-4 items-center"
                         @submit.prevent="
                             equipForm.post('/recruitment/equipment')
                         "
                     >
-                        <select
-                            v-model="equipForm.employment_id"
-                            class="rounded-md border border-slate-300 px-2 py-1.5"
-                            required
-                        >
-                            <option
-                                v-for="e in employments"
-                                :key="e.id"
-                                :value="e.id"
-                            >
-                                {{ e.employee_number }} - {{ e.first_name }}
-                            </option>
-                        </select>
+                        <div class="md:col-span-4">
+                            <SearchableSelect
+                                v-model="equipForm.employment_id"
+                                :options="employmentOptions"
+                                placeholder="Search employee # or name..."
+                            />
+                        </div>
                         <select
                             v-model="equipForm.item_type"
-                            class="rounded-md border border-slate-300 px-2 py-1.5"
+                            class="md:col-span-3 rounded-md border border-slate-300 px-2 py-2"
                         >
                             <option value="laptop">Laptop / MacBook</option>
                             <option value="sso_account">
@@ -801,9 +836,12 @@ const hireOffer = (offerUuid: string): void => {
                         <Input
                             v-model="equipForm.asset_tag_or_identifier"
                             placeholder="Asset Tag / Account ID"
+                            class="md:col-span-3"
                             required
                         />
-                        <Button type="submit">Assign Equipment</Button>
+                        <Button type="submit" class="md:col-span-2"
+                            >Assign Equipment</Button
+                        >
                     </form>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -881,19 +919,11 @@ const hireOffer = (offerUuid: string): void => {
                             <p class="font-semibold text-slate-700">
                                 1. Resignation Request
                             </p>
-                            <select
+                            <SearchableSelect
                                 v-model="resignForm.employment_id"
-                                class="w-full rounded-md border border-slate-300 px-2 py-1.5"
-                                required
-                            >
-                                <option
-                                    v-for="e in employments"
-                                    :key="e.id"
-                                    :value="e.id"
-                                >
-                                    {{ e.employee_number }} - {{ e.first_name }}
-                                </option>
-                            </select>
+                                :options="employmentOptions"
+                                placeholder="Search employee..."
+                            />
                             <Input
                                 v-model="resignForm.proposed_last_working_date"
                                 type="date"
@@ -920,19 +950,11 @@ const hireOffer = (offerUuid: string): void => {
                             <p class="font-semibold text-slate-700">
                                 2. Process Termination
                             </p>
-                            <select
+                            <SearchableSelect
                                 v-model="terminationForm.employment_id"
-                                class="w-full rounded-md border border-slate-300 px-2 py-1.5"
-                                required
-                            >
-                                <option
-                                    v-for="e in employments"
-                                    :key="e.id"
-                                    :value="e.id"
-                                >
-                                    {{ e.employee_number }} - {{ e.first_name }}
-                                </option>
-                            </select>
+                                :options="employmentOptions"
+                                placeholder="Search employee..."
+                            />
                             <Input
                                 v-model="terminationForm.last_working_date"
                                 type="date"

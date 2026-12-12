@@ -43,51 +43,43 @@ class EssPortalController extends Controller
             || $this->userHasPermission($user, 'org.manage');
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
 
-        // Regular employees are strictly bound to their own person_id; HR/Admins may preview an accessible employment if unlinked
-        $buildEmploymentQuery = static function () {
-            return DB::table('employments')
-                ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->leftJoin('employee_assignments as ea', static function ($join): void {
-                    $join->on('ea.employment_id', '=', 'employments.id')
-                        ->where('ea.is_primary', '=', true)
-                        ->whereNull('ea.effective_to');
-                })
-                ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
-                ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
-                ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
-                ->whereNull('employments.deleted_at')
-                ->select([
-                    'employments.*',
-                    'persons.first_name',
-                    'persons.last_name',
-                    'persons.preferred_name',
-                    'persons.marital_status',
-                    'persons.blood_group',
-                    'persons.gender_code',
-                    'persons.date_of_birth',
-                    'legal_entities.code as legal_entity_code',
-                    'legal_entities.legal_name',
-                    'departments.name as department_name',
-                    'branches.name as branch_name',
-                    'job_positions.title as position_title',
-                ]);
-        };
-
+        // Strictly bind ESS personal profile to the logged-in user's own person_id (never load another employee's record for unlinked admins)
         $myEmployment = $user->person_id !== null
-            ? $buildEmploymentQuery()
+            ? DB::table('employments')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->leftJoin('employee_assignments as ea', static function ($join): void {
+                $join->on('ea.employment_id', '=', 'employments.id')
+                    ->where('ea.is_primary', '=', true)
+                    ->whereNull('ea.effective_to');
+            })
+            ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
+            ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
+            ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
             ->where('employments.person_id', $user->person_id)
+            ->whereNull('employments.deleted_at')
+            ->select([
+                'employments.*',
+                'persons.first_name',
+                'persons.last_name',
+                'persons.preferred_name',
+                'persons.marital_status',
+                'persons.blood_group',
+                'persons.gender_code',
+                'persons.date_of_birth',
+                'legal_entities.code as legal_entity_code',
+                'legal_entities.legal_name',
+                'departments.name as department_name',
+                'branches.name as branch_name',
+                'job_positions.title as position_title',
+            ])
             ->first()
-            : ($canManageHr
-                ? $buildEmploymentQuery()
-                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-                ->first()
-                : null);
+            : null;
 
         $empId = $myEmployment !== null ? (int) $myEmployment->id : 0;
-        $personId = $myEmployment !== null ? (int) $myEmployment->person_id : (int) ($user->person_id ?? 0);
+        $personId = $myEmployment !== null ? (int) $myEmployment->person_id : 0;
 
-        // Contacts, Addresses, Emergency Contacts, Dependents & Bank Accounts (strictly own record)
+        // Contacts, Addresses, Emergency Contacts, Dependents & Bank Accounts (strictly own linked person_id)
         $contacts = $personId > 0
             ? DB::table('person_contact_details')
             ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')

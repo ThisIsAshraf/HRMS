@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Link, router, useForm } from "@inertiajs/vue3";
+import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import MyProfileEditor from "@/components/Ess/MyProfileEditor.vue";
+import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,6 +21,11 @@ interface Paginated<T> {
     total: number;
     links: Array<{ url: string | null; label: string; active: boolean }>;
 }
+
+const page = usePage();
+const authUser = (
+    page.props.auth as { user?: { name?: string; email?: string } }
+)?.user;
 
 const props = defineProps<{
     canManageHr: boolean;
@@ -124,6 +130,13 @@ const props = defineProps<{
     }> | null;
 }>();
 
+const avatarForm = useForm<{ avatar: File | null }>({ avatar: null });
+const passwordForm = useForm({
+    current_password: "",
+    password: "",
+    password_confirmation: "",
+});
+
 const announcementForm = useForm({
     legal_entity_id: "",
     title: "",
@@ -162,26 +175,22 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                         {{
                             myEmployment
                                 ? `${myEmployment.first_name} ${myEmployment.last_name ?? ""} (${myEmployment.employee_number}) · ${myEmployment.legal_name}${myEmployment.department_name ? ` · ${myEmployment.department_name}` : ""}`
-                                : "Self-service workspace for profile, payslips, documents, leave, attendance & HR requests."
+                                : `Signed in as ${authUser?.name ?? "Standalone Operator"} (${authUser?.email ?? ""}) · Standalone System Account`
                         }}
                     </p>
                 </div>
-                <div class="flex flex-wrap gap-2">
-                    <Button
-                        size="sm"
-                        :disabled="!myEmployment"
-                        @click="clockPunch('clock_in')"
+                <div v-if="myEmployment" class="flex flex-wrap gap-2">
+                    <Button size="sm" @click="clockPunch('clock_in')"
                         >Clock In</Button
                     >
                     <Button
                         size="sm"
                         variant="outline"
-                        :disabled="!myEmployment"
                         @click="clockPunch('clock_out')"
                         >Clock Out</Button
                     >
                     <Link
-                        v-if="myEmployment && canManageHr"
+                        v-if="canManageHr"
                         :href="`/employees/${myEmployment.uuid}`"
                     >
                         <Button size="sm" variant="secondary"
@@ -191,8 +200,9 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                 </div>
             </div>
 
-            <!-- Full Self-Service Profile Editor (Photo, Password, Personal, Addresses, Bank, Documents, Family) -->
+            <!-- Linked Employee: Full Self-Service Profile Editor -->
             <MyProfileEditor
+                v-if="myEmployment"
                 :avatar-url="avatarUrl"
                 :my-employment="myEmployment"
                 :contacts="contacts"
@@ -205,8 +215,119 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                 :relationships="relationships"
             />
 
-            <!-- Quick Self-Service Cards -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <!-- Unlinked Standalone Operator / Admin Account Card (Never exposes another employee's record) -->
+            <Card v-else>
+                <CardHeader class="pb-3">
+                    <div class="flex items-center gap-3.5">
+                        <img
+                            v-if="avatarUrl"
+                            :src="avatarUrl"
+                            alt="Operator Avatar"
+                            class="w-12 h-12 rounded-full object-cover border"
+                        />
+                        <div
+                            v-else
+                            class="w-12 h-12 rounded-full bg-slate-900 text-white font-bold flex items-center justify-center text-base"
+                        >
+                            {{ (authUser?.name ?? "A").slice(0, 1) }}
+                        </div>
+                        <div>
+                            <CardTitle class="text-base">
+                                {{
+                                    authUser?.name ?? "Standalone Administrator"
+                                }}
+                                <Badge variant="secondary" class="ml-2"
+                                    >Standalone Operator Account</Badge
+                                >
+                            </CardTitle>
+                            <CardDescription>
+                                {{ authUser?.email }} · This operator login is
+                                not linked to an employee payroll profile. You
+                                can update your own avatar/password below or
+                                link an employee profile under Users, Roles
+                                &amp; Entity Scopes.
+                            </CardDescription>
+                        </div>
+                    </div>
+                </CardHeader>
+                <CardContent
+                    class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs"
+                >
+                    <form
+                        class="space-y-2.5"
+                        @submit.prevent="
+                            avatarForm.post('/ess/profile/avatar', {
+                                forceFormData: true,
+                                onSuccess: () => avatarForm.reset('avatar'),
+                            })
+                        "
+                    >
+                        <p class="font-semibold text-slate-800">
+                            Update Your Operator Avatar
+                        </p>
+                        <FileDropzone
+                            v-model="avatarForm.avatar"
+                            accept=".jpg,.jpeg,.png,.webp"
+                            compact
+                            label="Choose Photo (JPG/PNG/WebP)"
+                            required
+                        />
+                        <Button
+                            type="submit"
+                            size="sm"
+                            :disabled="
+                                avatarForm.processing || !avatarForm.avatar
+                            "
+                        >
+                            Update Photo
+                        </Button>
+                    </form>
+
+                    <form
+                        class="space-y-2"
+                        @submit.prevent="
+                            passwordForm.post('/ess/profile/password', {
+                                onSuccess: () => passwordForm.reset(),
+                            })
+                        "
+                    >
+                        <p class="font-semibold text-slate-800">
+                            Change Your Login Password
+                        </p>
+                        <Input
+                            v-model="passwordForm.current_password"
+                            type="password"
+                            placeholder="Current Password *"
+                            required
+                        />
+                        <Input
+                            v-model="passwordForm.password"
+                            type="password"
+                            placeholder="New Password (min 6 chars) *"
+                            required
+                        />
+                        <Input
+                            v-model="passwordForm.password_confirmation"
+                            type="password"
+                            placeholder="Confirm New Password *"
+                            required
+                        />
+                        <Button
+                            type="submit"
+                            size="sm"
+                            :disabled="passwordForm.processing"
+                        >
+                            Change Password
+                        </Button>
+                    </form>
+                </CardContent>
+            </Card>
+
+            <!-- Quick Self-Service Cards (Only shown for linked employees) -->
+            <div
+                v-if="myEmployment"
+                class="grid grid-cols-1 md:grid-cols-3 gap-4"
+            >
                 <Card>
                     <CardHeader class="pb-2"
                         ><CardTitle class="text-sm"
@@ -266,27 +387,6 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                         >
                             No payslips generated yet.
                         </p>
-                        <div
-                            v-if="myPayslips && myPayslips.last_page > 1"
-                            class="flex flex-wrap gap-1 pt-1"
-                        >
-                            <template
-                                v-for="(lnk, i) in myPayslips.links"
-                                :key="i"
-                            >
-                                <Link
-                                    v-if="lnk.url"
-                                    :href="lnk.url"
-                                    class="px-2 py-0.5 rounded border"
-                                    :class="
-                                        lnk.active
-                                            ? 'bg-slate-900 text-white'
-                                            : 'bg-white'
-                                    "
-                                    v-html="lnk.label"
-                                />
-                            </template>
-                        </div>
                     </CardContent>
                 </Card>
 
@@ -316,32 +416,11 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                             Attendance Logs:
                             {{ myAttendance?.total ?? 0 }} day(s) recorded
                         </p>
-                        <div
-                            v-if="myDocuments && myDocuments.last_page > 1"
-                            class="flex flex-wrap gap-1 pt-1"
-                        >
-                            <template
-                                v-for="(lnk, i) in myDocuments.links"
-                                :key="i"
-                            >
-                                <Link
-                                    v-if="lnk.url"
-                                    :href="lnk.url"
-                                    class="px-2 py-0.5 rounded border"
-                                    :class="
-                                        lnk.active
-                                            ? 'bg-slate-900 text-white'
-                                            : 'bg-white'
-                                    "
-                                    v-html="lnk.label"
-                                />
-                            </template>
-                        </div>
                     </CardContent>
                 </Card>
             </div>
 
-            <!-- Announcements & Own HR Helpdesk Requests -->
+            <!-- Announcements & HR Helpdesk Requests -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
                     <CardHeader>
@@ -441,45 +520,28 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                 No announcements posted yet.
                             </p>
                         </div>
-
-                        <div
-                            v-if="announcements.last_page > 1"
-                            class="flex flex-wrap gap-1 pt-1 text-xs"
-                        >
-                            <template
-                                v-for="(lnk, i) in announcements.links"
-                                :key="i"
-                            >
-                                <Link
-                                    v-if="lnk.url"
-                                    :href="lnk.url"
-                                    class="px-2.5 py-1 rounded border"
-                                    :class="
-                                        lnk.active
-                                            ? 'bg-slate-900 text-white'
-                                            : 'bg-white'
-                                    "
-                                    v-html="lnk.label"
-                                />
-                            </template>
-                        </div>
                     </CardContent>
                 </Card>
 
                 <Card>
                     <CardHeader>
                         <CardTitle class="text-base"
-                            >Submit HR Request / Letter ({{
-                                hrRequests.total
-                            }})</CardTitle
+                            >{{
+                                canManageHr && !myEmployment
+                                    ? "Employee HR Service Requests"
+                                    : "Submit HR Request / Letter"
+                            }}
+                            ({{ hrRequests.total }})</CardTitle
                         >
-                        <CardDescription
-                            >Request NOC letters, salary certificates, or
-                            profile/payroll assistance.</CardDescription
-                        >
+                        <CardDescription>{{
+                            canManageHr && !myEmployment
+                                ? "Review and approve self-service requests submitted by employees."
+                                : "Request NOC letters, salary certificates, or profile/payroll assistance."
+                        }}</CardDescription>
                     </CardHeader>
                     <CardContent class="space-y-4">
                         <form
+                            v-if="myEmployment"
                             class="space-y-2 border-b pb-3"
                             @submit.prevent="
                                 requestForm.post('/ess/requests', {
@@ -517,10 +579,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                 class="text-xs"
                                 required
                             />
-                            <Button
-                                type="submit"
-                                size="sm"
-                                :disabled="!myEmployment"
+                            <Button type="submit" size="sm"
                                 >Submit Request</Button
                             >
                         </form>
@@ -564,28 +623,12 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                     >
                                 </div>
                             </div>
-                        </div>
-
-                        <div
-                            v-if="hrRequests.last_page > 1"
-                            class="flex flex-wrap gap-1 pt-1 text-xs"
-                        >
-                            <template
-                                v-for="(lnk, i) in hrRequests.links"
-                                :key="i"
+                            <p
+                                v-if="hrRequests.data.length === 0"
+                                class="text-slate-500"
                             >
-                                <Link
-                                    v-if="lnk.url"
-                                    :href="lnk.url"
-                                    class="px-2.5 py-1 rounded border"
-                                    :class="
-                                        lnk.active
-                                            ? 'bg-slate-900 text-white'
-                                            : 'bg-white'
-                                    "
-                                    v-html="lnk.label"
-                                />
-                            </template>
+                                No HR service requests submitted yet.
+                            </p>
                         </div>
                     </CardContent>
                 </Card>
