@@ -1269,6 +1269,9 @@ class EmployeeController extends Controller
                 'type' => ['name' => $typeName],
                 'assignments' => $employment->assignments->map(static fn($a): array => [
                     'id' => $a->id,
+                    'branch_id' => $a->branch_id,
+                    'department_id' => $a->department_id,
+                    'job_position_id' => $a->job_position_id,
                     'effective_from' => $a->effective_from instanceof CarbonInterface ? $a->effective_from->toDateString() : (string) $a->effective_from,
                     'effective_to' => $a->effective_to instanceof CarbonInterface ? $a->effective_to->toDateString() : $a->effective_to,
                     'is_current' => (bool) $a->is_primary && $a->effective_to === null,
@@ -1365,7 +1368,17 @@ class EmployeeController extends Controller
             'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name', 'has_expiry'])->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code'])->get(),
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->get(),
-            'branches' => DB::table('branches')->where('legal_entity_id', $employment->legal_entity_id)->whereNull('deleted_at')->select(['id', 'name'])->get(),
+            'branches' => DB::table('branches')
+                ->whereNull('deleted_at')
+                ->where(static function ($q) use ($employment, $currentAssignment): void {
+                    $q->where('legal_entity_id', $employment->legal_entity_id);
+                    if ($currentAssignment !== null && $currentAssignment->branch_id !== null) {
+                        $q->orWhere('id', (int) $currentAssignment->branch_id);
+                    }
+                })
+                ->select(['id', 'name'])
+                ->orderBy('name')
+                ->get(),
             'departments' => DB::table('departments')
                 ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
                 ->join('companies', 'companies.id', '=', 'legal_entities.company_id')
@@ -1381,7 +1394,17 @@ class EmployeeController extends Controller
                 ->orderByRaw("CASE WHEN companies.company_type = 'parent' THEN 0 ELSE 1 END")
                 ->orderBy('departments.name')
                 ->get(),
-            'jobPositions' => DB::table('job_positions')->where('legal_entity_id', $employment->legal_entity_id)->whereNull('deleted_at')->select(['id', 'title'])->get(),
+            'jobPositions' => DB::table('job_positions')
+                ->whereNull('deleted_at')
+                ->where(static function ($q) use ($employment, $currentAssignment): void {
+                    $q->where('legal_entity_id', $employment->legal_entity_id);
+                    if ($currentAssignment !== null && $currentAssignment->job_position_id !== null) {
+                        $q->orWhere('id', (int) $currentAssignment->job_position_id);
+                    }
+                })
+                ->select(['id', 'title'])
+                ->orderBy('title')
+                ->get(),
             'terminationReasons' => DB::table('termination_reasons')->select(['id', 'name'])->get(),
         ]);
     }
