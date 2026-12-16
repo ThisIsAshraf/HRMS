@@ -14,6 +14,18 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
+interface BankAccountRow {
+    id: number;
+    account_holder_name: string;
+    bank_name: string;
+    masked_account_number: string;
+    swift_bic: string | null;
+    country_routing_details: string | null;
+    verification_status: string;
+    is_primary: boolean;
+    currency_code: string | null;
+}
+
 const props = defineProps<{
     avatarUrl: string | null;
     myEmployment: {
@@ -53,17 +65,7 @@ const props = defineProps<{
         date_of_birth: string | null;
         relationship_name: string | null;
     }>;
-    bankAccounts: Array<{
-        id: number;
-        account_holder_name: string;
-        bank_name: string;
-        masked_account_number: string;
-        swift_bic: string | null;
-        country_routing_details: string | null;
-        verification_status: string;
-        is_primary: boolean;
-        currency_code: string | null;
-    }>;
+    bankAccounts: BankAccountRow[];
     countries: Array<{ id: number; iso2: string; name: string }>;
     documentTypes: Array<{ id: number; code: string; name: string }>;
     relationships: Array<{ id: number; code: string; name: string }>;
@@ -103,16 +105,73 @@ const profileForm = useForm({
     permanent_postal_code: permanentAddr?.postal_code ?? "",
 });
 
+const editingBankId = ref<number | null>(null);
+const defaultHolder = props.myEmployment
+    ? `${props.myEmployment.first_name} ${props.myEmployment.last_name ?? ""}`.trim()
+    : "";
+
 const bankForm = useForm({
-    account_holder_name: props.myEmployment
-        ? `${props.myEmployment.first_name} ${props.myEmployment.last_name ?? ""}`.trim()
-        : "",
+    account_holder_name: defaultHolder,
     bank_name: "",
     account_number: "",
     swift_bic: "",
     routing_code: "",
     branch_address: "",
 });
+
+const startEditBank = (acct: BankAccountRow): void => {
+    editingBankId.value = acct.id;
+    bankForm.account_holder_name = acct.account_holder_name;
+    bankForm.bank_name = acct.bank_name;
+    bankForm.account_number = "";
+    bankForm.swift_bic = acct.swift_bic ?? "";
+    bankForm.routing_code = "";
+    bankForm.branch_address = "";
+};
+
+const cancelEditBank = (): void => {
+    editingBankId.value = null;
+    bankForm.reset(
+        "bank_name",
+        "account_number",
+        "swift_bic",
+        "routing_code",
+        "branch_address",
+    );
+    bankForm.account_holder_name = defaultHolder;
+};
+
+const submitBankForm = (): void => {
+    if (editingBankId.value !== null) {
+        bankForm.patch(`/ess/profile/bank/${editingBankId.value}`, {
+            preserveScroll: true,
+            onSuccess: () => cancelEditBank(),
+        });
+    } else {
+        bankForm.post("/ess/profile/bank", {
+            preserveScroll: true,
+            onSuccess: () => cancelEditBank(),
+        });
+    }
+};
+
+const removeBankAccount = (acct: BankAccountRow): void => {
+    if (
+        !confirm(
+            `Remove ${acct.bank_name} (${acct.masked_account_number}) from your active payroll accounts?`,
+        )
+    ) {
+        return;
+    }
+    router.delete(`/ess/profile/bank/${acct.id}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            if (editingBankId.value === acct.id) {
+                cancelEditBank();
+            }
+        },
+    });
+};
 
 const docForm = useForm<{
     document_type_id: number | string;
@@ -357,29 +416,29 @@ const familyForm = useForm({
                 </Button>
             </form>
 
-            <!-- 2. BANK DETAILS -->
+            <!-- 2. BANK DETAILS (ADD PRIMARY, EDIT EXISTING, SWITCH PRIMARY, OR REMOVE OLD) -->
             <div
                 v-else-if="profileTab === 'bank'"
                 class="grid grid-cols-1 lg:grid-cols-2 gap-6"
             >
-                <form
-                    class="space-y-3"
-                    @submit.prevent="
-                        bankForm.post('/ess/profile/bank', {
-                            onSuccess: () =>
-                                bankForm.reset(
-                                    'bank_name',
-                                    'account_number',
-                                    'swift_bic',
-                                    'routing_code',
-                                    'branch_address',
-                                ),
-                        })
-                    "
-                >
-                    <p class="font-semibold text-slate-800">
-                        Add / Update Payroll Bank Account
-                    </p>
+                <form class="space-y-3" @submit.prevent="submitBankForm">
+                    <div class="flex items-center justify-between">
+                        <p class="font-semibold text-slate-800">
+                            {{
+                                editingBankId !== null
+                                    ? "Edit Registered Bank Account"
+                                    : "Add New Primary Payroll Bank Account"
+                            }}
+                        </p>
+                        <button
+                            v-if="editingBankId !== null"
+                            type="button"
+                            class="text-slate-600 underline"
+                            @click="cancelEditBank"
+                        >
+                            Cancel Edit
+                        </button>
+                    </div>
                     <div class="grid grid-cols-2 gap-2.5">
                         <div>
                             <Label>Account Holder Name *</Label>
@@ -399,10 +458,22 @@ const familyForm = useForm({
                             />
                         </div>
                         <div>
-                            <Label>Account Number / IBAN *</Label>
+                            <Label
+                                >Account Number / IBAN
+                                {{
+                                    editingBankId !== null
+                                        ? "(Leave blank to keep existing)"
+                                        : "*"
+                                }}</Label
+                            >
                             <Input
                                 v-model="bankForm.account_number"
-                                required
+                                :required="editingBankId === null"
+                                :placeholder="
+                                    editingBankId !== null
+                                        ? '•••••••• (unchanged if blank)'
+                                        : ''
+                                "
                                 class="mt-1"
                             />
                         </div>
@@ -425,12 +496,18 @@ const familyForm = useForm({
                             />
                         </div>
                     </div>
-                    <Button
-                        type="submit"
-                        :disabled="bankForm.processing || !myEmployment"
-                    >
-                        Save Bank Account Details
-                    </Button>
+                    <div class="flex items-center gap-2">
+                        <Button
+                            type="submit"
+                            :disabled="bankForm.processing || !myEmployment"
+                        >
+                            {{
+                                editingBankId !== null
+                                    ? "Update Bank Account"
+                                    : "Save as Primary Bank Account"
+                            }}
+                        </Button>
+                    </div>
                 </form>
 
                 <div class="space-y-2">
@@ -440,7 +517,12 @@ const familyForm = useForm({
                     <div
                         v-for="b in bankAccounts"
                         :key="b.id"
-                        class="p-3 rounded border bg-slate-50 flex items-center justify-between"
+                        class="p-3 rounded border flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        :class="
+                            editingBankId === b.id
+                                ? 'bg-amber-50/70 border-amber-300'
+                                : 'bg-slate-50'
+                        "
                     >
                         <div>
                             <p class="font-bold text-slate-900">
@@ -456,11 +538,45 @@ const familyForm = useForm({
                                 }}
                             </p>
                         </div>
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex flex-wrap items-center gap-1.5">
                             <Badge v-if="b.is_primary">Primary</Badge>
                             <Badge variant="outline">{{
                                 b.verification_status
                             }}</Badge>
+                            <Button
+                                v-if="!b.is_primary"
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                class="h-7 px-2 text-[11px]"
+                                @click="
+                                    router.post(
+                                        `/ess/profile/bank/${b.id}/primary`,
+                                        {},
+                                        { preserveScroll: true },
+                                    )
+                                "
+                            >
+                                Set Primary
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                class="h-7 px-2 text-[11px]"
+                                @click="startEditBank(b)"
+                            >
+                                Edit
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                class="h-7 px-2 text-[11px] text-rose-700 hover:bg-rose-50"
+                                @click="removeBankAccount(b)"
+                            >
+                                Remove
+                            </Button>
                         </div>
                     </div>
                     <p v-if="bankAccounts.length === 0" class="text-slate-500">

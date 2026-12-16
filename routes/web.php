@@ -64,6 +64,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/ess/profile/avatar', [EssPortalController::class, 'updateAvatar'])->name('ess.profile.avatar');
     Route::post('/ess/profile/password', [EssPortalController::class, 'updatePassword'])->name('ess.profile.password');
     Route::post('/ess/profile/bank', [EssPortalController::class, 'updateBankDetails'])->name('ess.profile.bank');
+    Route::patch('/ess/profile/bank/{id}', [EssPortalController::class, 'editBankAccount'])->name('ess.profile.bank.update');
+    Route::post('/ess/profile/bank/{id}/primary', [EssPortalController::class, 'setPrimaryBankAccount'])->name('ess.profile.bank.primary');
+    Route::delete('/ess/profile/bank/{id}', [EssPortalController::class, 'destroyBankAccount'])->name('ess.profile.bank.destroy');
     Route::post('/ess/profile/documents', [EssPortalController::class, 'uploadDocument'])->name('ess.profile.documents.store');
     Route::get('/ess/profile/documents/{uuid}/download', [EssPortalController::class, 'downloadDocument'])->name('ess.profile.documents.download');
     Route::post('/ess/profile/family', [EssPortalController::class, 'storeFamilyMember'])->name('ess.profile.family.store');

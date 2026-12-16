@@ -467,7 +467,6 @@ class EssPortalController extends Controller
             ]
         );
 
-        // Also sync directly to persons.profile_photo_path on local disk so Admin Employee Profile displays it immediately
         if ($emp !== null) {
             $personId = (int) $emp->person_id;
             $oldPersonPhoto = (string) (DB::table('persons')->where('id', $personId)->value('profile_photo_path') ?? '');
@@ -564,9 +563,10 @@ class EssPortalController extends Controller
 
         DB::table('employee_bank_accounts')
             ->where('employment_id', (int) $emp->id)
+            ->whereNull('deleted_at')
             ->update(['is_primary' => false, 'updated_at' => $now]);
 
-        DB::table('employee_bank_accounts')->insert([
+        $newId = DB::table('employee_bank_accounts')->insertGetId([
             'uuid' => (string) Str::uuid(),
             'employment_id' => (int) $emp->id,
             'bank_id' => $bankId,
@@ -585,7 +585,15 @@ class EssPortalController extends Controller
             'updated_at' => $now,
         ]);
 
-        $this->essNotifier->notifyChange($user, $emp, 'bank', 'New / Updated Employee Bank Account Submitted', [
+        DB::table('bank_account_change_history')->insert([
+            'employee_bank_account_id' => $newId,
+            'changed_by_user_id' => $user->id,
+            'action' => 'created_primary_ess',
+            'new_values' => json_encode(['bank_name' => $bankName, 'masked_account' => $masked]),
+            'changed_at' => $now,
+        ]);
+
+        $this->essNotifier->notifyChange($user, $emp, 'bank', 'New Primary Bank Account Added', [
             'Account Holder' => trim($validated['account_holder_name']),
             'Bank Name' => $bankName,
             'Masked Account' => $masked,
@@ -594,7 +602,183 @@ class EssPortalController extends Controller
             'Verification Status' => 'Pending HR/Payroll Approval',
         ]);
 
-        return redirect()->back()->with('success', 'Bank account details saved and queued for Payroll/HR verification.');
+        return redirect()->back()->with('success', 'New primary bank account saved and queued for Payroll/HR verification.');
+    }
+
+    public function editBankAccount(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+        abort_if($emp === null, 403);
+
+        $account = DB::table('employee_bank_accounts')
+            ->where('id', $id)
+            ->where('employment_id', (int) $emp->id)
+            ->whereNull('deleted_at')
+            ->first();
+        abort_if($account === null, 404);
+
+        $validated = $request->validate([
+            'account_holder_name' => ['required', 'string', 'max:150'],
+            'bank_name' => ['required', 'string', 'max:150'],
+            'account_number' => ['nullable', 'string', 'max:60'],
+            'swift_bic' => ['nullable', 'string', 'max:30'],
+            'routing_code' => ['nullable', 'string', 'max:40'],
+            'branch_address' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $entity = DB::table('legal_entities')->where('id', (int) $emp->legal_entity_id)->first();
+        $countryId = (int) ($entity->country_id ?? 1);
+        $now = now('UTC');
+
+        $bankName = trim($validated['bank_name']);
+        $bankId = (int) (DB::table('banks')->where('name', $bankName)->value('id')
+            ?? DB::table('banks')->insertGetId([
+                'country_id' => $countryId,
+                'code' => strtoupper(Str::slug($bankName, '_')),
+                'name' => $bankName,
+                'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
+                'is_active' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]));
+
+        $routingParts = array_filter([
+            ! empty($validated['routing_code']) ? 'Routing: ' . trim($validated['routing_code']) : null,
+            ! empty($validated['branch_address']) ? 'Branch: ' . trim($validated['branch_address']) : null,
+        ]);
+
+        $updates = [
+            'bank_id' => $bankId,
+            'account_holder_name' => trim($validated['account_holder_name']),
+            'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
+            'country_routing_details' => $routingParts !== [] ? json_encode(['info' => implode(' | ', $routingParts)]) : null,
+            'verification_status' => 'pending',
+            'updated_at' => $now,
+        ];
+
+        $masked = (string) $account->masked_account_number;
+        if (! empty($validated['account_number'])) {
+            $rawAccount = preg_replace('/\s+/', '', trim($validated['account_number'])) ?? trim($validated['account_number']);
+            $masked = strlen($rawAccount) > 4
+                ? str_repeat('*', max(4, strlen($rawAccount) - 4)) . substr($rawAccount, -4)
+                : $rawAccount;
+            $updates['encrypted_account_number'] = encrypt($rawAccount);
+            $updates['account_number_hash'] = hash('sha256', $rawAccount);
+            $updates['masked_account_number'] = $masked;
+        }
+
+        DB::table('employee_bank_accounts')->where('id', $id)->update($updates);
+
+        DB::table('bank_account_change_history')->insert([
+            'employee_bank_account_id' => $id,
+            'changed_by_user_id' => $user->id,
+            'action' => 'updated_ess',
+            'new_values' => json_encode(['bank_name' => $bankName, 'masked_account' => $masked]),
+            'changed_at' => $now,
+        ]);
+
+        $this->essNotifier->notifyChange($user, $emp, 'bank', 'Existing Bank Account Details Updated', [
+            'Account Holder' => trim($validated['account_holder_name']),
+            'Bank Name' => $bankName,
+            'Masked Account' => $masked,
+            'SWIFT / BIC' => (string) ($validated['swift_bic'] ?? ''),
+            'Routing / Branch' => implode(' | ', $routingParts),
+            'Verification Status' => 'Re-queued for HR/Payroll Approval',
+        ]);
+
+        return redirect()->back()->with('success', 'Bank account updated and re-queued for Payroll verification.');
+    }
+
+    public function setPrimaryBankAccount(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+        abort_if($emp === null, 403);
+
+        $account = DB::table('employee_bank_accounts')
+            ->where('id', $id)
+            ->where('employment_id', (int) $emp->id)
+            ->whereNull('deleted_at')
+            ->first();
+        abort_if($account === null, 404);
+
+        $now = now('UTC');
+        DB::table('employee_bank_accounts')
+            ->where('employment_id', (int) $emp->id)
+            ->whereNull('deleted_at')
+            ->update(['is_primary' => false, 'updated_at' => $now]);
+
+        DB::table('employee_bank_accounts')
+            ->where('id', $id)
+            ->update(['is_primary' => true, 'updated_at' => $now]);
+
+        $this->essNotifier->notifyChange($user, $emp, 'bank', 'Primary Payroll Bank Account Switched', [
+            'New Primary Masked Account' => (string) $account->masked_account_number,
+            'Account Holder' => (string) $account->account_holder_name,
+        ]);
+
+        return redirect()->back()->with('success', 'Primary payroll bank account updated.');
+    }
+
+    public function destroyBankAccount(Request $request, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+        abort_if($emp === null, 403);
+
+        $account = DB::table('employee_bank_accounts')
+            ->where('id', $id)
+            ->where('employment_id', (int) $emp->id)
+            ->whereNull('deleted_at')
+            ->first();
+        abort_if($account === null, 404);
+
+        $now = now('UTC');
+
+        // Industry-standard soft-archive: removes from employee's active list while preserving historical payroll audit FK integrity
+        DB::table('employee_bank_accounts')->where('id', $id)->update([
+            'is_primary' => false,
+            'is_active' => false,
+            'deleted_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        // Promote most recent remaining active bank account to primary if none is primary
+        $hasPrimary = DB::table('employee_bank_accounts')
+            ->where('employment_id', (int) $emp->id)
+            ->whereNull('deleted_at')
+            ->where('is_primary', true)
+            ->exists();
+
+        if (! $hasPrimary) {
+            $nextId = DB::table('employee_bank_accounts')
+                ->where('employment_id', (int) $emp->id)
+                ->whereNull('deleted_at')
+                ->orderByDesc('id')
+                ->value('id');
+            if ($nextId !== null) {
+                DB::table('employee_bank_accounts')->where('id', (int) $nextId)->update(['is_primary' => true, 'updated_at' => $now]);
+            }
+        }
+
+        DB::table('bank_account_change_history')->insert([
+            'employee_bank_account_id' => $id,
+            'changed_by_user_id' => $user->id,
+            'action' => 'archived_removed_ess',
+            'old_values' => json_encode(['masked_account' => $account->masked_account_number]),
+            'changed_at' => $now,
+        ]);
+
+        $this->essNotifier->notifyChange($user, $emp, 'bank', 'Bank Account Removed / Archived by Employee', [
+            'Removed Masked Account' => (string) $account->masked_account_number,
+            'Account Holder' => (string) $account->account_holder_name,
+        ]);
+
+        return redirect()->back()->with('success', 'Old bank account removed from your active payroll accounts.');
     }
 
     public function uploadDocument(Request $request): RedirectResponse

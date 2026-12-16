@@ -98,6 +98,11 @@ const isManagerOnlyUser = computed(
     () => !canAccessAdminPortal.value && canAccessManagerPortal.value,
 );
 
+const isEssAllowedUrl = (url: string): boolean =>
+    url.startsWith("/ess") ||
+    url.startsWith("/auth/mfa") ||
+    url.startsWith("/payroll/payslips/");
+
 const resolveInitialPortal = (): PortalMode => {
     if (isEssOnlyUser.value) {
         return "ess";
@@ -153,7 +158,7 @@ watch(
     ([url]) => {
         if (isEssOnlyUser.value) {
             activePortal.value = "ess";
-            if (!url.startsWith("/ess") && !url.startsWith("/auth/mfa")) {
+            if (!isEssAllowedUrl(url)) {
                 router.visit("/ess");
             }
             return;

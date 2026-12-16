@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Link, router } from "@inertiajs/vue3";
+import { computed } from "vue";
+import { Link, router, usePage } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import { Button } from "@/components/ui/button";
 
@@ -42,6 +43,21 @@ defineProps<{
     };
 }>();
 
+const page = usePage();
+const canManagePayroll = computed(() => {
+    const authUser = (
+        page.props.auth as {
+            user?: { has_global_scope?: boolean; permissions?: string[] };
+        }
+    )?.user;
+    if (!authUser) return false;
+    if (authUser.has_global_scope) return true;
+    const perms = authUser.permissions ?? [];
+    return (
+        perms.includes("compensation.view") || perms.includes("payroll.process")
+    );
+});
+
 const printPage = (): void => {
     window.print();
 };
@@ -53,11 +69,15 @@ const printPage = (): void => {
             <div
                 class="flex flex-wrap justify-between items-center gap-2 print:hidden"
             >
-                <Link href="/payroll"
-                    ><Button size="sm" variant="outline"
-                        >← Back to Payroll</Button
-                    ></Link
-                >
+                <Link :href="canManagePayroll ? '/payroll' : '/ess'">
+                    <Button size="sm" variant="outline">
+                        {{
+                            canManagePayroll
+                                ? "← Back to Payroll"
+                                : "← Back to My ESS"
+                        }}
+                    </Button>
+                </Link>
                 <div class="flex flex-wrap gap-2">
                     <a :href="`/payroll/payslips/${payslip.uuid}/pdf`">
                         <Button size="sm" variant="outline"
