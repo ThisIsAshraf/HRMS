@@ -92,7 +92,7 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                     <h1
                         class="text-2xl font-bold tracking-tight text-slate-900"
                     >
-                        Employee Directory &amp; Bulk Onboarding
+                        {{ isManagerView ? 'My Direct & Reporting Team Directory' : 'Employee Directory & Bulk Onboarding' }}
                     </h1>
                     <p class="text-sm text-slate-500">
                         Scoped HQ/Subsidiary employments, auto dashboard login
@@ -100,7 +100,7 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                         document vault, and bulk CSV import.
                     </p>
                 </div>
-                <div class="flex flex-wrap items-center gap-2">
+                <div v-if="!isManagerView" class="flex flex-wrap items-center gap-2">
                     <a href="/employees/bulk-template">
                         <Button variant="outline" size="sm">
                             <Download class="w-4 h-4 mr-1.5" />
@@ -117,7 +117,7 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
             </div>
 
             <!-- Bulk Employee Import Card with Styled Dropzone -->
-            <Card>
+            <Card v-if="!isManagerView">
                 <CardHeader class="pb-3">
                     <CardTitle class="text-base"
                         >Bulk Employee &amp; Manager Import (CSV)</CardTitle

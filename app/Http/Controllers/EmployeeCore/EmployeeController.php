@@ -1102,7 +1102,12 @@ class EmployeeController extends Controller
         if ($isDirectOrIndirectReport) {
             $this->scopeService->authorizePermission($user, 'employee.view');
         } else {
+            $isManagedReport = $this->scopeService->isManagerOnly($user) && in_array((int) $employment->id, $this->scopeService->managedEmploymentIds($user), true);
+        if ($isManagedReport) {
+            $this->scopeService->authorizePermission($user, 'employee.view');
+        } else {
             $this->scopeService->authorizePermission($user, 'employee.view', $employment->legal_entity_id);
+        }
         }
 
         $canViewUnmaskedPii = $user->hasPermission('employee.pii.unmasked');
