@@ -285,17 +285,18 @@ class EmployeeController extends Controller
                     continue;
                 }
 
-                // Resolve Legal Entity by company_code + country_iso2 OR legacy legal_entity_code
+                // Resolve Legal Entity by company_code + country_iso2, OR country_iso2 alone, OR legal_entity_code
                 $entity = null;
+                $countryId = ($data['country_iso2'] ?? '') !== ''
+                    ? DB::table('countries')->where('iso2', strtoupper($data['country_iso2']))->value('id')
+                    : null;
+
                 if (($data['company_code'] ?? '') !== '') {
                     $companyId = DB::table('companies')
                         ->where('code', strtoupper($data['company_code']))
                         ->orWhere('name', $data['company_code'])
                         ->value('id');
                     if ($companyId !== null) {
-                        $countryId = ($data['country_iso2'] ?? '') !== ''
-                            ? DB::table('countries')->where('iso2', strtoupper($data['country_iso2']))->value('id')
-                            : null;
                         $entity = DB::table('legal_entities')
                             ->where('company_id', (int) $companyId)
                             ->when($countryId !== null, fn($q) => $q->where('country_id', (int) $countryId))
@@ -305,6 +306,12 @@ class EmployeeController extends Controller
                 if ($entity === null && ($data['legal_entity_code'] ?? '') !== '') {
                     $entity = DB::table('legal_entities')->where('code', $data['legal_entity_code'])->first();
                 }
+                if ($entity === null && $countryId !== null) {
+                    $entity = DB::table('legal_entities')
+                        ->where('country_id', (int) $countryId)
+                        ->orderBy('id')
+                        ->first();
+                }
                 if ($entity === null) {
                     $entity = DB::table('legal_entities')->first();
                 }
@@ -312,17 +319,49 @@ class EmployeeController extends Controller
                     continue;
                 }
 
-                $branchInput = $data['branch_name'] ?? ($data['branch_code'] ?? '');
-                $branch = DB::table('branches')
-                    ->where('legal_entity_id', $entity->id)
-                    ->where(static function ($q) use ($branchInput): void {
-                        $q->where('code', $branchInput)->orWhere('name', $branchInput);
-                    })
-                    ->first()
-                    ?? DB::table('branches')->where('legal_entity_id', $entity->id)->first();
+                // Resolve Branch inside this Legal Entity first, or across parent/group entities by exact code/name
+                $branchInput = trim((string) ($data['branch_name'] ?? ($data['branch_code'] ?? '')));
+                $branch = null;
+                if ($branchInput !== '') {
+                    $branch = DB::table('branches')
+                        ->where('legal_entity_id', $entity->id)
+                        ->whereNull('deleted_at')
+                        ->where(static function ($q) use ($branchInput): void {
+                            $q->where('code', $branchInput)->orWhere('name', $branchInput);
+                        })
+                        ->first();
+
+                    if ($branch === null) {
+                        $branch = DB::table('branches')
+                            ->whereNull('deleted_at')
+                            ->where(static function ($q) use ($branchInput): void {
+                                $q->where('code', $branchInput)->orWhere('name', $branchInput);
+                            })
+                            ->first();
+                    }
+                }
+                if ($branch === null && $branchInput === '') {
+                    $branch = DB::table('branches')->where('legal_entity_id', $entity->id)->whereNull('deleted_at')->first();
+                }
+
+                if ($branch === null) {
+                    $brCode = $this->sequenceService->generateOrgUnitCode('branches', 'BR', $branchInput !== '' ? $branchInput : null);
+                    $brId = DB::table('branches')->insertGetId([
+                        'uuid' => (string) Str::uuid(),
+                        'legal_entity_id' => (int) $entity->id,
+                        'country_id' => (int) $entity->country_id,
+                        'code' => $brCode,
+                        'name' => $branchInput !== '' ? $branchInput : $brCode,
+                        'timezone' => (string) $entity->timezone,
+                        'status' => 'active',
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+                    $branch = (object) ['id' => $brId];
+                }
 
                 // Look up department inside this Legal Entity first, then fall back to Global HQ (parent company) departments
-                $deptInput = $data['department_name'] ?? ($data['department_code'] ?? '');
+                $deptInput = trim((string) ($data['department_name'] ?? ($data['department_code'] ?? '')));
                 $dept = null;
                 if ($deptInput !== '') {
                     $dept = DB::table('departments')
@@ -346,33 +385,8 @@ class EmployeeController extends Controller
                             ->first();
                     }
                 }
-                if ($dept === null) {
-                    $dept = DB::table('departments')->where('legal_entity_id', $entity->id)->whereNull('deleted_at')->first();
-                }
-
-                $posInput = $data['position_title'] ?? ($data['position_code'] ?? '');
-                $pos = DB::table('job_positions')
-                    ->where('legal_entity_id', $entity->id)
-                    ->where(static function ($q) use ($posInput): void {
-                        $q->where('code', $posInput)->orWhere('title', $posInput);
-                    })
-                    ->first()
-                    ?? DB::table('job_positions')->where('legal_entity_id', $entity->id)->first();
-
-                if ($branch === null) {
-                    $brCode = $this->sequenceService->generateOrgUnitCode('branches', 'BR', $branchInput !== '' ? $branchInput : null);
-                    $brId = DB::table('branches')->insertGetId([
-                        'uuid' => (string) Str::uuid(),
-                        'legal_entity_id' => (int) $entity->id,
-                        'country_id' => (int) $entity->country_id,
-                        'code' => $brCode,
-                        'name' => $branchInput !== '' ? $branchInput : $brCode,
-                        'timezone' => (string) $entity->timezone,
-                        'status' => 'active',
-                        'created_at' => now('UTC'),
-                        'updated_at' => now('UTC'),
-                    ]);
-                    $branch = (object) ['id' => $brId];
+                if ($dept === null && $deptInput === '') {
+                    $dept = DB::table('departments')->whereNull('deleted_at')->first();
                 }
 
                 if ($dept === null) {
@@ -390,15 +404,35 @@ class EmployeeController extends Controller
                     $dept = (object) ['id' => $deptId];
                 }
 
+                // Exact lookup for Job Position by title or code — NEVER fall back to an unrelated position when a title is specified!
+                $posInput = trim((string) ($data['position_title'] ?? ($data['position_code'] ?? '')));
+                $pos = null;
+                if ($posInput !== '') {
+                    $pos = DB::table('job_positions')
+                        ->where('legal_entity_id', $entity->id)
+                        ->whereNull('deleted_at')
+                        ->where(static function ($q) use ($posInput): void {
+                            $q->whereRaw('LOWER(title) = ?', [strtolower($posInput)])
+                                ->orWhereRaw('LOWER(code) = ?', [strtolower($posInput)]);
+                        })
+                        ->first();
+                } else {
+                    $pos = DB::table('job_positions')
+                        ->where('legal_entity_id', $entity->id)
+                        ->whereNull('deleted_at')
+                        ->first();
+                }
+
                 if ($pos === null) {
-                    $posCode = $this->sequenceService->generateOrgUnitCode('job_positions', 'POS', $posInput !== '' ? $posInput : null);
+                    $titleToCreate = $posInput !== '' ? $posInput : 'Associate';
+                    $posCode = $this->sequenceService->generateOrgUnitCode('job_positions', 'POS', $titleToCreate);
                     $posId = DB::table('job_positions')->insertGetId([
                         'uuid' => (string) Str::uuid(),
                         'legal_entity_id' => (int) $entity->id,
                         'department_id' => (int) $dept->id,
                         'code' => $posCode,
-                        'title' => $posInput !== '' ? $posInput : 'Associate',
-                        'headcount_limit' => 50,
+                        'title' => $titleToCreate,
+                        'headcount_limit' => 200,
                         'status' => 'active',
                         'created_at' => now('UTC'),
                         'updated_at' => now('UTC'),
@@ -487,11 +521,34 @@ class EmployeeController extends Controller
                 } else {
                     $employment = $existingEmployment;
                     $now = now('UTC');
+                    $newEntityId = (int) $entity->id;
 
-                    $employment->update([
-                        'legal_entity_id' => (int) $entity->id,
-                        'hire_date' => $data['hire_date'] !== '' ? $data['hire_date'] : $employment->hire_date,
-                    ]);
+                    // Sync legal_entity_id safely across composite FK (employments -> employee_compensations / payroll_run_employees)
+                    if ((int) $employment->legal_entity_id !== $newEntityId) {
+                        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+                        try {
+                            DB::table('employments')
+                                ->where('id', $employment->id)
+                                ->update([
+                                    'legal_entity_id' => $newEntityId,
+                                    'hire_date' => $data['hire_date'] !== '' ? $data['hire_date'] : $employment->hire_date,
+                                    'updated_at' => $now,
+                                ]);
+                            DB::table('employee_compensations')
+                                ->where('employment_id', $employment->id)
+                                ->update(['legal_entity_id' => $newEntityId, 'updated_at' => $now]);
+                            DB::table('payroll_run_employees')
+                                ->where('employment_id', $employment->id)
+                                ->update(['legal_entity_id' => $newEntityId, 'updated_at' => $now]);
+                        } finally {
+                            DB::statement('SET FOREIGN_KEY_CHECKS=1');
+                        }
+                        $employment->legal_entity_id = $newEntityId;
+                    } elseif ($data['hire_date'] !== '') {
+                        $employment->update([
+                            'hire_date' => $data['hire_date'],
+                        ]);
+                    }
 
                     $activeAssignment = DB::table('employee_assignments')
                         ->where('employment_id', $employment->id)
@@ -658,7 +715,7 @@ class EmployeeController extends Controller
             }
         });
 
-        return redirect()->back()->with('success', "Bulk import completed without duplicates: {$imported} new employee(s) onboarded, {$updated} existing employee(s) updated.");
+        return redirect()->back()->with('success', "Bulk import completed without duplicates: {$imported} new employee(s) onboarded, {$updated} existing employee(s) updated with exact job titles.");
     }
 
     /**
