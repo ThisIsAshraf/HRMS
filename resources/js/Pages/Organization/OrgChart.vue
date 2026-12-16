@@ -196,7 +196,8 @@ const isExpanded = (nodeId: number, depth: number): boolean => {
 };
 
 const toggleExpand = (nodeId: number, currentDepth: number): void => {
-    expandedIds.value[nodeId] = !isExpanded(nodeId, currentDepth);
+    const next = !isExpanded(nodeId, currentDepth);
+    expandedIds.value = { ...expandedIds.value, [nodeId]: next };
 };
 
 const expandAll = (): void => {
@@ -629,7 +630,7 @@ const secondaryNames = (node: OrgNode): string[] => {
                             <button
                                 v-if="(childrenByManager.get(root.id)?.length ?? 0) > 0"
                                 type="button"
-                                class="w-6 h-6 inline-flex items-center justify-center rounded hover:bg-slate-100 text-slate-600 text-xs font-bold"
+                                class="w-8 h-8 inline-flex items-center justify-center rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer shrink-0"
                                 @click="toggleExpand(root.id, 0)"
                             >
                                 {{ isExpanded(root.id, 0) ? '▼' : '▶' }}
@@ -744,7 +745,7 @@ const secondaryNames = (node: OrgNode): string[] => {
                             >
                                 <button
                                     type="button"
-                                    class="text-[11px] font-medium text-sky-700 hover:underline flex items-center gap-1"
+                                    class="text-[11px] font-medium text-sky-700 hover:underline inline-flex items-center gap-1.5 py-1 px-1.5 rounded hover:bg-sky-50 cursor-pointer"
                                     @click="toggleExpand(child.id, 1)"
                                 >
                                     <span>{{ isExpanded(child.id, 1) ? '▼' : '▶' }}</span>
