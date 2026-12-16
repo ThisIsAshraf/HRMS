@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domains\Administration\Services;
 
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
@@ -305,10 +306,18 @@ class SystemBackupService
                 $binary = base64_decode((string) $att['base64'], true);
                 if ($binary !== false) {
                     Storage::disk($disk)->put($relPath, $binary);
+                    if ($disk === 'public') {
+                        $writtenFile = Storage::disk('public')->path($relPath);
+                        @chmod(dirname($writtenFile), 0775);
+                        @chmod($writtenFile, 0664);
+                    }
                     $attachmentsRestored++;
                 }
             }
         }
+
+        // Flush cached system settings & permissions so restored branding logo, prefix, and theme appear immediately
+        Cache::flush();
 
         return [
             'tables_restored' => $tablesRestored,
