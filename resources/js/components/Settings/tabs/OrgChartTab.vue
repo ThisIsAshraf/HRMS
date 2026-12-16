@@ -3,6 +3,7 @@ import { useForm } from '@inertiajs/vue3';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 const props = defineProps<{
@@ -49,6 +50,44 @@ const colorPresets = [
     },
 ];
 
+const branchPalette = ['#d97706', '#15803d', '#b91c1c', '#6d28d9'];
+
+const sampleLead = {
+    name: 'Rezwan Khandaker',
+    initials: 'RK',
+    empId: '100124',
+    title: 'VP, Payroll & Billing Operations',
+    dept: 'Payroll & Billing',
+    reportsCount: 4,
+};
+
+const sampleReports = [
+    {
+        name: 'K. M Shariar Khan',
+        initials: 'KS',
+        empId: '100072',
+        title: 'Senior Manager Payroll & Billing',
+        dept: 'Payroll & Billing',
+        dotted: 'Deris Sefa (dotted line)',
+    },
+    {
+        name: 'Kazi Ayman Alam',
+        initials: 'KA',
+        empId: '100055',
+        title: 'Payroll and Commissions Admin',
+        dept: 'Payroll & Billing',
+        dotted: '',
+    },
+    {
+        name: 'Md. Nahid Sharif',
+        initials: 'NS',
+        empId: '100037',
+        title: 'Payroll & Commissions Lead',
+        dept: 'Payroll & Billing',
+        dotted: '',
+    },
+];
+
 const form = useForm({
     org_chart_template: props.settings.org_chart_template || 'executive_pill',
     org_chart_layout: props.settings.org_chart_layout || 'tree',
@@ -79,142 +118,371 @@ const submit = (): void => {
 </script>
 
 <template>
-    <Card>
-        <CardHeader>
-            <CardTitle class="text-base">Org Chart Template, Color Palette & Export Settings</CardTitle>
-            <CardDescription>
-                Choose a curated 3-tone executive color palette or customize your own Accent, Header/Banner, and Canvas colors across all 4 Org Chart templates and PDF exports.
-            </CardDescription>
-        </CardHeader>
-        <CardContent>
-            <form class="space-y-6 max-w-4xl" @submit.prevent="submit">
-                <!-- 1-Click Curated Color Palettes -->
-                <div class="space-y-2">
-                    <Label class="text-xs uppercase tracking-wider text-slate-500">1-Click Executive Color Palettes</Label>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-                        <button
-                            v-for="preset in colorPresets"
-                            :key="preset.name"
-                            type="button"
-                            class="p-2.5 rounded-lg border text-left hover:border-slate-900 transition bg-white shadow-xs"
-                            :class="form.org_chart_card_accent_color.toLowerCase() === preset.accent.toLowerCase() ? 'ring-2 ring-slate-900' : ''"
-                            @click="applyPreset(preset)"
-                        >
-                            <div class="flex items-center gap-1.5 mb-1.5">
-                                <span class="h-4 w-4 rounded-full border" :style="{ backgroundColor: preset.secondary }" />
-                                <span class="h-4 w-4 rounded-full border" :style="{ backgroundColor: preset.accent }" />
-                                <span class="h-4 w-4 rounded-full border" :style="{ backgroundColor: preset.canvas }" />
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <!-- Left Column: Settings Form -->
+        <Card class="xl:col-span-6">
+            <CardHeader>
+                <CardTitle class="text-base">Org Chart Template, Color Palette & Export Settings</CardTitle>
+                <CardDescription>
+                    Changes update the live preview on the right immediately. Save to apply across the Org Chart page and PDF exports.
+                </CardDescription>
+            </CardHeader>
+            <CardContent>
+                <form class="space-y-5" @submit.prevent="submit">
+                    <!-- 1-Click Curated Color Palettes -->
+                    <div class="space-y-2">
+                        <Label class="text-xs uppercase tracking-wider text-slate-500">1-Click Executive Color Palettes</Label>
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            <button
+                                v-for="preset in colorPresets"
+                                :key="preset.name"
+                                type="button"
+                                class="p-2.5 rounded-lg border text-left hover:border-slate-900 transition bg-white shadow-2xs"
+                                :class="form.org_chart_card_accent_color.toLowerCase() === preset.accent.toLowerCase() ? 'ring-2 ring-slate-900' : ''"
+                                @click="applyPreset(preset)"
+                            >
+                                <div class="flex items-center gap-1.5 mb-1">
+                                    <span class="h-3.5 w-3.5 rounded-full border" :style="{ backgroundColor: preset.secondary }" />
+                                    <span class="h-3.5 w-3.5 rounded-full border" :style="{ backgroundColor: preset.accent }" />
+                                    <span class="h-3.5 w-3.5 rounded-full border" :style="{ backgroundColor: preset.canvas }" />
+                                </div>
+                                <p class="text-[11px] font-semibold text-slate-800 leading-tight">{{ preset.name }}</p>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <Label>Default Visual Template</Label>
+                            <select v-model="form.org_chart_template" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm bg-white">
+                                <option value="executive_pill">1. Executive Portrait & Pill Tree</option>
+                                <option value="corporate_banner">2. Corporate Banner & Portrait Plaques</option>
+                                <option value="horizontal_pill">3. Horizontal Pill & Color-Coded Branches</option>
+                                <option value="department">4. Department Matrix Columns</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <Label>Default Department Filter</Label>
+                            <select v-model="form.org_chart_default_department_id" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm bg-white">
+                                <option value="">Show All Departments</option>
+                                <option v-for="d in departments ?? []" :key="d.id" :value="String(d.id)">
+                                    {{ d.name }} ({{ d.company_name || d.legal_entity_code }})
+                                </option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <Label>Chart Header Title</Label>
+                            <Input v-model="form.org_chart_headline" placeholder="Company Structure" class="mt-1" />
+                        </div>
+
+                        <div>
+                            <Label>Chart Subtitle / Website URL</Label>
+                            <Input v-model="form.org_chart_subtitle" placeholder="Noor Staffing Group" class="mt-1" />
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div>
+                            <Label class="text-xs">Banner / Dark</Label>
+                            <div class="flex items-center gap-1.5 mt-1">
+                                <input v-model="form.org_chart_secondary_color" type="color" class="h-9 w-9 rounded border cursor-pointer shrink-0" />
+                                <Input v-model="form.org_chart_secondary_color" class="font-mono text-xs px-2" />
                             </div>
-                            <p class="text-xs font-semibold text-slate-800 leading-tight">{{ preset.name }}</p>
-                        </button>
-                    </div>
-                </div>
+                        </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                        <Label>Default Visual Template</Label>
-                        <select v-model="form.org_chart_template" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm bg-white">
-                            <option value="executive_pill">1. Executive Portrait & Pill Tree</option>
-                            <option value="corporate_banner">2. Corporate Banner & Portrait Plaques</option>
-                            <option value="horizontal_pill">3. Horizontal Pill & Color-Coded Branches</option>
-                            <option value="department">4. Department Matrix Columns</option>
-                        </select>
-                    </div>
+                        <div>
+                            <Label class="text-xs">Primary Accent</Label>
+                            <div class="flex items-center gap-1.5 mt-1">
+                                <input v-model="form.org_chart_card_accent_color" type="color" class="h-9 w-9 rounded border cursor-pointer shrink-0" />
+                                <Input v-model="form.org_chart_card_accent_color" class="font-mono text-xs px-2" />
+                            </div>
+                        </div>
 
-                    <div>
-                        <Label>Default Department Filter (Optional)</Label>
-                        <select v-model="form.org_chart_default_department_id" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm bg-white">
-                            <option value="">Show All Departments</option>
-                            <option v-for="d in departments ?? []" :key="d.id" :value="String(d.id)">
-                                {{ d.name }} ({{ d.company_name || d.legal_entity_code }})
-                            </option>
-                        </select>
-                    </div>
+                        <div>
+                            <Label class="text-xs">Soft Canvas</Label>
+                            <div class="flex items-center gap-1.5 mt-1">
+                                <input v-model="form.org_chart_canvas_bg_color" type="color" class="h-9 w-9 rounded border cursor-pointer shrink-0" />
+                                <Input v-model="form.org_chart_canvas_bg_color" class="font-mono text-xs px-2" />
+                            </div>
+                        </div>
 
-                    <div>
-                        <Label>Chart Header Title</Label>
-                        <Input v-model="form.org_chart_headline" placeholder="Company Structure" class="mt-1" />
-                    </div>
-
-                    <div>
-                        <Label>Chart Subtitle / Website URL</Label>
-                        <Input v-model="form.org_chart_subtitle" placeholder="Noor Staffing Group" class="mt-1" />
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <div>
-                        <Label>Deep Banner / Dark Tone</Label>
-                        <div class="flex items-center gap-2 mt-1">
-                            <input v-model="form.org_chart_secondary_color" type="color" class="h-9 w-11 rounded border cursor-pointer" />
-                            <Input v-model="form.org_chart_secondary_color" class="font-mono text-xs" />
+                        <div>
+                            <Label class="text-xs">Expand Depth</Label>
+                            <Input v-model.number="form.org_chart_default_depth" type="number" min="1" max="6" class="mt-1" />
                         </div>
                     </div>
 
-                    <div>
-                        <Label>Primary Accent / Card Tone</Label>
-                        <div class="flex items-center gap-2 mt-1">
-                            <input v-model="form.org_chart_card_accent_color" type="color" class="h-9 w-11 rounded border cursor-pointer" />
-                            <Input v-model="form.org_chart_card_accent_color" class="font-mono text-xs" />
-                        </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t text-sm">
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input v-model="form.org_chart_show_photo" type="checkbox" true-value="1" false-value="0" />
+                            <span>Show Profile Photos</span>
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input v-model="form.org_chart_show_title" type="checkbox" true-value="1" false-value="0" />
+                            <span>Show Job Titles</span>
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input v-model="form.org_chart_show_department" type="checkbox" true-value="1" false-value="0" />
+                            <span>Show Department Badges</span>
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input v-model="form.org_chart_show_emp_id" type="checkbox" true-value="1" false-value="0" />
+                            <span>Show Employee IDs</span>
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input v-model="form.org_chart_show_report_count" type="checkbox" true-value="1" false-value="0" />
+                            <span>Show Direct Report Counts</span>
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input v-model="form.org_chart_show_dotted_line" type="checkbox" true-value="1" false-value="0" />
+                            <span>Show Dotted-Line / Co-Managers</span>
+                        </label>
                     </div>
 
+                    <Button type="submit" :disabled="form.processing" class="w-full sm:w-auto">
+                        Save Org Chart Template & Settings
+                    </Button>
+                </form>
+            </CardContent>
+        </Card>
+
+        <!-- Right Column: Live Interactive Visual Preview -->
+        <Card class="xl:col-span-6 overflow-hidden sticky top-6">
+            <CardHeader class="pb-3 border-b bg-slate-50/70">
+                <div class="flex items-center justify-between gap-2">
                     <div>
-                        <Label>Soft Canvas Background</Label>
-                        <div class="flex items-center gap-2 mt-1">
-                            <input v-model="form.org_chart_canvas_bg_color" type="color" class="h-9 w-11 rounded border cursor-pointer" />
-                            <Input v-model="form.org_chart_canvas_bg_color" class="font-mono text-xs" />
-                        </div>
+                        <CardTitle class="text-base">Live Visual Template Preview</CardTitle>
+                        <CardDescription class="text-xs">
+                            Real-time preview of your selected template, colors, and field toggles
+                        </CardDescription>
+                    </div>
+                    <Badge variant="outline" class="text-xs">Live Preview</Badge>
+                </div>
+            </CardHeader>
+
+            <CardContent class="p-4">
+                <!-- Preview 1: Executive Portrait & Pill Tree -->
+                <div
+                    v-if="form.org_chart_template === 'executive_pill'"
+                    class="rounded-xl p-5 space-y-5 transition-colors"
+                    :style="{ backgroundColor: form.org_chart_secondary_color }"
+                >
+                    <div class="text-center text-white space-y-1">
+                        <p class="text-[10px] tracking-[0.2em] uppercase text-white/75">
+                            {{ form.org_chart_subtitle || 'Noor Staffing Group' }}
+                        </p>
+                        <h3 class="text-xl font-bold">{{ form.org_chart_headline || 'Company Structure' }}</h3>
+                        <div class="mx-auto w-14 h-0.5 rounded-full" :style="{ backgroundColor: form.org_chart_card_accent_color }" />
                     </div>
 
-                    <div>
-                        <Label>Default Expand Depth</Label>
-                        <Input v-model.number="form.org_chart_default_depth" type="number" min="1" max="6" class="mt-1" />
+                    <div class="rounded-xl bg-white/95 p-5 shadow-lg flex flex-col items-center">
+                        <div
+                            v-if="form.org_chart_show_photo === '1'"
+                            class="h-16 w-16 rounded-full flex items-center justify-center text-white font-bold text-base shadow"
+                            :style="{ backgroundColor: form.org_chart_secondary_color, border: `3px solid ${form.org_chart_card_accent_color}` }"
+                        >
+                            {{ sampleLead.initials }}
+                        </div>
+
+                        <div
+                            class="px-5 py-2 rounded-full text-white text-center shadow"
+                            :class="form.org_chart_show_photo === '1' ? '-mt-2.5' : ''"
+                            :style="{ backgroundColor: form.org_chart_card_accent_color }"
+                        >
+                            <div class="font-bold text-xs">
+                                {{ sampleLead.name }}
+                                <span v-if="form.org_chart_show_emp_id === '1'" class="text-[10px] opacity-80 font-mono">#{{ sampleLead.empId }}</span>
+                            </div>
+                            <div v-if="form.org_chart_show_title === '1'" class="text-[11px] italic text-white/90">
+                                {{ sampleLead.title }}
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-1.5 mt-1.5">
+                            <span
+                                v-if="form.org_chart_show_department === '1'"
+                                class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold"
+                                :style="{ backgroundColor: form.org_chart_canvas_bg_color, color: form.org_chart_secondary_color }"
+                            >
+                                {{ sampleLead.dept }}
+                            </span>
+                            <span
+                                v-if="form.org_chart_show_report_count === '1'"
+                                class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-medium"
+                            >
+                                {{ sampleLead.reportsCount }} Reports
+                            </span>
+                        </div>
+
+                        <div class="w-0.5 h-5 mt-2" :style="{ backgroundColor: form.org_chart_card_accent_color }" />
+                        <div class="w-full pt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-slate-200">
+                            <div
+                                v-for="rep in sampleReports"
+                                :key="rep.empId"
+                                class="p-2.5 rounded-lg border border-slate-200/80 flex flex-col items-center text-center"
+                                :style="{ backgroundColor: form.org_chart_canvas_bg_color }"
+                            >
+                                <div
+                                    v-if="form.org_chart_show_photo === '1'"
+                                    class="h-10 w-10 rounded-full flex items-center justify-center text-white font-bold text-xs mb-1.5"
+                                    :style="{ backgroundColor: form.org_chart_secondary_color, border: `2px solid ${form.org_chart_card_accent_color}` }"
+                                >
+                                    {{ rep.initials }}
+                                </div>
+                                <div class="w-full px-2.5 py-1.5 rounded-full bg-white border border-slate-200">
+                                    <p class="font-bold text-[11px] text-slate-900 truncate">
+                                        {{ rep.name }}
+                                        <span v-if="form.org_chart_show_emp_id === '1'" class="text-[9px] text-slate-400 font-mono">#{{ rep.empId }}</span>
+                                    </p>
+                                    <p v-if="form.org_chart_show_title === '1'" class="text-[10px] italic text-slate-600 truncate">
+                                        {{ rep.title }}
+                                    </p>
+                                </div>
+                                <p v-if="form.org_chart_show_department === '1'" class="text-[9px] font-medium mt-1" :style="{ color: form.org_chart_card_accent_color }">
+                                    {{ rep.dept }}
+                                </p>
+                                <p v-if="form.org_chart_show_dotted_line === '1' && rep.dotted" class="text-[9px] text-amber-700 mt-0.5">
+                                    + {{ rep.dotted }}
+                                </p>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <!-- Live Mini Preview Bar -->
-                <div class="rounded-lg border p-4 flex flex-wrap items-center justify-between gap-3" :style="{ backgroundColor: form.org_chart_canvas_bg_color }">
-                    <div class="flex items-center gap-3">
-                        <div class="h-10 w-10 rounded-full text-white flex items-center justify-center font-bold text-xs shadow" :style="{ backgroundColor: form.org_chart_secondary_color }">
-                            NSG
-                        </div>
-                        <div class="px-4 py-1.5 rounded-full text-white text-xs font-semibold shadow-sm" :style="{ backgroundColor: form.org_chart_card_accent_color }">
-                            {{ form.org_chart_headline || 'Company Structure' }} · Live Color Contrast Preview
+                <!-- Preview 2: Corporate Banner & Portrait Plaques -->
+                <div v-else-if="form.org_chart_template === 'corporate_banner'" class="rounded-xl overflow-hidden border shadow-sm bg-white">
+                    <div class="p-5 text-white" :style="{ backgroundColor: form.org_chart_secondary_color }">
+                        <h3 class="text-xl font-serif font-bold">{{ form.org_chart_headline || 'Company Structure' }}</h3>
+                        <p class="text-xs text-white/80 italic">{{ form.org_chart_subtitle || 'Noor Staffing Group' }}</p>
+                    </div>
+
+                    <div class="p-5" :style="{ backgroundColor: form.org_chart_canvas_bg_color }">
+                        <div class="rounded-xl p-5 text-white shadow" :style="{ backgroundColor: form.org_chart_card_accent_color }">
+                            <div class="flex flex-col items-center text-center">
+                                <div
+                                    v-if="form.org_chart_show_photo === '1'"
+                                    class="h-16 w-16 rounded-full border-3 border-white flex items-center justify-center font-bold text-base shadow"
+                                    :style="{ backgroundColor: form.org_chart_secondary_color }"
+                                >
+                                    {{ sampleLead.initials }}
+                                </div>
+                                <div class="mt-2 bg-white text-slate-900 px-4 py-1 rounded shadow font-serif font-bold text-xs">
+                                    {{ sampleLead.name }}
+                                    <span v-if="form.org_chart_show_emp_id === '1'" class="text-[10px] font-mono text-slate-500">#{{ sampleLead.empId }}</span>
+                                </div>
+                                <p v-if="form.org_chart_show_title === '1'" class="text-[11px] text-white/95 mt-1">{{ sampleLead.title }}</p>
+                                <p v-if="form.org_chart_show_department === '1'" class="text-[10px] text-white/80">{{ sampleLead.dept }}</p>
+                                <span
+                                    v-if="form.org_chart_show_report_count === '1'"
+                                    class="mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold"
+                                    :style="{ backgroundColor: form.org_chart_secondary_color }"
+                                >
+                                    {{ sampleLead.reportsCount }} Direct Reports
+                                </span>
+                            </div>
+
+                            <div class="mx-auto w-0.5 h-4 bg-white/80 mt-2" />
+                            <div class="border-t border-white/80 pt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div v-for="rep in sampleReports" :key="rep.empId" class="flex flex-col items-center text-center">
+                                    <div
+                                        v-if="form.org_chart_show_photo === '1'"
+                                        class="h-10 w-10 rounded-full border-2 border-white flex items-center justify-center font-bold text-xs"
+                                        :style="{ backgroundColor: form.org_chart_secondary_color }"
+                                    >
+                                        {{ rep.initials }}
+                                    </div>
+                                    <div class="mt-1.5 w-full bg-white text-slate-900 px-2 py-1 rounded shadow-2xs font-serif font-bold text-[11px] truncate">
+                                        {{ rep.name }}
+                                    </div>
+                                    <p v-if="form.org_chart_show_title === '1'" class="text-[10px] italic text-white/90 mt-0.5 truncate w-full">{{ rep.title }}</p>
+                                    <p v-if="form.org_chart_show_department === '1'" class="text-[9px] text-white/75">{{ rep.dept }}</p>
+                                </div>
+                            </div>
                         </div>
                     </div>
-                    <span class="text-xs font-medium text-slate-600">High-contrast 3-tone palette</span>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-2 border-t text-sm">
-                    <label class="flex items-center gap-2 cursor-pointer">
-                        <input v-model="form.org_chart_show_photo" type="checkbox" true-value="1" false-value="0" />
-                        <span>Show Profile Photos</span>
-                    </label>
-                    <label class="flex items-center gap-2 cursor-pointer">
-                        <input v-model="form.org_chart_show_title" type="checkbox" true-value="1" false-value="0" />
-                        <span>Show Job Titles</span>
-                    </label>
-                    <label class="flex items-center gap-2 cursor-pointer">
-                        <input v-model="form.org_chart_show_department" type="checkbox" true-value="1" false-value="0" />
-                        <span>Show Department Badges</span>
-                    </label>
-                    <label class="flex items-center gap-2 cursor-pointer">
-                        <input v-model="form.org_chart_show_emp_id" type="checkbox" true-value="1" false-value="0" />
-                        <span>Show Employee IDs</span>
-                    </label>
-                    <label class="flex items-center gap-2 cursor-pointer">
-                        <input v-model="form.org_chart_show_report_count" type="checkbox" true-value="1" false-value="0" />
-                        <span>Show Direct Report Counts</span>
-                    </label>
-                    <label class="flex items-center gap-2 cursor-pointer">
-                        <input v-model="form.org_chart_show_dotted_line" type="checkbox" true-value="1" false-value="0" />
-                        <span>Show Dotted-Line / Co-Managers</span>
-                    </label>
+                <!-- Preview 3: Horizontal Pill & Color-Coded Branches -->
+                <div v-else-if="form.org_chart_template === 'horizontal_pill'" class="rounded-xl border p-5 space-y-4" :style="{ backgroundColor: form.org_chart_canvas_bg_color }">
+                    <div class="text-center">
+                        <h3 class="text-lg font-extrabold" :style="{ color: form.org_chart_secondary_color }">
+                            {{ form.org_chart_headline || 'Company Structure' }}
+                        </h3>
+                        <p class="text-[11px] text-slate-500">{{ form.org_chart_subtitle }}</p>
+                    </div>
+
+                    <div class="bg-white rounded-xl border p-4 shadow-xs space-y-4">
+                        <div class="flex justify-center">
+                            <div class="inline-flex items-center gap-2.5 pr-5 pl-1.5 py-1.5 rounded-full text-white shadow" :style="{ backgroundColor: form.org_chart_secondary_color }">
+                                <div
+                                    v-if="form.org_chart_show_photo === '1'"
+                                    class="h-10 w-10 rounded-full flex items-center justify-center font-bold text-xs"
+                                    :style="{ backgroundColor: form.org_chart_card_accent_color }"
+                                >
+                                    {{ sampleLead.initials }}
+                                </div>
+                                <div>
+                                    <p class="font-bold text-xs">{{ sampleLead.name }}</p>
+                                    <p v-if="form.org_chart_show_title === '1'" class="text-[10px] text-white/85">{{ sampleLead.title }}</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3 border-t">
+                            <div
+                                v-for="(rep, idx) in sampleReports"
+                                :key="rep.empId"
+                                class="p-2.5 rounded-lg border bg-slate-50 flex items-center gap-2"
+                                :style="{ borderLeftWidth: '4px', borderLeftColor: branchPalette[idx % branchPalette.length] }"
+                            >
+                                <div
+                                    v-if="form.org_chart_show_photo === '1'"
+                                    class="h-8 w-8 rounded-full text-white flex items-center justify-center font-bold text-[10px] shrink-0"
+                                    :style="{ backgroundColor: branchPalette[idx % branchPalette.length] }"
+                                >
+                                    {{ rep.initials }}
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="font-bold text-xs truncate" :style="{ color: branchPalette[idx % branchPalette.length] }">{{ rep.name }}</p>
+                                    <p v-if="form.org_chart_show_title === '1'" class="text-[10px] text-slate-600 truncate">{{ rep.title }}</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
-                <Button type="submit" :disabled="form.processing">Save Org Chart Template & Settings</Button>
-            </form>
-        </CardContent>
-    </Card>
+                <!-- Preview 4: Department Matrix -->
+                <div v-else class="rounded-xl border p-5" :style="{ backgroundColor: form.org_chart_canvas_bg_color }">
+                    <div class="rounded-lg border bg-white overflow-hidden shadow-2xs">
+                        <div class="px-4 py-2.5 text-white flex items-center justify-between" :style="{ backgroundColor: form.org_chart_secondary_color }">
+                            <span class="font-bold text-xs">{{ sampleLead.dept }}</span>
+                            <span v-if="form.org_chart_show_report_count === '1'" class="px-2 py-0.5 rounded-full text-[10px] font-semibold" :style="{ backgroundColor: form.org_chart_card_accent_color }">
+                                {{ sampleReports.length + 1 }} Members
+                            </span>
+                        </div>
+                        <div class="p-3 space-y-2">
+                            <div v-for="rep in sampleReports" :key="rep.empId" class="p-2 rounded border bg-slate-50 flex items-center gap-2.5">
+                                <div
+                                    v-if="form.org_chart_show_photo === '1'"
+                                    class="h-8 w-8 rounded-full text-white flex items-center justify-center font-bold text-[10px]"
+                                    :style="{ backgroundColor: form.org_chart_card_accent_color }"
+                                >
+                                    {{ rep.initials }}
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="font-semibold text-xs text-slate-900 truncate">
+                                        {{ rep.name }}
+                                        <span v-if="form.org_chart_show_emp_id === '1'" class="text-[10px] text-slate-400 font-mono">#{{ rep.empId }}</span>
+                                    </p>
+                                    <p v-if="form.org_chart_show_title === '1'" class="text-[10px] text-slate-600 truncate">{{ rep.title }}</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </CardContent>
+        </Card>
+    </div>
 </template>
