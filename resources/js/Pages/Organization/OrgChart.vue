@@ -419,13 +419,13 @@ const secondaryNames = (node: OrgNode): string[] => {
                         <template v-if="(childrenByManager.get(root.id)?.length ?? 0) > 0">
                             <div class="w-0.5 h-7 mt-2" :style="{ backgroundColor: primaryTone }" />
                             <div
-                                class="w-full pt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"
+                                class="w-full pt-6 flex flex-wrap justify-center gap-5"
                                 :style="{ borderTop: `2px solid ${primaryTone}33` }"
                             >
                                 <div
                                     v-for="child in childrenByManager.get(root.id)"
                                     :key="child.id"
-                                    class="flex flex-col items-center text-center p-3 rounded-xl border border-slate-200/80 transition hover:shadow-md"
+                                    class="w-full sm:w-64 flex flex-col items-center text-center p-3.5 rounded-xl border border-slate-200/80 transition hover:shadow-md"
                                     :style="{ backgroundColor: softCanvas }"
                                 >
                                     <template v-if="chartConfig.show_photo">
@@ -504,8 +504,8 @@ const secondaryNames = (node: OrgNode): string[] => {
 
                             <template v-if="(childrenByManager.get(root.id)?.length ?? 0) > 0">
                                 <div class="mx-auto w-0.5 h-6 bg-white/80 mt-2" />
-                                <div class="border-t-2 border-white/80 pt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-                                    <div v-for="child in childrenByManager.get(root.id)" :key="child.id" class="flex flex-col items-center text-center">
+                                <div class="border-t-2 border-white/80 pt-6 flex flex-wrap justify-center gap-5">
+                                    <div v-for="child in childrenByManager.get(root.id)" :key="child.id" class="w-full sm:w-60 flex flex-col items-center text-center">
                                         <template v-if="chartConfig.show_photo">
                                             <img v-if="child.has_photo && child.photo_url" :src="child.photo_url" :alt="child.full_name" class="h-16 w-16 rounded-full object-cover border-2 border-white shadow" />
                                             <div v-else class="h-16 w-16 rounded-full border-2 border-white shadow flex items-center justify-center font-bold text-sm" :style="{ backgroundColor: deepTone }">
@@ -546,11 +546,11 @@ const secondaryNames = (node: OrgNode): string[] => {
                                 </div>
                             </div>
                         </div>
-                        <div v-if="(childrenByManager.get(root.id)?.length ?? 0) > 0" class="pt-4 border-t grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div v-if="(childrenByManager.get(root.id)?.length ?? 0) > 0" class="pt-4 border-t flex flex-wrap justify-center gap-4">
                             <div
                                 v-for="(child, cIdx) in childrenByManager.get(root.id)"
                                 :key="child.id"
-                                class="rounded-xl border bg-slate-50/80 p-3.5 shadow-2xs flex items-center gap-3"
+                                class="w-full sm:w-64 rounded-xl border bg-slate-50/80 p-3.5 shadow-2xs flex items-center gap-3"
                                 :style="{ borderLeftWidth: '4px', borderLeftColor: branchPalette[(rIdx + cIdx) % branchPalette.length] }"
                             >
                                 <template v-if="chartConfig.show_photo">
