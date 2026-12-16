@@ -264,6 +264,11 @@ class SystemSettingsController extends Controller
             'smtp_password' => ['nullable', 'string', 'max:255'],
             'smtp_from_address' => ['required', 'email', 'max:150'],
             'smtp_from_name' => ['required', 'string', 'max:120'],
+            'admin_notification_emails' => ['nullable', 'string', 'max:500'],
+            'admin_alert_subject_prefix' => ['nullable', 'string', 'max:80'],
+            'notify_admin_on_bank_change' => ['nullable', 'in:0,1'],
+            'notify_admin_on_emergency_change' => ['nullable', 'in:0,1'],
+            'notify_admin_on_profile_change' => ['nullable', 'in:0,1'],
             'email_signature_enabled' => ['nullable', 'in:0,1'],
             'email_signature_modules' => ['nullable', 'array'],
             'email_signature_closing' => ['nullable', 'string', 'max:250'],
@@ -283,6 +288,11 @@ class SystemSettingsController extends Controller
             'smtp_username' => trim((string) ($validated['smtp_username'] ?? '')),
             'smtp_from_address' => trim($validated['smtp_from_address']),
             'smtp_from_name' => trim($validated['smtp_from_name']),
+            'admin_notification_emails' => trim((string) ($validated['admin_notification_emails'] ?? '')),
+            'admin_alert_subject_prefix' => trim((string) ($validated['admin_alert_subject_prefix'] ?? '[HRMS Employee Update]')),
+            'notify_admin_on_bank_change' => $validated['notify_admin_on_bank_change'] ?? '0',
+            'notify_admin_on_emergency_change' => $validated['notify_admin_on_emergency_change'] ?? '0',
+            'notify_admin_on_profile_change' => $validated['notify_admin_on_profile_change'] ?? '0',
             'email_signature_enabled' => $validated['email_signature_enabled'] ?? '1',
             'email_signature_modules' => (string) json_encode($validated['email_signature_modules'] ?? []),
             'email_signature_closing' => $validated['email_signature_closing'] ?? '',
@@ -303,7 +313,7 @@ class SystemSettingsController extends Controller
 
         $this->settingsService->upsertMany('smtp', $pairs, $encrypted);
 
-        return redirect()->back()->with('success', 'Outgoing SMTP mailer and corporate email signature saved.');
+        return redirect()->back()->with('success', 'Outgoing SMTP mailer, Admin alert recipients, and corporate email signature saved.');
     }
 
     public function sendTestEmail(Request $request): RedirectResponse

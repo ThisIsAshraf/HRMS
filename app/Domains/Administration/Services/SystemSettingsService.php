@@ -46,7 +46,7 @@ class SystemSettingsService
             'base_reporting_currency' => 'USD',
             'exchange_rates' => '{"USD":1,"BDT":119.5,"PHP":58.2,"INR":84.1,"PEN":3.75,"COP":4250}',
 
-            // Outgoing SMTP & Global Signature
+            // Outgoing SMTP, Admin Change Alerts & Global Signature
             'smtp_host' => 'smtp.mailtrap.io',
             'smtp_port' => '587',
             'smtp_encryption' => 'tls',
@@ -54,6 +54,11 @@ class SystemSettingsService
             'smtp_password' => '',
             'smtp_from_address' => 'noreply@noorstaffing.com',
             'smtp_from_name' => 'Noor Staffing HR Desk',
+            'admin_notification_emails' => 'admin@noorstaffing.com',
+            'admin_alert_subject_prefix' => '[HRMS Employee Update]',
+            'notify_admin_on_bank_change' => '1',
+            'notify_admin_on_emergency_change' => '1',
+            'notify_admin_on_profile_change' => '1',
             'email_signature_enabled' => '1',
             'email_signature_modules' => '["offer_letters","payslips","leave_decisions","expense_approvals","smtp_test"]',
             'email_signature_closing' => 'Should you have any questions, please let me know.',
@@ -128,9 +133,9 @@ class SystemSettingsService
             }
         }
 
-        $format = trim(((string) ($cfg['date_format'] ?? 'Y-m-d')).' '.((string) ($cfg['time_format'] ?? 'h:i:s A')));
+        $format = trim(((string) ($cfg['date_format'] ?? 'Y-m-d')) . ' ' . ((string) ($cfg['time_format'] ?? 'h:i:s A')));
 
-        return CarbonImmutable::parse($utcDateTime, 'UTC')->setTimezone($tz)->format($format)." ({$tz})";
+        return CarbonImmutable::parse($utcDateTime, 'UTC')->setTimezone($tz)->format($format) . " ({$tz})";
     }
 
     public function formatDocumentNumber(string $docType, int $sequence): string

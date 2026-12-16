@@ -3,7 +3,13 @@ import { router, useForm } from "@inertiajs/vue3";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from "@/components/ui/card";
 
 const props = defineProps<{
     mode: "smtp" | "sso";
@@ -39,6 +45,16 @@ const smtpForm = useForm({
     smtp_from_address:
         props.settings.smtp_from_address ?? "noreply@noorstaffing.com",
     smtp_from_name: props.settings.smtp_from_name ?? "Noor Staffing HR Desk",
+    admin_notification_emails:
+        props.settings.admin_notification_emails ?? "admin@noorstaffing.com",
+    admin_alert_subject_prefix:
+        props.settings.admin_alert_subject_prefix ?? "[HRMS Employee Update]",
+    notify_admin_on_bank_change:
+        props.settings.notify_admin_on_bank_change ?? "1",
+    notify_admin_on_emergency_change:
+        props.settings.notify_admin_on_emergency_change ?? "1",
+    notify_admin_on_profile_change:
+        props.settings.notify_admin_on_profile_change ?? "1",
     email_signature_enabled: props.settings.email_signature_enabled ?? "1",
     email_signature_modules: parsedSigModules(),
     email_signature_closing:
@@ -80,7 +96,7 @@ const ssoForm = useForm({
                     ><CardTitle class="text-base"
                         >Outgoing SMTP Mail Configuration</CardTitle
                     ><Button type="submit"
-                        >Save SMTP & Signature</Button
+                        >Save SMTP, Alerts & Signature</Button
                     ></CardHeader
                 >
                 <CardContent class="space-y-3">
@@ -152,6 +168,135 @@ const ssoForm = useForm({
                     </div>
                 </CardContent>
             </Card>
+
+            <!-- ADMIN / HR EMAIL NOTIFICATION RECIPIENTS & TRIGGERS -->
+            <Card>
+                <CardHeader>
+                    <CardTitle class="text-base"
+                        >Admin & HR Email Notification Recipients</CardTitle
+                    >
+                    <CardDescription>
+                        Configure which HR/Admin email address(es) receive
+                        instant alerts whenever an employee updates their bank
+                        account, emergency contacts, or personal profile in ESS.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-3 text-xs">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div class="md:col-span-2">
+                            <Label
+                                >Admin / HR Notification Recipient Email(s)
+                                *</Label
+                            >
+                            <Input
+                                class="mt-1"
+                                placeholder="admin@noorstaffing.com, hr@noorstaffing.com"
+                                v-model="smtpForm.admin_notification_emails"
+                            />
+                            <p class="text-[11px] text-slate-500 mt-1">
+                                Separate multiple email addresses with commas.
+                            </p>
+                        </div>
+                        <div>
+                            <Label>Email Alert Subject Prefix</Label>
+                            <Input
+                                class="mt-1"
+                                placeholder="[HRMS Employee Update]"
+                                v-model="smtpForm.admin_alert_subject_prefix"
+                            />
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
+                        <label
+                            class="flex items-start gap-2 rounded-lg border p-2.5 bg-slate-50 cursor-pointer"
+                        >
+                            <input
+                                type="checkbox"
+                                class="mt-0.5"
+                                :checked="
+                                    smtpForm.notify_admin_on_bank_change === '1'
+                                "
+                                @change="
+                                    smtpForm.notify_admin_on_bank_change = (
+                                        $event.target as HTMLInputElement
+                                    ).checked
+                                        ? '1'
+                                        : '0'
+                                "
+                            />
+                            <span>
+                                <strong class="block text-slate-900"
+                                    >Bank Account Updates</strong
+                                >
+                                <span class="text-slate-500"
+                                    >Notify HR/Payroll when bank details are
+                                    added or changed</span
+                                >
+                            </span>
+                        </label>
+
+                        <label
+                            class="flex items-start gap-2 rounded-lg border p-2.5 bg-slate-50 cursor-pointer"
+                        >
+                            <input
+                                type="checkbox"
+                                class="mt-0.5"
+                                :checked="
+                                    smtpForm.notify_admin_on_emergency_change ===
+                                    '1'
+                                "
+                                @change="
+                                    smtpForm.notify_admin_on_emergency_change =
+                                        ($event.target as HTMLInputElement)
+                                            .checked
+                                            ? '1'
+                                            : '0'
+                                "
+                            />
+                            <span>
+                                <strong class="block text-slate-900"
+                                    >Emergency & Family</strong
+                                >
+                                <span class="text-slate-500"
+                                    >Notify HR when emergency contacts or
+                                    dependents change</span
+                                >
+                            </span>
+                        </label>
+
+                        <label
+                            class="flex items-start gap-2 rounded-lg border p-2.5 bg-slate-50 cursor-pointer"
+                        >
+                            <input
+                                type="checkbox"
+                                class="mt-0.5"
+                                :checked="
+                                    smtpForm.notify_admin_on_profile_change ===
+                                    '1'
+                                "
+                                @change="
+                                    smtpForm.notify_admin_on_profile_change = (
+                                        $event.target as HTMLInputElement
+                                    ).checked
+                                        ? '1'
+                                        : '0'
+                                "
+                            />
+                            <span>
+                                <strong class="block text-slate-900"
+                                    >Profile, Photo & Docs</strong
+                                >
+                                <span class="text-slate-500"
+                                    >Notify HR on address, email, phone, photo,
+                                    or document updates</span
+                                >
+                            </span>
+                        </label>
+                    </div>
+                </CardContent>
+            </Card>
+
             <Card>
                 <CardHeader>
                     <div class="flex items-center justify-between">

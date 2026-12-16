@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Ess;
 
+use App\Domains\Administration\Services\EssChangeNotificationService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Documents\Services\DocumentManagementService;
@@ -27,6 +28,7 @@ class EssPortalController extends Controller
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SystemSettingsService $settingsService,
         private readonly DocumentManagementService $documentService,
+        private readonly EssChangeNotificationService $essNotifier,
     ) {}
 
     public function index(Request $request): Response
@@ -43,7 +45,6 @@ class EssPortalController extends Controller
             || $this->userHasPermission($user, 'org.manage');
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
 
-        // Strictly bind ESS personal profile to the logged-in user's own person_id (never load another employee's record for unlinked admins)
         $myEmployment = $user->person_id !== null
             ? DB::table('employments')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -67,6 +68,7 @@ class EssPortalController extends Controller
                 'persons.blood_group',
                 'persons.gender_code',
                 'persons.date_of_birth',
+                'persons.profile_photo_path',
                 'legal_entities.code as legal_entity_code',
                 'legal_entities.legal_name',
                 'departments.name as department_name',
@@ -79,7 +81,6 @@ class EssPortalController extends Controller
         $empId = $myEmployment !== null ? (int) $myEmployment->id : 0;
         $personId = $myEmployment !== null ? (int) $myEmployment->person_id : 0;
 
-        // Contacts, Addresses, Emergency Contacts, Dependents & Bank Accounts (strictly own linked person_id)
         $contacts = $personId > 0
             ? DB::table('person_contact_details')
             ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
@@ -149,6 +150,13 @@ class EssPortalController extends Controller
             ->where('key', "user_{$user->id}_avatar")
             ->value('value') ?? '');
 
+        $resolvedAvatarUrl = null;
+        if ($avatarPath !== '' && Storage::disk('public')->exists($avatarPath)) {
+            $resolvedAvatarUrl = asset('storage/' . ltrim($avatarPath, '/'));
+        } elseif ($myEmployment !== null && ! empty($myEmployment->profile_photo_path)) {
+            $resolvedAvatarUrl = "/employees/{$myEmployment->uuid}/photo";
+        }
+
         $announcements = DB::table('company_announcements')
             ->leftJoin('legal_entities', 'legal_entities.id', '=', 'company_announcements.legal_entity_id')
             ->when($myEmployment !== null && ! $canManageHr, static function ($q) use ($myEmployment): void {
@@ -160,7 +168,6 @@ class EssPortalController extends Controller
             ->paginate($perPage, ['*'], 'announcements_page')
             ->withQueryString();
 
-        // Regular employees ONLY see their own HR requests; HR/Admins see entity-scoped requests
         $hrRequests = DB::table('hr_service_requests')
             ->join('employments', 'employments.id', '=', 'hr_service_requests.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -212,7 +219,7 @@ class EssPortalController extends Controller
         return Inertia::render('Ess/Index', [
             'canManageHr' => $canManageHr,
             'canPublishAnnouncements' => $canPublishAnnouncements,
-            'avatarUrl' => $avatarPath !== '' ? asset('storage/' . ltrim($avatarPath, '/')) : null,
+            'avatarUrl' => $resolvedAvatarUrl,
             'myEmployment' => $myEmployment,
             'contacts' => $contacts,
             'addresses' => $addresses,
@@ -288,6 +295,12 @@ class EssPortalController extends Controller
             'status' => 'open',
             'created_at' => now('UTC'),
             'updated_at' => now('UTC'),
+        ]);
+
+        $this->essNotifier->notifyChange($user, $emp, 'profile', 'New HR Service Request Submitted', [
+            'Category' => $validated['category'],
+            'Subject' => $validated['subject'],
+            'Details' => $validated['details'],
         ]);
 
         return redirect()->back()->with('success', 'HR self-service request submitted.');
@@ -406,6 +419,16 @@ class EssPortalController extends Controller
             );
         }
 
+        $this->essNotifier->notifyChange($user, $emp, 'profile', 'Personal Profile, Contact & Address Updated', [
+            'Preferred Name' => (string) ($validated['preferred_name'] ?? ''),
+            'Marital Status' => (string) ($validated['marital_status'] ?? ''),
+            'Blood Group' => (string) ($validated['blood_group'] ?? ''),
+            'Personal Email' => (string) ($validated['personal_email'] ?? ''),
+            'Mobile Phone' => (string) ($validated['phone'] ?? ''),
+            'Present Address' => trim(((string) ($validated['present_address'] ?? '')) . ' ' . ((string) ($validated['present_city'] ?? ''))),
+            'Permanent Address' => trim(((string) ($validated['permanent_address'] ?? '')) . ' ' . ((string) ($validated['permanent_city'] ?? ''))),
+        ]);
+
         return redirect()->back()->with('success', 'Your personal profile, contacts, and addresses have been updated.');
     }
 
@@ -413,6 +436,7 @@ class EssPortalController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
 
         $validated = $request->validate([
             'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
@@ -429,12 +453,13 @@ class EssPortalController extends Controller
             Storage::disk('public')->delete($oldPath);
         }
 
-        $storedPath = $file->store("avatars/{$user->uuid}", 'public');
+        $storedPublicPath = $file->store("avatars/{$user->uuid}", 'public');
+        @chmod(Storage::disk('public')->path($storedPublicPath), 0664);
 
         DB::table('system_settings')->updateOrInsert(
             ['group' => 'user_profile', 'key' => "user_{$user->id}_avatar"],
             [
-                'value' => $storedPath,
+                'value' => $storedPublicPath,
                 'value_type' => 'string',
                 'is_encrypted' => false,
                 'created_at' => now('UTC'),
@@ -442,7 +467,32 @@ class EssPortalController extends Controller
             ]
         );
 
-        return redirect()->back()->with('success', 'Profile photo updated.');
+        // Also sync directly to persons.profile_photo_path on local disk so Admin Employee Profile displays it immediately
+        if ($emp !== null) {
+            $personId = (int) $emp->person_id;
+            $oldPersonPhoto = (string) (DB::table('persons')->where('id', $personId)->value('profile_photo_path') ?? '');
+            if ($oldPersonPhoto !== '' && Storage::disk('local')->exists($oldPersonPhoto)) {
+                Storage::disk('local')->delete($oldPersonPhoto);
+            }
+
+            $personUuid = (string) (DB::table('persons')->where('id', $personId)->value('uuid') ?: $user->uuid);
+            $ext = $file->getClientOriginalExtension() ?: 'jpg';
+            $privatePhotoPath = "private/photos/{$personUuid}_" . Str::random(8) . ".{$ext}";
+            $bytes = file_get_contents(Storage::disk('public')->path($storedPublicPath));
+            if ($bytes !== false) {
+                Storage::disk('local')->put($privatePhotoPath, $bytes);
+                DB::table('persons')->where('id', $personId)->update([
+                    'profile_photo_path' => $privatePhotoPath,
+                    'updated_at' => now('UTC'),
+                ]);
+            }
+
+            $this->essNotifier->notifyChange($user, $emp, 'profile', 'Employee Profile Photo Updated', [
+                'File Name' => $file->getClientOriginalName(),
+            ]);
+        }
+
+        return redirect()->back()->with('success', 'Profile photo updated across ESS and Admin directory.');
     }
 
     public function updatePassword(Request $request): RedirectResponse
@@ -535,6 +585,15 @@ class EssPortalController extends Controller
             'updated_at' => $now,
         ]);
 
+        $this->essNotifier->notifyChange($user, $emp, 'bank', 'New / Updated Employee Bank Account Submitted', [
+            'Account Holder' => trim($validated['account_holder_name']),
+            'Bank Name' => $bankName,
+            'Masked Account' => $masked,
+            'SWIFT / BIC' => (string) ($validated['swift_bic'] ?? ''),
+            'Routing / Branch' => implode(' | ', $routingParts),
+            'Verification Status' => 'Pending HR/Payroll Approval',
+        ]);
+
         return redirect()->back()->with('success', 'Bank account details saved and queued for Payroll/HR verification.');
     }
 
@@ -558,6 +617,14 @@ class EssPortalController extends Controller
         /** @var UploadedFile $file */
         $file = $validated['file'];
         $this->documentService->uploadDocument($employmentModel, $file, $validated, $user->id);
+
+        $docTypeName = (string) (DB::table('document_types')->where('id', (int) $validated['document_type_id'])->value('name') ?? 'Document');
+
+        $this->essNotifier->notifyChange($user, $emp, 'profile', 'New Employee Vault Document Uploaded', [
+            'Document Type' => $docTypeName,
+            'Title' => $validated['title'],
+            'Expiry Date' => (string) ($validated['expiry_date'] ?? 'N/A'),
+        ]);
 
         return redirect()->back()->with('success', 'Personal document uploaded securely to your vault.');
     }
@@ -611,7 +678,9 @@ class EssPortalController extends Controller
             'date_of_birth' => ['nullable', 'date'],
         ]);
 
+        $relName = (string) (DB::table('relationships')->where('id', (int) $validated['relationship_id'])->value('name') ?? 'Family');
         $now = now('UTC');
+
         if ($validated['type'] === 'emergency') {
             DB::table('emergency_contacts')->insert([
                 'person_id' => (int) $emp->person_id,
@@ -622,6 +691,12 @@ class EssPortalController extends Controller
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+
+            $this->essNotifier->notifyChange($user, $emp, 'emergency', 'Emergency Contact Added / Updated', [
+                'Contact Name' => trim($validated['name']),
+                'Relationship' => $relName,
+                'Phone Number' => trim((string) ($validated['phone'] ?? '')),
+            ]);
         } else {
             DB::table('dependents')->insert([
                 'person_id' => (int) $emp->person_id,
@@ -631,6 +706,12 @@ class EssPortalController extends Controller
                 'is_insurance_beneficiary' => true,
                 'created_at' => $now,
                 'updated_at' => $now,
+            ]);
+
+            $this->essNotifier->notifyChange($user, $emp, 'emergency', 'Family Dependent Added', [
+                'Dependent Name' => trim($validated['name']),
+                'Relationship' => $relName,
+                'Date of Birth' => (string) ($validated['date_of_birth'] ?? 'N/A'),
             ]);
         }
 
@@ -646,9 +727,22 @@ class EssPortalController extends Controller
 
         $personId = (int) $emp->person_id;
         if ($type === 'emergency') {
+            $old = DB::table('emergency_contacts')->where('id', $id)->where('person_id', $personId)->first();
             DB::table('emergency_contacts')->where('id', $id)->where('person_id', $personId)->delete();
+            if ($old !== null) {
+                $this->essNotifier->notifyChange($user, $emp, 'emergency', 'Emergency Contact Removed', [
+                    'Removed Contact' => (string) $old->name,
+                    'Phone' => (string) ($old->phone ?? ''),
+                ]);
+            }
         } elseif ($type === 'dependent') {
+            $old = DB::table('dependents')->where('id', $id)->where('person_id', $personId)->first();
             DB::table('dependents')->where('id', $id)->where('person_id', $personId)->delete();
+            if ($old !== null) {
+                $this->essNotifier->notifyChange($user, $emp, 'emergency', 'Family Dependent Removed', [
+                    'Removed Dependent' => (string) $old->full_name,
+                ]);
+            }
         } else {
             abort(404);
         }
