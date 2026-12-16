@@ -231,9 +231,11 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/payroll/runs/{uuid}/export', [PayrollController::class, 'exportRunCsv'])->name('payroll.runs.export');
     Route::post('/payroll/payslips/generate', [PayrollController::class, 'generateIndividualPayslips'])->name('payroll.payslips.generate');
     Route::post('/payroll/payslips/bulk-email', [PayrollController::class, 'bulkEmailPayslips'])->name('payroll.payslips.bulk-email');
+    Route::post('/payroll/payslips/bulk-destroy', [PayrollController::class, 'bulkDestroyPayslips'])->name('payroll.payslips.bulk-destroy');
     Route::get('/payroll/payslips/{uuid}', [PayrollController::class, 'showPayslip'])->name('payroll.payslips.show');
     Route::get('/payroll/payslips/{uuid}/pdf', [PayrollController::class, 'downloadPayslipPdf'])->name('payroll.payslips.pdf');
     Route::post('/payroll/payslips/{uuid}/email', [PayrollController::class, 'emailSinglePayslip'])->name('payroll.payslips.email');
+    Route::delete('/payroll/payslips/{uuid}', [PayrollController::class, 'destroyPayslip'])->name('payroll.payslips.destroy');
 
     // Recruitment (ATS), Offer Letter 4-Page PDF/E-Sign/Email, Interviews, Onboarding & Offboarding
     Route::get('/recruitment', [RecruitmentAndLifecycleController::class, 'index'])->name('recruitment.index');

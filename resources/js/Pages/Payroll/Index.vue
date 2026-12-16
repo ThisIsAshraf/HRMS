@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Link, router, useForm } from "@inertiajs/vue3";
-import { CheckSquare, Mail, Search, Square, Users } from "@lucide/vue";
+import { CheckSquare, Mail, Search, Square, Trash2, Users } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import ModuleSectionSwitcher from "@/components/ModuleSectionSwitcher.vue";
 import SearchableSelect from "@/components/SearchableSelect.vue";
@@ -30,6 +30,7 @@ const props = defineProps<{
         payslip_q?: string;
         comp_q?: string;
     };
+    recentPayslipUuids?: string[];
     legalEntities: Array<{
         id: number;
         code: string;
@@ -217,33 +218,41 @@ const generateSubmitLabel = computed(() => {
     return `Generate for All ${props.employments.length} Employees`;
 });
 
-// Multi-select payslips for batch email dispatch
+// Multi-select payslips for batch email or batch destroy
 const selectedPayslipUuids = ref<string[]>([]);
-const sendingBatchEmail = ref(false);
+const processingBatchAction = ref(false);
 
-const currentPageEmailableUuids = computed(() =>
-    props.payslips.data
-        .filter((ps) => Boolean(ps.work_email))
-        .map((ps) => ps.uuid),
+watch(
+    () => props.recentPayslipUuids,
+    (uuids) => {
+        if (uuids && uuids.length > 0) {
+            selectedPayslipUuids.value = [...uuids];
+        }
+    },
+    { immediate: true },
 );
 
-const allPageEmailableSelected = computed(
+const currentPageUuids = computed(() =>
+    props.payslips.data.map((ps) => ps.uuid),
+);
+
+const allPageSelected = computed(
     () =>
-        currentPageEmailableUuids.value.length > 0 &&
-        currentPageEmailableUuids.value.every((u) =>
+        currentPageUuids.value.length > 0 &&
+        currentPageUuids.value.every((u) =>
             selectedPayslipUuids.value.includes(u),
         ),
 );
 
 const toggleSelectAllOnPage = (): void => {
-    if (allPageEmailableSelected.value) {
+    if (allPageSelected.value) {
         selectedPayslipUuids.value = selectedPayslipUuids.value.filter(
-            (u) => !currentPageEmailableUuids.value.includes(u),
+            (u) => !currentPageUuids.value.includes(u),
         );
     } else {
         const merged = new Set([
             ...selectedPayslipUuids.value,
-            ...currentPageEmailableUuids.value,
+            ...currentPageUuids.value,
         ]);
         selectedPayslipUuids.value = Array.from(merged);
     }
@@ -259,9 +268,28 @@ const togglePayslipUuid = (uuid: string): void => {
     }
 };
 
+const sendRecentPayslipEmails = (): void => {
+    const uuids = props.recentPayslipUuids ?? [];
+    if (uuids.length === 0) return;
+    processingBatchAction.value = true;
+    router.post(
+        "/payroll/payslips/bulk-email",
+        {
+            scope: "selected",
+            payslip_uuids: uuids,
+        },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                processingBatchAction.value = false;
+            },
+        },
+    );
+};
+
 const sendSelectedPayslipEmails = (): void => {
     if (selectedPayslipUuids.value.length === 0) return;
-    sendingBatchEmail.value = true;
+    processingBatchAction.value = true;
     router.post(
         "/payroll/payslips/bulk-email",
         {
@@ -274,14 +302,14 @@ const sendSelectedPayslipEmails = (): void => {
                 selectedPayslipUuids.value = [];
             },
             onFinish: () => {
-                sendingBatchEmail.value = false;
+                processingBatchAction.value = false;
             },
         },
     );
 };
 
 const sendAllEmployeesEmails = (): void => {
-    sendingBatchEmail.value = true;
+    processingBatchAction.value = true;
     router.post(
         "/payroll/payslips/bulk-email",
         {
@@ -290,7 +318,91 @@ const sendAllEmployeesEmails = (): void => {
         {
             preserveScroll: true,
             onFinish: () => {
-                sendingBatchEmail.value = false;
+                processingBatchAction.value = false;
+            },
+        },
+    );
+};
+
+const destroySelectedPayslips = (): void => {
+    if (selectedPayslipUuids.value.length === 0) return;
+    if (
+        !confirm(
+            `Delete ${selectedPayslipUuids.value.length} selected payslip(s)? You can regenerate them anytime.`,
+        )
+    ) {
+        return;
+    }
+    processingBatchAction.value = true;
+    router.post(
+        "/payroll/payslips/bulk-destroy",
+        {
+            scope: "selected",
+            payslip_uuids: selectedPayslipUuids.value,
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                selectedPayslipUuids.value = [];
+            },
+            onFinish: () => {
+                processingBatchAction.value = false;
+            },
+        },
+    );
+};
+
+const destroyMonthPayslips = (): void => {
+    const month = bulkEmailForm.month_label.trim();
+    if (!month) return;
+    if (
+        !confirm(
+            `Destroy all generated payslips for month '${month}' to save storage? You can regenerate anytime.`,
+        )
+    ) {
+        return;
+    }
+    processingBatchAction.value = true;
+    router.post(
+        "/payroll/payslips/bulk-destroy",
+        {
+            scope: "month",
+            month_label: month,
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                selectedPayslipUuids.value = [];
+            },
+            onFinish: () => {
+                processingBatchAction.value = false;
+            },
+        },
+    );
+};
+
+const destroyAllPayslips = (): void => {
+    if (props.payslips.total === 0) return;
+    if (
+        !confirm(
+            `Destroy ALL ${props.payslips.total} generated payslips from the database to free space? You can regenerate anytime.`,
+        )
+    ) {
+        return;
+    }
+    processingBatchAction.value = true;
+    router.post(
+        "/payroll/payslips/bulk-destroy",
+        {
+            scope: "all",
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                selectedPayslipUuids.value = [];
+            },
+            onFinish: () => {
+                processingBatchAction.value = false;
             },
         },
     );
@@ -448,8 +560,40 @@ const runForm = useForm({
                 :sections="sections"
             />
 
-            <!-- 1. MONTHLY PAYSLIPS (GENERATE FOR SINGLE, MULTI-SELECT, OR ALL EMPLOYEES + PDF + EMAIL) -->
+            <!-- 1. MONTHLY PAYSLIPS (GENERATE FOR SINGLE, MULTI-SELECT, OR ALL EMPLOYEES + PDF + EMAIL + DESTROY) -->
             <div v-if="activeSection === 'payslips'" class="space-y-5">
+                <!-- Instant Action Bar right after generating 1 or more payslips -->
+                <div
+                    v-if="recentPayslipUuids && recentPayslipUuids.length > 0"
+                    class="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                    <div class="text-xs text-emerald-950">
+                        <p class="font-semibold text-sm">
+                            Ready to Dispatch:
+                            {{ recentPayslipUuids.length }} Just-Generated
+                            Payslip(s) Pinned at Top of List
+                        </p>
+                        <p class="text-emerald-800">
+                            Click the button on the right to email these
+                            {{ recentPayslipUuids.length }} generated PDF
+                            statement(s) immediately, or review them below.
+                        </p>
+                    </div>
+                    <Button
+                        type="button"
+                        size="sm"
+                        :disabled="processingBatchAction"
+                        @click="sendRecentPayslipEmails"
+                    >
+                        <Mail class="w-3.5 h-3.5 mr-1.5" />
+                        {{
+                            processingBatchAction
+                                ? "Sending Emails..."
+                                : `Send Email to These ${recentPayslipUuids.length} Employee(s)`
+                        }}
+                    </Button>
+                </div>
+
                 <Card>
                     <CardHeader
                         class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
@@ -680,23 +824,23 @@ const runForm = useForm({
                             </div>
                         </form>
 
-                        <!-- Bulk Monthly & All-Employees Email Dispatch Bar -->
+                        <!-- Bulk Email & Storage Cleanup Bar -->
                         <div
                             class="border-t pt-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50 p-3 rounded-lg"
                         >
                             <div>
                                 <p class="font-semibold text-slate-900">
-                                    Bulk Payslip Email Dispatch (Month or All
-                                    Employees)
+                                    Bulk Email Dispatch & Storage Cleanup
                                 </p>
                                 <p class="text-slate-500">
-                                    Send generated PDF statements for a specific
-                                    month or dispatch to all employees via SMTP.
+                                    Email statements by month or all employees,
+                                    or destroy old payslips to free space and
+                                    regenerate anytime.
                                 </p>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
                                 <form
-                                    class="flex items-center gap-2"
+                                    class="flex items-center gap-1.5"
                                     @submit.prevent="
                                         bulkEmailForm.post(
                                             '/payroll/payslips/bulk-email',
@@ -706,7 +850,7 @@ const runForm = useForm({
                                     <Input
                                         v-model="bulkEmailForm.month_label"
                                         placeholder="Dec-26"
-                                        class="w-28 h-8 text-xs"
+                                        class="w-24 h-8 text-xs"
                                         required
                                     />
                                     <Button
@@ -714,22 +858,49 @@ const runForm = useForm({
                                         size="sm"
                                         variant="secondary"
                                         :disabled="bulkEmailForm.processing"
-                                        >Email All for Month</Button
+                                        >Email Month</Button
                                     >
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        class="text-rose-700 border-rose-200 hover:bg-rose-50"
+                                        :disabled="
+                                            processingBatchAction ||
+                                            payslips.total === 0
+                                        "
+                                        @click="destroyMonthPayslips"
+                                    >
+                                        <Trash2 class="w-3.5 h-3.5 mr-1" />
+                                        Delete Month
+                                    </Button>
                                 </form>
+
                                 <Button
                                     type="button"
                                     size="sm"
                                     :disabled="
-                                        sendingBatchEmail ||
+                                        processingBatchAction ||
                                         payslips.total === 0
                                     "
                                     @click="sendAllEmployeesEmails"
                                 >
                                     <Users class="w-3.5 h-3.5 mr-1.5" />
-                                    Send Email to All Employees ({{
-                                        payslips.total
-                                    }})
+                                    Email All ({{ payslips.total }})
+                                </Button>
+
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="destructive"
+                                    :disabled="
+                                        processingBatchAction ||
+                                        payslips.total === 0
+                                    "
+                                    @click="destroyAllPayslips"
+                                >
+                                    <Trash2 class="w-3.5 h-3.5 mr-1.5" />
+                                    Destroy All ({{ payslips.total }})
                                 </Button>
                             </div>
                         </div>
@@ -757,13 +928,11 @@ const runForm = useForm({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                :disabled="
-                                    currentPageEmailableUuids.length === 0
-                                "
+                                :disabled="currentPageUuids.length === 0"
                                 @click="toggleSelectAllOnPage"
                             >
                                 <CheckSquare
-                                    v-if="allPageEmailableSelected"
+                                    v-if="allPageSelected"
                                     class="w-3.5 h-3.5 mr-1.5 text-slate-900"
                                 />
                                 <Square
@@ -771,7 +940,7 @@ const runForm = useForm({
                                     class="w-3.5 h-3.5 mr-1.5 text-slate-500"
                                 />
                                 {{
-                                    allPageEmailableSelected
+                                    allPageSelected
                                         ? "Deselect Page"
                                         : "Select All on Page"
                                 }}
@@ -782,19 +951,35 @@ const runForm = useForm({
                                 size="sm"
                                 :disabled="
                                     selectedPayslipUuids.length === 0 ||
-                                    sendingBatchEmail
+                                    processingBatchAction
                                 "
                                 @click="sendSelectedPayslipEmails"
                             >
                                 <Mail class="w-3.5 h-3.5 mr-1.5" />
                                 {{
-                                    sendingBatchEmail
-                                        ? "Sending..."
+                                    processingBatchAction
+                                        ? "Working..."
                                         : `Send Email to Selected (${selectedPayslipUuids.length})`
                                 }}
                             </Button>
 
-                            <div class="relative w-64">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                :disabled="
+                                    selectedPayslipUuids.length === 0 ||
+                                    processingBatchAction
+                                "
+                                @click="destroySelectedPayslips"
+                            >
+                                <Trash2 class="w-3.5 h-3.5 mr-1.5" />
+                                Delete Selected ({{
+                                    selectedPayslipUuids.length
+                                }})
+                            </Button>
+
+                            <div class="relative w-60">
                                 <Search
                                     class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2"
                                 />
@@ -824,7 +1009,6 @@ const runForm = useForm({
                                     :checked="
                                         selectedPayslipUuids.includes(ps.uuid)
                                     "
-                                    :disabled="!ps.work_email"
                                     @change="togglePayslipUuid(ps.uuid)"
                                 />
                                 <div>
@@ -834,6 +1018,16 @@ const runForm = useForm({
                                         {{ ps.last_name }} ({{
                                             ps.employee_number
                                         }})
+                                        <Badge
+                                            v-if="
+                                                recentPayslipUuids?.includes(
+                                                    ps.uuid,
+                                                )
+                                            "
+                                            class="ml-1.5 text-[10px] bg-emerald-700"
+                                        >
+                                            Just Generated
+                                        </Badge>
                                         <Badge
                                             v-if="
                                                 parseMonthBadge(
@@ -894,6 +1088,20 @@ const runForm = useForm({
                                 >
                                     Send Email
                                 </Button>
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    class="text-rose-700 hover:bg-rose-50 hover:text-rose-800 px-2"
+                                    title="Delete Payslip"
+                                    @click="
+                                        router.delete(
+                                            `/payroll/payslips/${ps.uuid}`,
+                                            { preserveScroll: true },
+                                        )
+                                    "
+                                >
+                                    <Trash2 class="w-4 h-4" />
+                                </Button>
                             </div>
                         </div>
 
@@ -901,7 +1109,8 @@ const runForm = useForm({
                             v-if="payslips.data.length === 0"
                             class="text-center py-6 text-slate-500"
                         >
-                            No payslips match your search criteria.
+                            No generated payslips stored. Use the form above to
+                            generate for 1, selected, or all employees.
                         </div>
 
                         <div

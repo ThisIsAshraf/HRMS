@@ -21,6 +21,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -52,6 +53,7 @@ class PayrollController extends Controller
                 'payslip_q' => $payslipSearch,
                 'comp_q' => $compSearch,
             ],
+            'recentPayslipUuids' => session('last_generated_payslip_uuids', []),
             'compensationComponents' => DB::table('employee_compensation_components')
                 ->join('employee_compensations', 'employee_compensations.id', '=', 'employee_compensation_components.employee_compensation_id')
                 ->join('employments', 'employments.id', '=', 'employee_compensations.employment_id')
@@ -189,6 +191,7 @@ class PayrollController extends Controller
                     'currencies.symbol as currency_symbol',
                     DB::raw('COALESCE(person_contact_details.value, users.email, "") as work_email'),
                 ])
+                ->orderByDesc('payslips.updated_at')
                 ->orderByDesc('payslips.id')
                 ->paginate($this->settingsService->perPage(), ['*'], 'payslips_page')
                 ->withQueryString(),
@@ -249,7 +252,7 @@ class PayrollController extends Controller
             return redirect()->back()->with('error', 'No eligible registered employees found for payslip generation.');
         }
 
-        $generatedCount = 0;
+        $generatedUuids = [];
         $emailedCount = 0;
         $firstEmailError = null;
 
@@ -263,7 +266,10 @@ class PayrollController extends Controller
                 'gross_amount' => $validated['target_mode'] !== 'all' ? ($validated['gross_amount'] ?? null) : null,
                 'deductions_amount' => $validated['target_mode'] !== 'all' ? ($validated['deductions_amount'] ?? null) : null,
             ]);
-            $generatedCount++;
+            $generatedUuids[] = $uuid;
+
+            // Touch updated_at so newly generated/updated payslips float immediately to the top of Page 1
+            DB::table('payslips')->where('uuid', $uuid)->update(['updated_at' => now('UTC')]);
 
             if (! empty($validated['send_email_immediately'])) {
                 try {
@@ -275,11 +281,14 @@ class PayrollController extends Controller
             }
         }
 
+        $generatedCount = count($generatedUuids);
         $emailSuffix = ! empty($validated['send_email_immediately'])
             ? " and emailed to {$emailedCount} employee(s)." . ($firstEmailError !== null ? " (Note: {$firstEmailError})" : '')
             : '.';
 
-        return redirect()->back()->with('success', "Generated {$generatedCount} monthly payslip(s) for {$validated['month_label']}{$emailSuffix}");
+        return redirect()->back()
+            ->with('success', "Generated {$generatedCount} monthly payslip(s) for {$validated['month_label']}{$emailSuffix}")
+            ->with('last_generated_payslip_uuids', $generatedUuids);
     }
 
     public function downloadPayslipPdf(Request $request, string $uuid): HttpResponse
@@ -379,6 +388,146 @@ class PayrollController extends Controller
         $errNote = $firstError !== null ? " First error: {$firstError}" : '';
 
         return redirect()->back()->with('success', "Payslip email dispatch complete for {$label}: {$sent} sent, {$skipped} skipped.{$errNote}");
+    }
+
+    public function destroyPayslip(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'payroll.process');
+
+        $deleted = $this->purgePayslipsByUuids($user, [$uuid]);
+        if ($deleted === 0) {
+            return redirect()->back()->with('error', 'Payslip record not found or already deleted.');
+        }
+
+        return redirect()->back()->with('success', 'Payslip deleted cleanly and storage freed.');
+    }
+
+    public function bulkDestroyPayslips(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'payroll.process');
+
+        $validated = $request->validate([
+            'scope' => ['required', 'in:selected,month,all'],
+            'month_label' => ['nullable', 'string', 'max:30'],
+            'payslip_uuids' => ['nullable', 'array'],
+            'payslip_uuids.*' => ['string', 'max:64'],
+        ]);
+
+        $scope = (string) $validated['scope'];
+        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+
+        if ($scope === 'selected') {
+            $uuids = array_values(array_unique(array_filter($validated['payslip_uuids'] ?? [])));
+            if ($uuids === []) {
+                return redirect()->back()->with('error', 'Please select at least one payslip checkbox to delete.');
+            }
+            $deleted = $this->purgePayslipsByUuids($user, $uuids);
+
+            return redirect()->back()->with('success', "Deleted {$deleted} selected payslip(s) cleanly and freed database space.");
+        }
+
+        $query = DB::table('payslips')
+            ->join('employments', 'employments.id', '=', 'payslips.employment_id')
+            ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->select(['payslips.uuid']);
+
+        if ($scope === 'month') {
+            $month = trim((string) ($validated['month_label'] ?? ''));
+            if ($month === '') {
+                return redirect()->back()->with('error', 'Please enter a Payment Month Label (e.g. Dec-26) to delete.');
+            }
+            $query->where('payroll_items.calculation_trace', 'like', '%"month_label":"' . $month . '"%');
+            $uuids = $query->pluck('payslips.uuid')->all();
+            $deleted = $this->purgePayslipsByUuids($user, $uuids);
+
+            return redirect()->back()->with('success', "Destroyed {$deleted} payslip(s) for month '{$month}'. You can regenerate anytime.");
+        }
+
+        // scope === 'all'
+        $uuids = $query->pluck('payslips.uuid')->all();
+        $deleted = $this->purgePayslipsByUuids($user, $uuids);
+
+        return redirect()->back()->with('success', "Destroyed all {$deleted} generated payslip(s) and freed storage. Click Generate anytime to recreate.");
+    }
+
+    /**
+     * Permanently purge payslips, version snapshots, and orphaned payroll items/runs to save database & disk space.
+     *
+     * @param  array<int, string>  $uuids
+     */
+    private function purgePayslipsByUuids(User $user, array $uuids): int
+    {
+        if ($uuids === []) {
+            return 0;
+        }
+
+        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+
+        $rows = DB::table('payslips')
+            ->join('employments', 'employments.id', '=', 'payslips.employment_id')
+            ->whereIn('payslips.uuid', $uuids)
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->select(['payslips.id', 'payslips.payroll_item_id', 'payslips.payslip_number'])
+            ->get();
+
+        if ($rows->isEmpty()) {
+            return 0;
+        }
+
+        $payslipIds = $rows->pluck('id')->all();
+        $itemIds = $rows->pluck('payroll_item_id')->unique()->all();
+
+        $versionKeys = DB::table('payslip_versions')
+            ->whereIn('payslip_id', $payslipIds)
+            ->pluck('storage_key')
+            ->all();
+
+        foreach ($versionKeys as $key) {
+            if (is_string($key) && $key !== '') {
+                Storage::disk('local')->delete($key);
+            }
+        }
+
+        DB::transaction(function () use ($payslipIds, $itemIds): void {
+            $runEmpIds = DB::table('payroll_items')
+                ->whereIn('id', $itemIds)
+                ->pluck('payroll_run_employee_id')
+                ->unique()
+                ->all();
+
+            $runIds = DB::table('payroll_run_employees')
+                ->whereIn('id', $runEmpIds)
+                ->pluck('payroll_run_id')
+                ->unique()
+                ->all();
+
+            DB::table('payslip_versions')->whereIn('payslip_id', $payslipIds)->delete();
+            DB::table('payslips')->whereIn('id', $payslipIds)->delete();
+            DB::table('payroll_items')->whereIn('id', $itemIds)->delete();
+
+            // Clean up any payroll_run_employees rows that no longer have payroll_items
+            foreach ($runEmpIds as $reId) {
+                if (! DB::table('payroll_items')->where('payroll_run_employee_id', $reId)->exists()) {
+                    DB::table('payroll_run_employees')->where('id', $reId)->delete();
+                }
+            }
+
+            // Clean up any payroll_runs that have no remaining employees and no payment batches
+            foreach ($runIds as $rId) {
+                $hasEmployees = DB::table('payroll_run_employees')->where('payroll_run_id', $rId)->exists();
+                $hasBatches = DB::table('payroll_payment_batches')->where('payroll_run_id', $rId)->exists();
+                if (! $hasEmployees && ! $hasBatches) {
+                    DB::table('payroll_runs')->where('id', $rId)->delete();
+                }
+            }
+        });
+
+        return count($payslipIds);
     }
 
     public function storeCompensation(Request $request): RedirectResponse
