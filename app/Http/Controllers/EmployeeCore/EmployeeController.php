@@ -53,7 +53,9 @@ class EmployeeController extends Controller
         $user = $request->user();
         $this->scopeService->authorizePermission($user, 'employee.view');
 
-        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+        $isManagerOnly = $this->scopeService->isManagerOnly($user);
+        $managedIds = $isManagerOnly ? $this->scopeService->managedEmploymentIds($user) : [];
+        $allowedEntityIds = $isManagerOnly ? null : $this->scopeService->allowedLegalEntityIds($user);
         $search = trim((string) $request->query('search', ''));
         $perPage = max(5, min(100, (int) $request->query('per_page', $this->settingsService->perPage())));
 
@@ -72,7 +74,8 @@ class EmployeeController extends Controller
             ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
             ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
             ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
-            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->when($search !== '', static function ($q) use ($search): void {
                 $q->where(static function ($sub) use ($search): void {
                     $sub->where('employments.employee_number', 'like', "%{$search}%")
@@ -111,6 +114,7 @@ class EmployeeController extends Controller
         return Inertia::render('Employees/Index', [
             'employments' => $employees,
             'perPage' => $perPage,
+            'isManagerView' => $isManagerOnly,
             'filters' => [
                 'search' => $search,
             ],
@@ -815,7 +819,9 @@ class EmployeeController extends Controller
         $user = $request->user();
         $this->scopeService->authorizePermission($user, 'employee.create');
 
-        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+        $isManagerOnly = $this->scopeService->isManagerOnly($user);
+        $managedIds = $isManagerOnly ? $this->scopeService->managedEmploymentIds($user) : [];
+        $allowedEntityIds = $isManagerOnly ? null : $this->scopeService->allowedLegalEntityIds($user);
 
         return Inertia::render('Employees/Create', [
             'nextEmployeeNumbers' => $this->sequenceService->previewMapForDepartments(),
@@ -1092,7 +1098,12 @@ class EmployeeController extends Controller
             'probations',
         ])->where('uuid', $uuid)->firstOrFail();
 
-        $this->scopeService->authorizePermission($user, 'employee.view', $employment->legal_entity_id);
+        $isDirectOrIndirectReport = $this->scopeService->isManagerOnly($user) && in_array((int) $employment->id, $this->scopeService->managedEmploymentIds($user), true);
+        if ($isDirectOrIndirectReport) {
+            $this->scopeService->authorizePermission($user, 'employee.view');
+        } else {
+            $this->scopeService->authorizePermission($user, 'employee.view', $employment->legal_entity_id);
+        }
 
         $canViewUnmaskedPii = $user->hasPermission('employee.pii.unmasked');
         if ($canViewUnmaskedPii) {
@@ -1457,7 +1468,12 @@ class EmployeeController extends Controller
         /** @var User $user */
         $user = $request->user();
         $employment = Employment::where('uuid', $uuid)->firstOrFail();
-        $this->scopeService->authorizePermission($user, 'employee.view', $employment->legal_entity_id);
+        $isDirectOrIndirectReport = $this->scopeService->isManagerOnly($user) && in_array((int) $employment->id, $this->scopeService->managedEmploymentIds($user), true);
+        if ($isDirectOrIndirectReport) {
+            $this->scopeService->authorizePermission($user, 'employee.view');
+        } else {
+            $this->scopeService->authorizePermission($user, 'employee.view', $employment->legal_entity_id);
+        }
 
         $path = (string) (DB::table('persons')->where('id', $employment->person_id)->value('profile_photo_path') ?? '');
         abort_unless($path !== '' && Storage::disk('local')->exists($path), 404);

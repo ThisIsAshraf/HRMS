@@ -93,6 +93,69 @@ class ScopeAuthorizationService
         return array_values(array_unique($entityIds));
     }
 
+    public function isManagerOnly(User $user): bool
+    {
+        if ($this->hasGlobalScope($user)) {
+            return false;
+        }
+
+        return DB::table('user_roles')
+            ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+            ->where('user_roles.user_id', $user->id)
+            ->where('roles.code', 'manager')
+            ->exists();
+    }
+
+    /**
+     * Resolve all direct and indirect subordinate employment IDs managed by this user across all legal entities.
+     *
+     * @return array<int, int>
+     */
+    public function managedEmploymentIds(User $user): array
+    {
+        if ($user->person_id === null) {
+            return [];
+        }
+
+        $rootEmpIds = DB::table('employments')
+            ->where('person_id', (int) $user->person_id)
+            ->whereNull('deleted_at')
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if ($rootEmpIds === []) {
+            return [];
+        }
+
+        $allManaged = [];
+        $frontier = $rootEmpIds;
+
+        while ($frontier !== []) {
+            $directIds = DB::table('assignment_managers')
+                ->join('employee_assignments', 'employee_assignments.id', '=', 'assignment_managers.employee_assignment_id')
+                ->whereIn('assignment_managers.manager_employment_id', $frontier)
+                ->whereNull('assignment_managers.effective_to')
+                ->whereNull('employee_assignments.effective_to')
+                ->where('employee_assignments.is_primary', true)
+                ->pluck('employee_assignments.employment_id')
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->all();
+
+            $nextFrontier = [];
+            foreach ($directIds as $empId) {
+                if (! in_array($empId, $allManaged, true) && ! in_array($empId, $rootEmpIds, true)) {
+                    $allManaged[] = $empId;
+                    $nextFrontier[] = $empId;
+                }
+            }
+            $frontier = $nextFrontier;
+        }
+
+        return $allManaged;
+    }
+
     public function canAccessLegalEntity(User $user, int $legalEntityId): bool
     {
         $allowed = $this->allowedLegalEntityIds($user);

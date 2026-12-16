@@ -50,6 +50,7 @@ const props = defineProps<{
         links: Array<{ url: string | null; label: string; active: boolean }>;
     };
     perPage?: number;
+    isManagerView?: boolean;
     filters: { search: string };
 }>();
 
