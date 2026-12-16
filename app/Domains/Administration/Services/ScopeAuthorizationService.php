@@ -102,7 +102,7 @@ class ScopeAuthorizationService
         return DB::table('user_roles')
             ->join('roles', 'roles.id', '=', 'user_roles.role_id')
             ->where('user_roles.user_id', $user->id)
-            ->where('roles.code', 'manager')
+            ->whereIn('roles.code', ['manager', 'department_manager'])
             ->exists();
     }
 
