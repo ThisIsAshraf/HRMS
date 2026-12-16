@@ -4,194 +4,452 @@
     <meta charset="UTF-8">
     <title>{{ $chartConfig['headline'] ?? 'Organization Chart' }}</title>
     <style>
-        @page { margin: 18px 22px; }
+        @page { margin: 16px 20px; }
         body {
             font-family: DejaVu Sans, sans-serif;
-            font-size: 10px;
+            font-size: 9.5px;
             color: #0f172a;
-            background-color: {{ $chartConfig['canvas_bg_color'] ?: '#ffffff' }};
+            margin: 0;
+            padding: 0;
+            background-color: {{ ($chartConfig['template'] ?? 'executive_pill') === 'executive_pill' ? ($chartConfig['secondary_color'] ?: '#4c0519') : ($chartConfig['canvas_bg_color'] ?: '#fdf2f4') }};
         }
-        .banner {
-            background-color: {{ $chartConfig['secondary_color'] ?: ($chartConfig['card_accent_color'] ?: '#4c0519') }};
+        .page-wrap {
+            padding: 14px 16px;
+        }
+        /* Template 1: Executive Portrait & Pill Tree */
+        .exec-header {
+            text-align: center;
             color: #ffffff;
-            padding: 14px 18px;
-            border-radius: 8px;
             margin-bottom: 14px;
         }
-        .banner h1 {
-            margin: 0;
-            font-size: 18px;
+        .exec-subtitle {
+            font-size: 8.5px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            opacity: 0.85;
+            margin: 0 0 3px;
+        }
+        .exec-title {
+            font-size: 20px;
             font-weight: bold;
+            margin: 0;
         }
-        .banner p {
-            margin: 3px 0 0;
-            font-size: 10px;
-            opacity: 0.9;
+        .exec-divider {
+            width: 60px;
+            height: 3px;
+            background-color: {{ $chartConfig['card_accent_color'] ?: '#9f1239' }};
+            margin: 6px auto 0;
+            border-radius: 2px;
         }
-        .meta {
-            font-size: 9px;
-            color: #475569;
-            margin-bottom: 12px;
-        }
-        .tree-block {
-            background: #ffffff;
-            border: 1px solid #cbd5e1;
-            border-left: 4px solid {{ $chartConfig['card_accent_color'] ?: '#0284c7' }};
-            border-radius: 8px;
-            padding: 10px 12px;
-            margin-bottom: 12px;
+        .exec-card {
+            background-color: #ffffff;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 14px;
             page-break-inside: avoid;
         }
-        .lead-table, .grid-table {
-            width: 100%;
-            border-collapse: collapse;
+        .center-box {
+            text-align: center;
         }
-        .avatar {
-            width: 42px;
-            height: 42px;
-            border-radius: 21px;
+        .avatar-lg {
+            width: 54px;
+            height: 54px;
+            border-radius: 27px;
             object-fit: cover;
-            border: 2px solid {{ $chartConfig['card_accent_color'] ?: '#0284c7' }};
+            border: 3px solid {{ $chartConfig['card_accent_color'] ?: '#9f1239' }};
         }
-        .avatar-fallback {
-            width: 42px;
-            height: 42px;
-            border-radius: 21px;
-            background-color: {{ $chartConfig['card_accent_color'] ?: '#0284c7' }};
+        .avatar-lg-fallback {
+            display: inline-block;
+            width: 54px;
+            height: 54px;
+            border-radius: 27px;
+            background-color: {{ $chartConfig['secondary_color'] ?: '#4c0519' }};
+            border: 3px solid {{ $chartConfig['card_accent_color'] ?: '#9f1239' }};
             color: #ffffff;
             text-align: center;
-            line-height: 42px;
+            line-height: 54px;
             font-weight: bold;
-            font-size: 13px;
+            font-size: 15px;
         }
-        .pill-badge {
+        .exec-pill {
             display: inline-block;
-            background-color: #e2e8f0;
-            color: #1e293b;
-            padding: 2px 7px;
+            background-color: {{ $chartConfig['card_accent_color'] ?: '#9f1239' }};
+            color: #ffffff;
+            padding: 6px 20px;
+            border-radius: 20px;
+            margin-top: -8px;
+        }
+        .exec-dept-chip {
+            display: inline-block;
+            background-color: {{ $chartConfig['canvas_bg_color'] ?: '#fdf2f4' }};
+            color: {{ $chartConfig['secondary_color'] ?: '#4c0519' }};
+            padding: 2px 10px;
             border-radius: 10px;
             font-size: 8px;
             font-weight: bold;
+            margin-top: 4px;
         }
-        .reports-wrap {
-            margin-top: 8px;
-            padding-top: 8px;
-            border-top: 1px dashed #cbd5e1;
+        .stem-v {
+            width: 2px;
+            height: 12px;
+            background-color: {{ $chartConfig['card_accent_color'] ?: '#9f1239' }};
+            margin: 4px auto 0;
         }
-        .child-card {
+        .reports-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 8px 8px;
+            border-top: 1px solid #e2e8f0;
+            margin-top: 0;
+            padding-top: 6px;
+        }
+        .exec-child-cell {
+            background-color: {{ $chartConfig['canvas_bg_color'] ?: '#fdf2f4' }};
             border: 1px solid #e2e8f0;
-            background: #f8fafc;
-            border-radius: 6px;
-            padding: 6px 8px;
+            border-radius: 10px;
+            padding: 8px 10px;
+            text-align: center;
             vertical-align: top;
         }
-        .child-avatar {
-            width: 28px;
-            height: 28px;
-            border-radius: 14px;
+        .avatar-sm {
+            width: 36px;
+            height: 36px;
+            border-radius: 18px;
             object-fit: cover;
+            border: 2px solid {{ $chartConfig['card_accent_color'] ?: '#9f1239' }};
         }
-        .child-fallback {
-            width: 28px;
-            height: 28px;
-            border-radius: 14px;
-            background: #334155;
+        .avatar-sm-fallback {
+            display: inline-block;
+            width: 36px;
+            height: 36px;
+            border-radius: 18px;
+            background-color: {{ $chartConfig['secondary_color'] ?: '#4c0519' }};
+            border: 2px solid {{ $chartConfig['card_accent_color'] ?: '#9f1239' }};
             color: #ffffff;
             text-align: center;
-            line-height: 28px;
-            font-size: 9px;
+            line-height: 36px;
             font-weight: bold;
+            font-size: 11px;
+        }
+        .child-white-pill {
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 14px;
+            padding: 4px 8px;
+            margin-top: 5px;
+        }
+
+        /* Template 2: Corporate Banner & Portrait Plaques */
+        .corp-banner {
+            background-color: {{ $chartConfig['secondary_color'] ?: '#4c0519' }};
+            color: #ffffff;
+            padding: 14px 18px;
+            border-radius: 10px;
+            margin-bottom: 12px;
+        }
+        .corp-card {
+            background-color: {{ $chartConfig['card_accent_color'] ?: '#9f1239' }};
+            color: #ffffff;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 14px;
+            page-break-inside: avoid;
+        }
+        .corp-plaque {
+            display: inline-block;
+            background-color: #ffffff;
+            color: #0f172a;
+            padding: 4px 16px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 11px;
+            margin-top: 5px;
+        }
+        .corp-child-plaque {
+            background-color: #ffffff;
+            color: #0f172a;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 9px;
+            margin-top: 4px;
+        }
+
+        /* Template 3: Horizontal Pill & Color-Coded Branches */
+        .horiz-card {
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 14px;
+            page-break-inside: avoid;
+        }
+        .horiz-lead-pill {
+            display: inline-block;
+            background-color: {{ $chartConfig['secondary_color'] ?: '#4c0519' }};
+            color: #ffffff;
+            padding: 7px 20px;
+            border-radius: 24px;
+        }
+        .horiz-child-cell {
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-left: 4px solid {{ $chartConfig['card_accent_color'] ?: '#9f1239' }};
+            border-radius: 8px;
+            padding: 7px 9px;
+            vertical-align: top;
+        }
+
+        /* Template 4: Department Matrix */
+        .dept-box {
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            margin-bottom: 12px;
+            overflow: hidden;
+            page-break-inside: avoid;
+        }
+        .dept-header {
+            background-color: {{ $chartConfig['secondary_color'] ?: '#4c0519' }};
+            color: #ffffff;
+            padding: 8px 12px;
+            font-weight: bold;
+            font-size: 11px;
+        }
+        .footer-meta {
+            text-align: center;
+            font-size: 8px;
+            margin-top: 6px;
+            color: {{ ($chartConfig['template'] ?? 'executive_pill') === 'executive_pill' ? '#e2e8f0' : '#475569' }};
         }
     </style>
 </head>
 <body>
-    <div class="banner">
-        <h1>{{ $chartConfig['headline'] ?? 'Company Structure' }}</h1>
-        <p>{{ $chartConfig['subtitle'] ?? ($settings['site_title'] ?? 'Noor Staffing Group') }} · Document Ref: {{ $docCode }}</p>
-    </div>
+@php
+    $tpl = $chartConfig['template'] ?? 'executive_pill';
+    $branchColors = ['#d97706', '#15803d', '#b91c1c', '#6d28d9', '#0369a1', '#0f766e'];
+@endphp
 
-    <div class="meta">
-        Total Personnel: <strong>{{ $totalPeople }}</strong> · Generated: {{ $generatedAt }}
-    </div>
+<div class="page-wrap">
+    @if($tpl === 'executive_pill')
+        <!-- TEMPLATE 1: Executive Portrait & Pill Tree -->
+        <div class="exec-header">
+            <p class="exec-subtitle">{{ $chartConfig['subtitle'] ?? 'Noor Staffing Group' }}</p>
+            <h1 class="exec-title">{{ $chartConfig['headline'] ?? 'Company Structure' }}</h1>
+            <div class="exec-divider"></div>
+        </div>
 
-    @foreach($roots as $root)
-        @php $children = $childrenByManager[$root['id']] ?? []; @endphp
-        <div class="tree-block">
-            <table class="lead-table">
-                <tr>
+        @foreach($roots as $root)
+            @php $children = $childrenByManager[$root['id']] ?? []; @endphp
+            <div class="exec-card">
+                <div class="center-box">
                     @if($chartConfig['show_photo'])
-                        <td style="width: 52px; vertical-align: middle;">
-                            @if(!empty($root['photo_data_uri']))
-                                <img src="{{ $root['photo_data_uri'] }}" class="avatar" alt="">
-                            @else
-                                <div class="avatar-fallback">{{ $root['initials'] }}</div>
-                            @endif
-                        </td>
+                        @if(!empty($root['photo_data_uri']))
+                            <img src="{{ $root['photo_data_uri'] }}" class="avatar-lg" alt="">
+                        @else
+                            <div class="avatar-lg-fallback">{{ $root['initials'] }}</div>
+                        @endif
+                        <br>
                     @endif
-                    <td style="vertical-align: middle;">
-                        <div style="font-size: 12px; font-weight: bold;">
+                    <div class="exec-pill">
+                        <div style="font-weight: bold; font-size: 11px;">
                             {{ $root['full_name'] }}
                             @if($chartConfig['show_emp_id'])
-                                <span style="font-size: 9px; color: #64748b;">#{{ $root['employee_number'] }}</span>
-                            @endif
-                            @if($chartConfig['show_department'])
-                                <span class="pill-badge">{{ $root['department_name'] }}</span>
+                                <span style="font-size: 8.5px; opacity: 0.85;">#{{ $root['employee_number'] }}</span>
                             @endif
                         </div>
                         @if($chartConfig['show_title'])
-                            <div style="font-size: 10px; color: #334155; margin-top: 2px;">
-                                {{ $root['job_title'] }} · {{ $root['company_name'] }}
-                            </div>
+                            <div style="font-size: 9px; font-style: italic; opacity: 0.95;">{{ $root['job_title'] }}</div>
                         @endif
-                    </td>
-                    <td style="text-align: right; vertical-align: middle;">
-                        @if($chartConfig['show_report_count'] && count($children) > 0)
-                            <span class="pill-badge">{{ count($children) }} Direct Reports</span>
-                        @endif
-                    </td>
-                </tr>
-            </table>
+                    </div>
+                    @if($chartConfig['show_department'])
+                        <br><span class="exec-dept-chip">{{ $root['department_name'] }}</span>
+                    @endif
+                </div>
 
-            @if(count($children) > 0)
-                <div class="reports-wrap">
-                    <table class="grid-table" cellspacing="4">
-                        @foreach(array_chunk($children, 3) as $rowChunk)
+                @if(count($children) > 0)
+                    <div class="stem-v"></div>
+                    <table class="reports-table">
+                        @foreach(array_chunk($children, 4) as $chunk)
+                            @php $cols = count($chunk); $w = round(100 / max(1, $cols), 2); @endphp
                             <tr>
-                                @foreach($rowChunk as $child)
-                                    <td class="child-card" style="width: 33.3%;">
-                                        <table style="width: 100%; border-collapse: collapse;">
-                                            <tr>
-                                                @if($chartConfig['show_photo'])
-                                                    <td style="width: 34px; vertical-align: top;">
-                                                        @if(!empty($child['photo_data_uri']))
-                                                            <img src="{{ $child['photo_data_uri'] }}" class="child-avatar" alt="">
-                                                        @else
-                                                            <div class="child-fallback">{{ $child['initials'] }}</div>
-                                                        @endif
-                                                    </td>
-                                                @endif
-                                                <td style="vertical-align: top;">
-                                                    <div style="font-weight: bold; font-size: 9.5px;">{{ $child['full_name'] }}</div>
-                                                    @if($chartConfig['show_title'])
-                                                        <div style="font-size: 8.5px; color: #475569;">{{ $child['job_title'] }}</div>
-                                                    @endif
-                                                    @if($chartConfig['show_department'])
-                                                        <div style="font-size: 8px; color: #0284c7; margin-top: 1px;">{{ $child['department_name'] }}</div>
-                                                    @endif
-                                                </td>
-                                            </tr>
-                                        </table>
+                                @foreach($chunk as $child)
+                                    <td class="exec-child-cell" style="width: {{ $w }}%;">
+                                        @if($chartConfig['show_photo'])
+                                            @if(!empty($child['photo_data_uri']))
+                                                <img src="{{ $child['photo_data_uri'] }}" class="avatar-sm" alt="">
+                                            @else
+                                                <div class="avatar-sm-fallback">{{ $child['initials'] }}</div>
+                                            @endif
+                                        @endif
+                                        <div class="child-white-pill">
+                                            <div style="font-weight: bold; font-size: 9.5px; color: #0f172a;">{{ $child['full_name'] }}</div>
+                                            @if($chartConfig['show_title'])
+                                                <div style="font-size: 8px; font-style: italic; color: #475569;">{{ $child['job_title'] }}</div>
+                                            @endif
+                                        </div>
+                                        @if($chartConfig['show_department'])
+                                            <div style="font-size: 7.5px; font-weight: bold; color: {{ $chartConfig['card_accent_color'] ?: '#9f1239' }}; margin-top: 3px;">
+                                                {{ $child['department_name'] }}
+                                            </div>
+                                        @endif
                                     </td>
                                 @endforeach
-                                @for($i = count($rowChunk); $i < 3; $i++)
-                                    <td style="width: 33.3%;"></td>
-                                @endfor
                             </tr>
                         @endforeach
                     </table>
-                </div>
-            @endif
+                @endif
+            </div>
+        @endforeach
+
+    @elseif($tpl === 'corporate_banner')
+        <!-- TEMPLATE 2: Corporate Banner & Portrait Plaques -->
+        <div class="corp-banner">
+            <div style="font-size: 18px; font-weight: bold;">{{ $chartConfig['headline'] ?? 'Company Structure' }}</div>
+            <div style="font-size: 9.5px; font-style: italic; opacity: 0.88; margin-top: 2px;">
+                {{ $chartConfig['subtitle'] ?? 'Noor Staffing Group' }} · Ref: {{ $docCode }}
+            </div>
         </div>
-    @endforeach
+
+        @foreach($roots as $root)
+            @php $children = $childrenByManager[$root['id']] ?? []; @endphp
+            <div class="corp-card">
+                <div class="center-box">
+                    @if($chartConfig['show_photo'])
+                        @if(!empty($root['photo_data_uri']))
+                            <img src="{{ $root['photo_data_uri'] }}" class="avatar-lg" style="border-color: #ffffff;" alt="">
+                        @else
+                            <div class="avatar-lg-fallback" style="border-color: #ffffff;">{{ $root['initials'] }}</div>
+                        @endif
+                        <br>
+                    @endif
+                    <div class="corp-plaque">
+                        {{ $root['full_name'] }}
+                        @if($chartConfig['show_emp_id'])
+                            <span style="font-size: 8.5px; color: #64748b;">#{{ $root['employee_number'] }}</span>
+                        @endif
+                    </div>
+                    @if($chartConfig['show_title'])
+                        <div style="font-size: 9.5px; margin-top: 3px;">{{ $root['job_title'] }}</div>
+                    @endif
+                    @if($chartConfig['show_department'])
+                        <div style="font-size: 8px; opacity: 0.85;">{{ $root['department_name'] }}</div>
+                    @endif
+                </div>
+
+                @if(count($children) > 0)
+                    <div class="stem-v" style="background-color: #ffffff;"></div>
+                    <table class="reports-table" style="border-top: 1px solid #ffffff;">
+                        @foreach(array_chunk($children, 4) as $chunk)
+                            @php $cols = count($chunk); $w = round(100 / max(1, $cols), 2); @endphp
+                            <tr>
+                                @foreach($chunk as $child)
+                                    <td style="width: {{ $w }}%; text-align: center; vertical-align: top; padding: 4px;">
+                                        @if($chartConfig['show_photo'])
+                                            @if(!empty($child['photo_data_uri']))
+                                                <img src="{{ $child['photo_data_uri'] }}" class="avatar-sm" style="border-color: #ffffff;" alt="">
+                                            @else
+                                                <div class="avatar-sm-fallback" style="border-color: #ffffff;">{{ $child['initials'] }}</div>
+                                            @endif
+                                        @endif
+                                        <div class="corp-child-plaque">{{ $child['full_name'] }}</div>
+                                        @if($chartConfig['show_title'])
+                                            <div style="font-size: 8px; font-style: italic; margin-top: 2px;">{{ $child['job_title'] }}</div>
+                                        @endif
+                                        @if($chartConfig['show_department'])
+                                            <div style="font-size: 7.5px; opacity: 0.85;">{{ $child['department_name'] }}</div>
+                                        @endif
+                                    </td>
+                                @endforeach
+                            </tr>
+                        @endforeach
+                    </table>
+                @endif
+            </div>
+        @endforeach
+
+    @elseif($tpl === 'horizontal_pill')
+        <!-- TEMPLATE 3: Horizontal Pill & Color-Coded Branches -->
+        <div class="center-box" style="margin-bottom: 12px;">
+            <div style="font-size: 19px; font-weight: bold; color: {{ $chartConfig['secondary_color'] ?: '#4c0519' }};">
+                {{ $chartConfig['headline'] ?? 'Company Structure' }}
+            </div>
+            <div style="font-size: 9px; color: #475569;">{{ $chartConfig['subtitle'] ?? '' }}</div>
+        </div>
+
+        @foreach($roots as $rIdx => $root)
+            @php $children = $childrenByManager[$root['id']] ?? []; @endphp
+            <div class="horiz-card">
+                <div class="center-box" style="margin-bottom: 8px;">
+                    <div class="horiz-lead-pill">
+                        <span style="font-weight: bold; font-size: 11px;">{{ $root['full_name'] }}</span>
+                        @if($chartConfig['show_title'])
+                            <span style="font-size: 9px; opacity: 0.9;"> · {{ $root['job_title'] }}</span>
+                        @endif
+                        @if($chartConfig['show_department'])
+                            <div style="font-size: 7.5px; opacity: 0.8; text-transform: uppercase;">{{ $root['department_name'] }}</div>
+                        @endif
+                    </div>
+                </div>
+
+                @if(count($children) > 0)
+                    <table class="reports-table">
+                        @foreach(array_chunk($children, 4) as $chunk)
+                            @php $cols = count($chunk); $w = round(100 / max(1, $cols), 2); @endphp
+                            <tr>
+                                @foreach($chunk as $cIdx => $child)
+                                    @php $bColor = $branchColors[($rIdx + $cIdx) % count($branchColors)]; @endphp
+                                    <td class="horiz-child-cell" style="width: {{ $w }}%; border-left-color: {{ $bColor }};">
+                                        <div style="font-weight: bold; font-size: 9.5px; color: {{ $bColor }};">{{ $child['full_name'] }}</div>
+                                        @if($chartConfig['show_title'])
+                                            <div style="font-size: 8px; color: #334155;">{{ $child['job_title'] }}</div>
+                                        @endif
+                                        @if($chartConfig['show_department'])
+                                            <div style="font-size: 7.5px; color: #64748b;">{{ $child['department_name'] }}</div>
+                                        @endif
+                                    </td>
+                                @endforeach
+                            </tr>
+                        @endforeach
+                    </table>
+                @endif
+            </div>
+        @endforeach
+
+    @else
+        <!-- TEMPLATE 4: Department Matrix -->
+        <div class="corp-banner">
+            <div style="font-size: 18px; font-weight: bold;">{{ $chartConfig['headline'] ?? 'Company Structure' }} — By Department</div>
+            <div style="font-size: 9px; opacity: 0.85;">{{ $chartConfig['subtitle'] ?? '' }} · Ref: {{ $docCode }}</div>
+        </div>
+
+        @foreach($departmentGroups as $grp)
+            <div class="dept-box">
+                <div class="dept-header">{{ $grp['name'] }} ({{ count($grp['members']) }} Members)</div>
+                <table class="reports-table" style="border-top: none; margin-top: 0;">
+                    @foreach(array_chunk($grp['members'], 3) as $chunk)
+                        <tr>
+                            @foreach($chunk as $m)
+                                <td style="width: 33.3%; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 8px;">
+                                    <div style="font-weight: bold; font-size: 9.5px;">{{ $m['full_name'] }}</div>
+                                    @if($chartConfig['show_title'])
+                                        <div style="font-size: 8px; color: #475569;">{{ $m['job_title'] }}</div>
+                                    @endif
+                                </td>
+                            @endforeach
+                            @for($i = count($chunk); $i < 3; $i++)
+                                <td style="width: 33.3%;"></td>
+                            @endfor
+                        </tr>
+                    @endforeach
+                </table>
+            </div>
+        @endforeach
+    @endif
+
+    <div class="footer-meta">
+        Document Ref: {{ $docCode }} · Total Personnel: {{ $totalPeople }} · Generated: {{ $generatedAt }}
+    </div>
+</div>
 </body>
 </html>

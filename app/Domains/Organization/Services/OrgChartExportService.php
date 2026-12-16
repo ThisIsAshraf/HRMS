@@ -387,23 +387,40 @@ class OrgChartExportService
         }
         unset($n);
 
+        if (! empty($filters['template']) && in_array($filters['template'], ['executive_pill', 'corporate_banner', 'horizontal_pill', 'department'], true)) {
+            $cfg['template'] = (string) $filters['template'];
+        }
+
         $roots = [];
         $managerFilter = trim((string) ($filters['manager_id'] ?? ''));
         if ($managerFilter !== '' && isset($nodeMap[(int) $managerFilter])) {
             $roots[] = $nodeMap[(int) $managerFilter];
         } else {
             foreach ($nodes as $n) {
-                if ($n['primary_manager_id'] === null || ! isset($visibleIds[$n['primary_manager_id']])) {
+                $isTop = $n['primary_manager_id'] === null || ! isset($visibleIds[$n['primary_manager_id']]);
+                $hasReports = ! empty($childrenByManager[$n['id']]);
+                if ($isTop && $hasReports) {
                     $roots[] = $n;
                 }
             }
         }
+
+        $deptGroupsMap = [];
+        foreach ($nodes as $n) {
+            $dName = (string) ($n['department_name'] ?: 'Unassigned Department');
+            if (! isset($deptGroupsMap[$dName])) {
+                $deptGroupsMap[$dName] = ['name' => $dName, 'members' => []];
+            }
+            $deptGroupsMap[$dName]['members'][] = $n;
+        }
+        $departmentGroups = array_values($deptGroupsMap);
 
         $docCode = $this->settingsService->formatDocumentNumber('ORGCHART', count($nodes));
 
         $pdf = Pdf::loadView('exports.org-chart-pdf', [
             'roots' => $roots,
             'childrenByManager' => $childrenByManager,
+            'departmentGroups' => $departmentGroups,
             'nodeMap' => $nodeMap,
             'totalPeople' => count($nodes),
             'chartConfig' => $cfg,
