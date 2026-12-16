@@ -13,6 +13,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class PayslipDocumentService
@@ -42,6 +43,9 @@ class PayslipDocumentService
             $checkDate = CarbonImmutable::parse($input['check_date']);
             $periodCode = $checkDate->format('Y-m');
 
+            $monthlyFreqId = (int) (DB::table('pay_frequencies')->where('code', 'monthly')->value('id')
+                ?? DB::table('pay_frequencies')->value('id'));
+
             $activeComp = DB::table('employee_compensations')
                 ->where('employment_id', $employment->id)
                 ->where('status', 'active')
@@ -59,8 +63,51 @@ class PayslipDocumentService
 
             $netAmount = max(0.0, $grossAmount - $deductionsAmount);
 
-            $monthlyFreqId = (int) (DB::table('pay_frequencies')->where('code', 'monthly')->value('id')
-                ?? DB::table('pay_frequencies')->value('id'));
+            // Auto-provision an active compensation package if the employee does not have one yet
+            // (required because payroll_run_employees.employee_compensation_id is NOT NULL).
+            if ($activeComp === null) {
+                $structureId = (int) (DB::table('salary_structures')
+                    ->where('legal_entity_id', $entity->id)
+                    ->where('code', "STD-{$entity->code}")
+                    ->value('id') ?? 0);
+
+                if ($structureId === 0) {
+                    $structurePayload = [
+                        'legal_entity_id' => $entity->id,
+                        'pay_frequency_id' => $monthlyFreqId,
+                        'currency_id' => $entity->base_currency_id,
+                        'code' => "STD-{$entity->code}",
+                        'name' => "{$entity->legal_name} Standard Monthly Structure",
+                        'is_active' => true,
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ];
+                    if (Schema::hasColumn('salary_structures', 'uuid')) {
+                        $structurePayload['uuid'] = (string) Str::uuid();
+                    }
+                    $structureId = DB::table('salary_structures')->insertGetId($structurePayload);
+                }
+
+                $compPayload = [
+                    'employment_id' => $employment->id,
+                    'legal_entity_id' => $entity->id,
+                    'salary_structure_id' => $structureId,
+                    'pay_frequency_id' => $monthlyFreqId,
+                    'currency_id' => $entity->base_currency_id,
+                    'basic_salary_amount' => number_format($basicAmount, 4, '.', ''),
+                    'gross_salary_amount' => number_format($grossAmount, 4, '.', ''),
+                    'effective_from' => $checkDate->startOfMonth()->toDateString(),
+                    'status' => 'active',
+                    'created_at' => now('UTC'),
+                    'updated_at' => now('UTC'),
+                ];
+                if (Schema::hasColumn('employee_compensations', 'uuid')) {
+                    $compPayload['uuid'] = (string) Str::uuid();
+                }
+                $compId = DB::table('employee_compensations')->insertGetId($compPayload);
+
+                $activeComp = (object) ['id' => $compId];
+            }
 
             $periodId = (int) (DB::table('payroll_periods')
                 ->where('legal_entity_id', $entity->id)
@@ -68,7 +115,7 @@ class PayslipDocumentService
                 ->value('id') ?? 0);
 
             if ($periodId === 0) {
-                $periodId = DB::table('payroll_periods')->insertGetId([
+                $periodPayload = [
                     'legal_entity_id' => $entity->id,
                     'pay_frequency_id' => $monthlyFreqId,
                     'code' => $periodCode,
@@ -79,7 +126,11 @@ class PayslipDocumentService
                     'status' => 'closed',
                     'created_at' => now('UTC'),
                     'updated_at' => now('UTC'),
-                ]);
+                ];
+                if (Schema::hasColumn('payroll_periods', 'uuid')) {
+                    $periodPayload['uuid'] = (string) Str::uuid();
+                }
+                $periodId = DB::table('payroll_periods')->insertGetId($periodPayload);
             }
 
             $runId = (int) (DB::table('payroll_runs')
@@ -92,6 +143,7 @@ class PayslipDocumentService
                 $seq = DB::table('payroll_runs')->count() + 1;
                 $runNumber = sprintf('%s-PAY-%s-%04d', $orgPrefix, $checkDate->format('Y'), $seq);
                 $runId = DB::table('payroll_runs')->insertGetId([
+                    'uuid' => (string) Str::uuid(),
                     'legal_entity_id' => $entity->id,
                     'payroll_period_id' => $periodId,
                     'currency_id' => $entity->base_currency_id,
@@ -118,16 +170,20 @@ class PayslipDocumentService
                 ->value('id') ?? 0);
 
             if ($runEmpId === 0) {
-                $runEmpId = DB::table('payroll_run_employees')->insertGetId([
+                $runEmpPayload = [
                     'payroll_run_id' => $runId,
                     'employment_id' => $employment->id,
                     'legal_entity_id' => $entity->id,
-                    'employee_compensation_id' => $activeComp->id ?? null,
+                    'employee_compensation_id' => (int) $activeComp->id,
                     'status' => 'calculated',
                     'worked_days' => 30.00,
                     'created_at' => now('UTC'),
                     'updated_at' => now('UTC'),
-                ]);
+                ];
+                if (Schema::hasColumn('payroll_run_employees', 'uuid')) {
+                    $runEmpPayload['uuid'] = (string) Str::uuid();
+                }
+                $runEmpId = DB::table('payroll_run_employees')->insertGetId($runEmpPayload);
             }
 
             $ytdTotal = (float) DB::table('payslips')
@@ -171,6 +227,7 @@ class PayslipDocumentService
             }
 
             $itemId = DB::table('payroll_items')->insertGetId([
+                'uuid' => (string) Str::uuid(),
                 'payroll_run_employee_id' => $runEmpId,
                 'currency_id' => $entity->base_currency_id,
                 'exchange_rate_snapshot' => '1.00000000',
