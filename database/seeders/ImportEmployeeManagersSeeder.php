@@ -12,181 +12,127 @@ use Illuminate\Support\Str;
 class ImportEmployeeManagersSeeder extends Seeder
 {
     /**
-     * Canonical directory of external / US / HQ managers from the provided sheets.
+     * Exact 115 rows from "Noor Offshore Employee Tracker.xlsx" (Sheet: Bangladesh).
+     * Format: [Full Name, Employee Email, Job Title, Manager Name, Canonical Manager Email]
      *
-     * @var array<string, array{name:string,email:string}>
+     * @var array<int, array{0:string,1:string,2:string,3:string,4:string}>
      */
-    private const MANAGER_DIRECTORY = [
-        'abdul hameedi' => ['name' => 'Abdul Hameedi', 'email' => 'abdul@noorinc.com'],
-        'amanda van gorder' => ['name' => 'Amanda Van Gorder', 'email' => 'amanda@ghghomecare.com'],
-        'anival medrano' => ['name' => 'Anival Medrano', 'email' => 'amedrano@noorstaffing.com'],
-        'carlos rodriguez' => ['name' => 'Carlos Rodriguez', 'email' => 'crodriguez@noorstaffing.com'],
-        'chris maldonado' => ['name' => 'Christopher Maldonado', 'email' => 'cmaldonado@noorstaffing.com'],
-        'christopher maldonado' => ['name' => 'Christopher Maldonado', 'email' => 'cmaldonado@noorstaffing.com'],
-        'daniel nadruz' => ['name' => 'Daniel Nadruz', 'email' => 'daniel.nadruz@noorstaffing.com'],
-        'david giampietro' => ['name' => 'David Giampietro', 'email' => 'dgiampietro@noorstaffing.com'],
-        'deris safa' => ['name' => 'Deris Safa', 'email' => 'dsefa@noorstaffing.com'],
-        'howard chesloff' => ['name' => 'Howard Chesloff', 'email' => 'hchesloff@choiceco.com'],
-        'james champlin' => ['name' => 'James Champlin', 'email' => 'jchamplin@choiceco.com'],
-        'janelly ysabel-fernandez' => ['name' => 'Janelly Ysabel-Fernandez', 'email' => 'janelly@diversity-services.com'],
-        'john schuller' => ['name' => 'John Schuller', 'email' => 'jschuller@noorstaffinggroup.com'],
-        'joshua albucker' => ['name' => 'Joshua Albucker', 'email' => 'jalbucker@noorstaffing.com'],
-        'julissa carpio' => ['name' => 'Julissa Carpio', 'email' => 'jcarpio@noorstaffing.com'],
-        'katie burkhardt' => ['name' => 'Katie Burkhardt', 'email' => 'kburkhardt@noorinc.com'],
-        'katie yelenic' => ['name' => 'Katie Yelenic', 'email' => 'kyelenic@noorstaffinggroup.com'],
-        'laura biodrowski' => ['name' => 'Laura Biodrowski', 'email' => 'laura@globalhealthcaregroup.com'],
-        'laurie sills' => ['name' => 'Laurie Sills', 'email' => 'lsills@noorstaffinggroup.com'],
-        'lindsey cortes' => ['name' => 'Lindsey Cortes', 'email' => 'legan@noorstaffing.com'],
-        'maia king' => ['name' => 'Maia King', 'email' => 'mking@noorstaffing.com'],
-        'megan watson' => ['name' => 'Meagan Watson', 'email' => 'meagan@noorinc.com'],
-        'meagan watson' => ['name' => 'Meagan Watson', 'email' => 'meagan@noorinc.com'],
-        'min filban' => ['name' => 'Min Filban', 'email' => 'mfilban@noorstaffing.com'],
-        'olena kravchuk' => ['name' => 'Olena Kravchuk', 'email' => 'okravchuk@noorstaffing.com'],
-        'paul cisar' => ['name' => 'Paul Cisar', 'email' => 'pcisar@noorstaffing.com'],
-        'pui chiu' => ['name' => 'Pui Chiu', 'email' => 'pchiu@noorstaffing.com'],
-        'rezwan khandaker' => ['name' => 'Rezwan Khandaker', 'email' => 'rezwan@noorstaffing.com'],
-        'rob van gorder' => ['name' => 'Robert Van Gorder', 'email' => 'robert@ghghomecare.com'],
-        'robert van gorder' => ['name' => 'Robert Van Gorder', 'email' => 'robert@ghghomecare.com'],
-        'rolf parrenas' => ['name' => 'Rolf Parrenas', 'email' => 'rparrenas@noorstaffing.com'],
-        'ron sanchez' => ['name' => 'Ron Sanchez', 'email' => 'rsanchez@noorstaffing.com'],
-        'tony ahmed' => ['name' => 'Tony Ahmed', 'email' => 'tahmed@noorstaffing.com'],
-        'zarina' => ['name' => 'Zarina Assaubayeva', 'email' => 'zarina@noorinc.com'],
-        'zarina assaubayeva' => ['name' => 'Zarina Assaubayeva', 'email' => 'zarina@noorinc.com'],
-    ];
-
-    /**
-     * Aliases mapping shortened manager names to existing internal BD employees.
-     *
-     * @var array<string, string>
-     */
-    private const INTERNAL_MANAGER_ALIASES = [
-        'shakil ahmed' => 'md shakil ahmed',
-        'tahiya tun' => 'tahiya tun noor',
-        'fayaz amin' => 'fayaz bin amin',
-        'habibur rahman' => 'md. habibur rahman',
-    ];
-
-    /**
-     * All 116 employee -> manager(s) mappings provided.
-     *
-     * @var array<int, array{0:string,1:string}>
-     */
-    private const EMPLOYEE_MANAGER_PAIRS = [
-        ['Muhammad Alamgir Hossen', 'Shakil Ahmed'],
-        ['Anik Saha', 'Daniel Nadruz'],
-        ['Fahad Abu Saeed', 'James Champlin'],
-        ['FAYAZ BIN AMIN', 'Deris Safa'],
-        ['Fariha Tasnim Efa', 'Joshua Albucker'],
-        ['Muhaimanul Hoque Fahad', 'James Champlin'],
-        ['Md. Habibur Rahman', 'Laura Biodrowski'],
-        ['Johir Rayhan Bhuiyan', 'Laura Biodrowski'],
-        ['Kaniz Fatema', 'Rezwan Khandaker'],
-        ['MD SHAKIL AHMED', 'Zarina Assaubayeva'],
-        ['Minarul Islam', 'Carlos Rodriguez'],
-        ['Nahin Ibn Zaman', 'Rezwan Khandaker'],
-        ['NAFISUN NAHAR SRABONY', 'Abdul Hameedi'],
-        ['Noor Shahriar Bin Islam', 'Joshua Albucker'],
-        ['K. M Shariar Khan', 'Rezwan Khandaker'],
-        ['Safkat-ul Islam Saif', 'Daniel Nadruz'],
-        ['SAMANTA ISLAM SUMONA', 'Anival Medrano'],
-        ['Tahiya Tun Noor', 'Deris Safa'],
-        ['CHY MD ZABER AL NAHIAN', 'Megan Watson'],
-        ['MD. Ahnaf Sahriar Safin', 'Olena Kravchuk'],
-        ['Tanjima Hoque', 'Rob and Amanda Van Gorder'],
-        ['Md. Rafsan Ehsan', 'Rolf Parrenas'],
-        ['JUAIRYA ASHGER KHAN', 'Howard Chesloff'],
-        ['Nadim Anjum Rubayet', 'Abdul Hameedi'],
-        ['MD ALIF MAHABUB', 'Paul Cisar'],
-        ['Khandoker Reazul Alam', 'Rezwan Khandaker'],
-        ['Shamima Aktar Shanta', 'Rezwan Khandaker'],
-        ['Rubaiyat Nayeem Hasan', 'Rezwan Khandaker'],
-        ['Irfat Zaman Nafees', 'Rezwan Khandaker'],
-        ['Sefat E Rasul', 'Tahiya Tun'],
-        ['Hazera Tasnim Dana', 'Rezwan Khandaker'],
-        ['Fatin Mallick', 'Rolf Parrenas'],
-        ['Tasmiha Islam', 'Pui Chiu'],
-        ['Ashraful Alam Shihab', 'Chris Maldonado'],
-        ['Efaz Iftida', 'Katie Burkhardt'],
-        ['Syed Ayman Rahman', 'Zarina Assaubayeva'],
-        ['Md. Shariful Islam', 'Abdul Hameedi'],
-        ['Naharin Sorwat Lamia', 'Min Filban'],
-        ['Faria Khanam', 'Pui Chiu'],
-        ['Karishma Farhina', 'Chris Maldonado'],
-        ['Tamanna Raisa Islam', 'Lindsey Cortes And Maia King'],
-        ['Mahadi Hasan', 'Laura Biodrowski'],
-        ['Mohammad Shamsul Arefin', 'Zarina Assaubayeva'],
-        ['Hero Clement Gomes', 'Zarina Assaubayeva'],
-        ['Sumaiya Jannat', 'Rob and Amanda Van Gorder'],
-        ['MD SAIED AL HASSAN BHUIYAN', 'Rezwan Khandaker'],
-        ['Syed Rakib Elahi', 'Ron Sanchez and David Giampietro'],
-        ['Irin Sultana Meem', 'Laura Biodrowski'],
-        ['Akib Jabed', 'Katie Yelenic'],
-        ['Sumaya Tabassum Fida', 'John Schuller'],
-        ['Ummey Tangim Esha', 'Min Filban'],
-        ['Sohel Rana', 'Ron Sanchez and David Giampietro'],
-        ['G M TOUFIQUR RAHMAN', 'Ron Sanchez and David Giampietro'],
-        ['Fahim Mahmud', 'John Schuller'],
-        ['Mehrab Hossain', 'Ron Sanchez and David Giampietro'],
-        ['Asrafia Mim', 'Abdul Hameedi'],
-        ['Munabbir Ahmmed Ayan', 'Abdul Hameedi'],
-        ['Mst. Zarin Tasnim', 'Olena Kravchuk'],
-        ['ARYANA ANUVA ZAHID', 'John Schuller'],
-        ['Mohsin Ahmed', 'Rezwan Khandaker'],
-        ['Riyad Patwary', 'Abdul Hameedi'],
-        ['Md. Tanveer Ahsan', 'Abdul Hameedi'],
-        ['WASILUR RAHMAN NAFIS', 'Ron Sanchez'],
-        ['Nazmin Akther', 'Lindsey Cortes'],
-        ['Fatema Jahan Lubna', 'Ron Sanchez'],
-        ['MANSURA AKTER', 'Abdul Hameedi'],
-        ['Farhan Alam Ashik', 'Rezwan Khandaker'],
-        ['Raha Mony', 'Olena Kravchuk'],
-        ['MD. NAHID SHARIF', 'Rezwan Khandaker and Deris Safa'],
-        ['Aiatul Al-Amin Ador', 'Chris Maldonado'],
-        ['Tahmida Siddiqua', 'Julissa Carpio'],
-        ['Sheikh Saif Ahmed', 'Min Filban'],
-        ['Tanjima Musharrot', 'Laura Biodrowski'],
-        ['Tasnia Tabassum', 'Abdul Hameedi'],
-        ['MD Nawshad Chowdhury', 'Rolf Parrenas'],
-        ['Abdulla Al Nahian Chowdhury', 'Rob and Amanda Van Gorder'],
-        ['Tahira Tanjin Nahar', 'Rob and Amanda Van Gorder'],
-        ['Md. Rezwan Kabir', 'Pui Chiu'],
-        ['Shamim Ali Mullick', 'Laurie Sills'],
-        ['Most. Nishat Zarin Haque', 'Laurie Sills & Katie Yelenic'],
-        ['Tasfia Tamanna', 'Olena Kravchuk'],
-        ['Shagufa Jamin', 'Laurie Sills & Katie Yelenic'],
-        ['TAMANNA TARIN PRAPTI', 'Laurie Sills & Katie Yelenic'],
-        ['MD. WASIM REZA', 'Rezwan Khandaker'],
-        ['Kazi Ayman Alam', 'Rezwan Khandaker'],
-        ['Tasnim Ahmed Jarin', 'Laurie Sills & Katie Yelenic'],
-        ['Md Rafi Bhuiyan', 'Rezwan Khandaker'],
-        ['Sheuli Akter', 'Abdul Hameedi'],
-        ['Nafisa Ahmed', 'Laura Biodrowski'],
-        ['Salman Al Fazri', 'Katie Yelenic'],
-        ['Nahian Sajjad', 'Katie Yelenic'],
-        ['Shumaia Bintee Musa', 'Rezwan Khandaker'],
-        ['Tasnia Islam', 'Rolf Parrenas'],
-        ['Syed Amir Haider Ayan', 'Fayaz Amin'],
-        ['Jannatun Nur Anamika', 'Habibur Rahman'],
-        ['Rubaiya Raisa', 'Habibur Rahman'],
-        ['MD. JAHID HASAN SAKIB', 'Rolf Parrenas'],
-        ['Kazi Mahbubur Rahman', 'Olena Kravchuk'],
-        ['Anusha Simran Zahid', 'Min Filban'],
-        ['Shantanu Haque', 'Rolf Parrenas'],
-        ['Atickullah Khan Fahim', 'Tony Ahmed'],
-        ['Tabassoom Rahman', 'Tony Ahmed'],
-        ['MD. ROKON', 'Tony Ahmed'],
-        ['Md. Rayhan Ali', 'Tony Ahmed'],
-        ['Md Shahriar Azam Khan', 'Tony Ahmed'],
-        ['Kazi Md Istiyak Hossain', 'Tony Ahmed'],
-        ['Jaber Hasan', 'Tony Ahmed'],
-        ['Moinul Islam', 'Tony Ahmed'],
-        ['MD. ASHRAFUL HOSSAIN ALIF', 'Tony Ahmed'],
-        ['Sharmin Sultana Shampa', 'Tony Ahmed'],
-        ['MD. ARAFAT HOSSAIN NIPU', 'Tony Ahmed'],
-        ['MD. SAYEEDUZZAMAN', 'Tony Ahmed'],
-        ['Touhida Alam Khan Toushi', 'Janelly Ysabel-Fernandez'],
-        ['Amina Islam', 'Zarina'],
-        ['Naurin Ahmed', 'Fayaz Amin'],
+    private const TRACKER_ROWS = [
+        ['Abdulla Al Nahian Chowdhury', 'nchowdhury@ghghomecare.com', 'HR Recruiter & Onboarding Specialist', 'Robert Van Gorder', 'robert@ghghomecare.com'],
+        ['Aiatul Al-Amin Ador', 'aador@noorstaffing.com', 'Junior Systems Administrator', 'Christopher Maldonado', 'cmaldonado@noorstaffing.com'],
+        ['Akib Jabed', 'ajabed@noorstaffinggroup.com', 'Sr. Client Success Coordinator', 'Katie Yelenic', 'kyelenic@noorstaffinggroup.com'],
+        ['Anik Saha', 'asaha@noorstaffing.com', 'Recruiter', 'Daniel Nadruz', 'daniel.nadruz@noorstaffing.com'],
+        ['Aryana Anuva Zahid', 'azahid@noorstaffinggroup.com', 'Recruiter', 'Katie Yelenic', 'kyelenic@noorstaffinggroup.com'],
+        ['Ashraful Alam Shihab', 'ashihab@noorstaffing.com', 'Senior Desktop and Product Support Specialist', 'Christopher Maldonado', 'cmaldonado@noorstaffing.com'],
+        ['Asrafia MIm', 'amim@noorstaffing.com', 'Payroll Coordinator', 'Nadim Rubayet', 'nrubayet@noorstaffing.com'],
+        ['ZABER AL NAHIAN', 'zaber@noorinc.com', '', 'Meagan Watson', 'meagan@noorinc.com'],
+        ['Shantanu Haque', 'shaque@noorstaffing.com', 'Travel Healthcare Recruiter', 'Rolf Parrenas', 'rparrenas@noorstaffing.com'],
+        ['Efaz Iftida', 'eiftida@noorstaffing.com', 'Recruiter', 'Katie Burkhardt', 'kburkhardt@noorinc.com'],
+        ['Fahad Abu Saeed', 'fsaeed@choiceco.com', 'Recruiter', 'Milagros Gonzalez-Torres', 'mgonzalez-torres@choiceco.com'],
+        ['Fahim Mahmud', 'fmahmud@noorstaffinggroup.com', 'Client Success Coordinator', 'Laurie Sills', 'lsills@noorstaffinggroup.com'],
+        ['Farhan Alam Ashik', 'fashik@choiceco.com', 'Payroll Coordinator', 'Nahin Zaman', 'nzaman@choiceco.com'],
+        ['Faria Khanam', 'fkhanam@noorstaffing.com', 'Benefits Coordinator', 'Pui Chiu', 'pchiu@noorstaffing.com'],
+        ['Fariha Tasnim Efa', 'ftasnim@noorstaffing.com', 'Recruiter', 'Joshua Albucker', 'jalbucker@noorstaffing.com'],
+        ['Fatema Jahan Lubna', 'klubna@noorstaffing.com', 'Compliance Assistant', 'Caleb Lewis', 'clewis@noorstaffing.com'],
+        ['Fatin Mallick', 'fmallick@noorstaffing.com', 'Sr. Travel Healthcare Recruiter', 'Rafsan Ehsan', 'rehsan@noorstaffing.com'],
+        ['FAYAZ BIN AMIN', 'famin@noorstaffing.com', 'Accounts Receivable Manager & Finance Coordinator', 'Deris Sefa', 'dsefa@noorstaffing.com'],
+        ['G M TOUFIQUR RAHMAN', 'toufiqur.rahman@noorstaffing.com', 'Internal Auditor', 'Caleb Lewis', 'clewis@noorstaffing.com'],
+        ['Habibur Rahman', 'habibur@globalhealthcaregroup.com', 'Senior Allied Health Recruiter', 'Laura Biodrowski', 'laura@globalhealthcaregroup.com'],
+        ['Hazera Tasnim Dana', 'htasnim@noorstaffing.com', 'Payroll Administrator', 'Shariar Khan', 'skhan@noorstaffing.com'],
+        ['Hero Clement Gomes', 'hgomes@noorstaffing.com', 'Senior Accountant', 'Shakil Ahmed', 'sahmed@noorstaffing.com'],
+        ['Irfat Zaman Nafees', 'inafees@noorstaffing.com', 'Billing Coordinator', 'Syed Sadly', 'ssadly@noorstaffing.com'],
+        ['Irin Sultana Meem', 'isultana@globalhealthcaregroup.com', 'Compliance Coordinator', 'Laura Biodrowski', 'laura@globalhealthcaregroup.com'],
+        ['Jannatun Nur Anamika', 'janamika@globalhealthcaregroup.com', 'Travel Healthcare Recruiter', 'Habibur Rahman', 'habibur@globalhealthcaregroup.com'],
+        ['Johir Rayhan Bhuiyan', 'jrayhan@globalhealthcaregroup.com', 'Compliance Specialist', 'Laura Biodrowski', 'laura@globalhealthcaregroup.com'],
+        ['JUAIRYA ASHGER KHAN', 'zkhan@choiceco.com', 'Scheduler', 'Howard Chesloff', 'hchesloff@choiceco.com'],
+        ['K. M Shariar Khan', 'skhan@noorstaffing.com', 'Senior Manager Payroll & Billing', 'Rezwan Khandaker', 'rezwan@noorstaffing.com'],
+        ['Kaniz Fatema', 'kpranty@choiceco.com', 'Payroll Coordinator', 'Nahin Zaman', 'nzaman@choiceco.com'],
+        ['Karishma Farhina', 'kfarhina@noorstaffing.com', 'Junior Product Support Specialist', 'Christopher Maldonado', 'cmaldonado@noorstaffing.com'],
+        ['Kazi Ayman Alam', 'kalam@noorstaffing.com', 'Payroll and Commissions Admin', 'Rezwan Khandaker', 'rezwan@noorstaffing.com'],
+        ['Khandoker Reazul Alam', 'ralam@choiceco.com', 'Payroll Specialist', 'Nahin Zaman', 'nzaman@choiceco.com'],
+        ['Mahadi Hasan', 'mhasan@noorstaffing.com', 'Compliance Specialist', 'Laura Biodrowski', 'laura@globalhealthcaregroup.com'],
+        ['Mansura Akter', 'makter@noorstaffing.com', 'Payroll Coordinator', 'Nafisun Srabony', 'nsrabony@noorstaffing.com'],
+        ['MD ALIF MAHABUB', 'amahabub@noorstaffing.com', 'Operations & Administrative Supervisor', 'Paul Cisar', 'pcisar@noorstaffing.com'],
+        ['Md Nawshad Chowdhury', 'nchowdhury@noorstaffing.com', 'Compliance Coordinator', 'Rolf Parrenas', 'rparrenas@noorstaffing.com'],
+        ['Md Rafi Bhuiyan', 'rbhuiyan@noorstaffing.com', 'Payroll & Billing Coordinator', 'Shariar Khan', 'skhan@noorstaffing.com'],
+        ['MD SAIED AL HASSAN BHUIYAN', 'sbhuiyan@choiceco.com', 'Payroll Coordinator', 'Nahin Zaman', 'nzaman@choiceco.com'],
+        ['MD SHAKIL AHMED', 'sahmed@noorstaffing.com', 'AP & Accounting Manager', 'Zarina Assaubayeva', 'zarina@noorinc.com'],
+        ['MD. Ahnaf Sahriar Safin', 'asahriar@restorativehealth.com', 'Payroll Specialist', 'Olena Kravchuk', 'okravchuk@noorstaffing.com'],
+        ['MD. NAHID SHARIF', 'nsharif@noorstaffing.com', 'Payroll & Commissions Lead', 'Rezwan Khandaker', 'rezwan@noorstaffing.com'],
+        ['Md. Rafsan Ehsan', 'rehsan@noorstaffing.com', 'Recruiting Manager', 'Joshua Albucker', 'jalbucker@noorstaffing.com'],
+        ['Md. Rezwan Kabir', 'rkabir@noorstaffing.com', 'Business Operations Coordinator', 'Pui Chiu', 'pchiu@noorstaffing.com'],
+        ['Md. Shariful Islam', 'sislam@noorstaffing.com', 'Payroll Coordinator', 'Nafisun Srabony', 'nsrabony@noorstaffing.com'],
+        ['Md. Tanveer Ahsan', 'tahsan@noorstaffing.com', 'Payroll Coordinator', 'Nadim Rubayet', 'nrubayet@noorstaffing.com'],
+        ['Md. Wasim Reza', 'wreza@noorstaffing.com', 'Payroll Coordinator', 'Shariar Khan', 'skhan@noorstaffing.com'],
+        ['Mehrab Hossain', 'Mhossain@noorstaffinggroup.com', 'HR Coordinator', 'Caleb Lewis', 'clewis@noorstaffing.com'],
+        ['Minarul Islam', 'mislam@noorstaffing.com', 'VP, BD Operations', 'Carlos Rodriguez', 'crodriguez@noorstaffing.com'],
+        ['Mohammad Shamsul Arefin', 'marefin@noorstaffing.com', 'Senior Accountant', 'Zarina Assaubayeva', 'zarina@noorinc.com'],
+        ['Mohsin Ahmed', 'mohsin.ahmed@noorstaffing.com', 'Payroll Coordinator', 'Shariar Khan', 'skhan@noorstaffing.com'],
+        ['Most. Nishat Zarin Haque', 'nzarin@noorstaffinggroup.com', 'Recruiter', 'Katie Yelenic', 'kyelenic@noorstaffinggroup.com'],
+        ['Mst. Zarin Tasnim', 'ztasnim@restorativehealth.com', 'Scheduler', 'Olena Kravchuk', 'okravchuk@noorstaffing.com'],
+        ['Muhaimanul Hoque Fahad', 'fhoque@choiceco.com', 'Recruiter', 'James Champlin', 'jchamplin@choiceco.com'],
+        ['Muhammad Alamgir Hossen', 'ahossen@noorstaffing.com', 'BD Office Admin', 'Shakil Ahmed', 'sahmed@noorstaffing.com'],
+        ['Munabbir Ahmmed Ayan', 'Mayan@noorstaffing.com', 'Payroll Coordinator', 'Nadim Rubayet', 'nrubayet@noorstaffing.com'],
+        ['Nadim Anjum Rubayet', 'nrubayet@noorstaffing.com', 'Senior Manager - Payroll & Billing', 'Abdul Hameedi', 'abdul@noorinc.com'],
+        ['Nafisa Ahmed', 'nahmed@globalhealthcaregroup.com', 'Operations and Recruiting Support Coordinator.', 'Laura Biodrowski', 'laura@globalhealthcaregroup.com'],
+        ['NAFISUN NAHAR SRABONY', 'nsrabony@noorstaffing.com', 'Senior Manager, Payroll & Billing', 'Abdul Hameedi', 'abdul@noorinc.com'],
+        ['Naharin Sorwat Lamia', 'nlamia@noorstaffing.com', 'Senior Recruiter/Account Manager', 'Min Filban', 'mfilban@noorstaffing.com'],
+        ['Nahian Sajjad', 'nsajjad@noorstaffing.com', 'Client Success Coordinator', 'Katie Yelenic', 'kyelenic@noorstaffinggroup.com'],
+        ['Nahin Ibn Zaman', 'nzaman@choiceco.com', 'Senior Manager, Level II - Payroll & Billing', 'Abdul Hameedi', 'abdul@noorinc.com'],
+        ['Nazmin Akther', 'nakther@noorstaffing.com', 'Administrative Assistant', 'Lindsey Cortes', 'legan@noorstaffing.com'],
+        ['Noor Shahriar Bin Islam', 'shahriar@noorstaffing.com', 'Recruiter', 'Joshua Albucker', 'jalbucker@noorstaffing.com'],
+        ['Raha Mony', 'rmony@noorstaffing.com', 'Accounts Receivable Supervisor', 'Olena Kravchuk', 'okravchuk@noorstaffing.com'],
+        ['Riyad Patwary', 'rpatwary@noorstaffing.com', 'Payroll Coordinator', 'Nadim Rubayet', 'nrubayet@noorstaffing.com'],
+        ['Rubaiya Raisa', 'rraisa@globalhealthcaregroup.com', 'Travel Healthcare Recruiter', 'Habibur Rahman', 'habibur@globalhealthcaregroup.com'],
+        ['Rubaiyat Nayeem Hasan', 'rhasan@noorstaffing.com', 'Payroll Coordinator', 'Shariar Khan', 'skhan@noorstaffing.com'],
+        ['Safkat-ul Islam Saif', 'ssaif@noorstaffing.com', 'Recruiter', 'Daniel Nadruz', 'daniel.nadruz@noorstaffing.com'],
+        ['SAMANTA ISLAM SUMONA', 'ssumona@restorativehealth.com', 'Senior Therapy Coordinator', 'Heubert Rivera', 'hrivera@choiceco.com'],
+        ['Sefat E Rasul', 'srasul@noorstaffing.com', 'AR & Cash Application Specialist', 'Tahiya Tun Noor', 'ttun@noorstaffing.com'],
+        ['Shagufa Jamin', 'sjamin@noorstaffinggroup.com', 'Recruiter', 'Laurie Sills', 'lsills@noorstaffinggroup.com'],
+        ['Shamim Ali Mullick', 'sali@noorstaffinggroup.com', 'Client Success Coordinator', 'Laurie Sills', 'lsills@noorstaffinggroup.com'],
+        ['Shamima Aktar Shanta', 'sshanta@noorstaffing.com', 'Payroll Coordinator', 'Shariar Khan', 'skhan@noorstaffing.com'],
+        ['Sheikh Saif Ahmed', 'saif.ahmed@noorstaffing.com', 'Onboarding Specialist', 'Min Filban', 'mfilban@noorstaffing.com'],
+        ['Sheuli Akter', 'sakter@noorstaffing.com', 'Payroll Coordinator', 'Nafisun Srabony', 'nsrabony@noorstaffing.com'],
+        ['Shumaia Bintee Musa', 'smusa@noorstaffing.com', 'Payroll & Billing Coordinator', 'Rezwan Khandaker', 'rezwan@noorstaffing.com'],
+        ['Sohel Rana', 'srana@noorstaffinggroup.com', "Worker's Compensation Coordinator", 'Syed Elahi', 'selahi@noorstaffinggroup.com'],
+        ['Sumaiya Jannat', 'sjannat@ghghomecare.com', 'HR Recruiter & Onboarding Specialist', 'Robert Van Gorder', 'robert@ghghomecare.com'],
+        ['Sumaya Tabassum Fida', 'stabassum@noorstaffinggroup.com', 'Client Success Coordinator', 'John Schuller', 'jschuller@noorstaffinggroup.com'],
+        ['Syed Amir Haider Ayan', 'sayan@noorstaffing.com', 'Accounts Receivable Specialist', 'Fayaz Amin', 'famin@noorstaffing.com'],
+        ['Syed Ayman Rahman', 'srahman@noorstaffing.com', 'AP Analyst', 'Shakil Ahmed', 'sahmed@noorstaffing.com'],
+        ['Syed Rakib Elahi', 'selahi@noorstaffinggroup.com', "Worker's Compensation Coordinator", 'David Giampietro', 'dgiampietro@noorstaffing.com'],
+        ['Tahira Tanjin Nahar', 'ttrisha@ghghomecare.com', 'HR Recruiter & Onboarding Specialist', 'Robert Van Gorder', 'robert@ghghomecare.com'],
+        ['Tahiya Tun Noor', 'ttun@noorstaffing.com', 'Payroll & Accounts Receivable Specialist', 'Deris Sefa', 'dsefa@noorstaffing.com'],
+        ['Tahmida Siddiqua', 'tsiddiqua@noorstaffing.com', 'Payroll & Recruiting Support', 'Shariar Khan', 'skhan@noorstaffing.com'],
+        ['Tamanna Islam', 'tamanna.islam@noorstaffing.com', 'Recruiter', 'Lindsey Cortes', 'legan@noorstaffing.com'],
+        ['TAMANNA TARIN PRAPTI', 'tprapty@noorstaffinggroup.com', 'Recruiter', 'Laurie Sills', 'lsills@noorstaffinggroup.com'],
+        ['Tanjima Hoque', 'thoque@ghghomecare.com', 'Lead Recruiter', 'Robert Van Gorder', 'robert@ghghomecare.com'],
+        ['Tanjima Musharrot', 'tmusharrot@noorstaffing.com', 'Compliance Manager', 'Laura Biodrowski', 'laura@globalhealthcaregroup.com'],
+        ['Tanjina Islam', 'tasnia@noorstaffing.com', 'Compliance Coordinator', 'Rafsan Ehsan', 'rehsan@noorstaffing.com'],
+        ['Tasfia Tamanna', 'ttamanna@restorativehealth.com', 'Accounts Receivable Specialist', 'Olena Kravchuk', 'okravchuk@noorstaffing.com'],
+        ['Tasmiha Islam', 'tislam@noorstaffing.com', 'HR Assistant', 'Pui Chiu', 'pchiu@noorstaffing.com'],
+        ['Tasnia Tabassum', 'ttabassum@noorstaffing.com', 'Payroll Coordinator', 'Nadim Rubayet', 'nrubayet@noorstaffing.com'],
+        ['Tasnim Ahmed Jarin', 'tjarin@noorstaffing.com', 'Recruiter', 'Laurie Sills', 'lsills@noorstaffinggroup.com'],
+        ['Ummey Tangim Esha', 'etangim@noorstaffing.com', 'Recruiter', 'Min Filban', 'mfilban@noorstaffing.com'],
+        ['Wasilur Rahman Nafis', 'wnafis@noorstaffing.com', 'Compliance Assistant', 'Caleb Lewis', 'clewis@noorstaffing.com'],
+        ['Kazi Mahbubur Rahman', 'krahman@noorstaffing.com', 'Accounts Receivable Specialist', 'Olena Kravchuk', 'okravchuk@noorstaffing.com'],
+        ['Jahid Hasan Sakib', 'jsakib@noorstaffing.com', 'Compliance Coordinator', 'Rafsan Ehsan', 'rehsan@noorstaffing.com'],
+        ['Md. Rayhan Ali', 'rali@noorstaffing.com', 'Software Engineer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Jaber Hasan', 'jhasan@noorstaffing.com', 'Junior Developer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Md Ashraful Hossain Alif', 'aalif@noorstaffing.com', 'Software Engineer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Tabassoom Rahman', 'tabassoom.rahman@noorstaffing.com', 'Junior Developer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Md Sayeeduzzaman', 'sayeeduzzaman@noorstaffing.com', 'Mobile Apps Developer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Kazi Md Istiyak Hossain', 'khossain@noorstaffing.com', 'Software Engineer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Shahriar Azam Khan', 'shahriar.khan@noorstaffing.com', 'Software Engineer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Arafat Hossain', 'ahossain@noorstaffing.com', 'Software Engineer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Md. Rokon', 'rokon@noorstaffing.com', 'Software Engineer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Sharmin Sultana Shampa', 'sshampa@noorstaffing.com', 'Junior Developer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Moinul Islam', 'moinul.islam@noorstaffing.com', 'Junior Developer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Atickullah Khan Fahim', 'afahim@noorstaffing.com', 'Software Engineer', 'Tony Ahmed', 'tahmed@noorstaffing.com'],
+        ['Amina Islam', 'amina.islam@noorstaffing.com', 'AP & Accounting Specialist', 'Zarina Assaubayeva', 'zarina@noorinc.com'],
+        ['Naurin Ahmed', 'naurin.ahmed@noorstaffing.com', 'Accounts Receivable Specialist', 'Fayaz Amin', 'famin@noorstaffing.com'],
+        ['Khairoon Nahar Tahin', 'ktahin@noorstaffing.com', 'Business Operations Coordinator', 'Pui Chiu', 'pui@noorstaffing.com'],
+        ['Abdullaha Al Mushfique Reza', 'areza@diversity-services.com', 'Recruiting & Candidate Support Specialist', 'Janelly Ysabel-Fernandez', 'janelly@diversity-services.com'],
+        ['Abu Hena Mostofa', 'amostofa@flatrate.com', 'Billing & Payroll Specialist', 'Raymonda Mettry', 'raymonda.mettry@noorstaffinggroup.com'],
     ];
 
     public function run(EmployeeLifecycleService $lifecycleService): void
@@ -215,11 +161,50 @@ class ImportEmployeeManagersSeeder extends Seeder
                 'updated_at' => now('UTC'),
             ]));
 
-        // Build normalized name -> employment_id index of all existing employees
-        $empByName = $this->buildEmployeeNameIndex();
-        $assignedCount = 0;
+        // Build lookup indexes by email and normalized full name
+        $empByEmail = [];
+        $empByName = [];
+
+        $existingRows = DB::table('employments')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->leftJoin('users', 'users.person_id', '=', 'persons.id')
+            ->whereNull('employments.deleted_at')
+            ->select(['employments.id', 'persons.first_name', 'persons.last_name', 'users.email'])
+            ->get();
+
+        foreach ($existingRows as $r) {
+            $empId = (int) $r->id;
+            if (! empty($r->email)) {
+                $empByEmail[strtolower(trim((string) $r->email))] = $empId;
+            }
+            $norm = $this->normalizeName(trim($r->first_name . ' ' . ($r->last_name ?? '')));
+            if ($norm !== '') {
+                $empByName[$norm] = $empId;
+            }
+        }
+
+        // Canonicalize manager email aliases
+        $normalizeMgrEmail = static function (string $email): string {
+            $e = strtolower(trim($email));
+            if ($e === 'pui@noorstaffing.com') {
+                return 'pchiu@noorstaffing.com';
+            }
+            if ($e === 'desafa@noorstaffing.com') {
+                return 'dsefa@noorstaffing.com';
+            }
+
+            return $e;
+        };
+
+        $validManagerEmails = [];
+        foreach (self::TRACKER_ROWS as [, , , , $rawMgrEmail]) {
+            $validManagerEmails[$normalizeMgrEmail($rawMgrEmail)] = true;
+        }
+
+        $linkedCount = 0;
         $createdManagers = 0;
-        $unmatched = [];
+        $titlesUpdated = 0;
+        $warnings = [];
 
         DB::transaction(function () use (
             $lifecycleService,
@@ -229,17 +214,58 @@ class ImportEmployeeManagersSeeder extends Seeder
             $opsDeptId,
             $ftTypeId,
             $mgrPositionId,
+            $normalizeMgrEmail,
+            $validManagerEmails,
+            &$empByEmail,
             &$empByName,
-            &$assignedCount,
+            &$linkedCount,
             &$createdManagers,
-            &$unmatched
+            &$titlesUpdated,
+            &$warnings
         ): void {
-            foreach (self::EMPLOYEE_MANAGER_PAIRS as [$rawEmpName, $rawMgrString]) {
-                $empId = $this->resolveEmployeeId($rawEmpName, $empByName);
+            // 1. Clean up any stray US managers from earlier text import that are NOT in the Excel tracker
+            $strayUsEmps = DB::table('employments')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->leftJoin('users', 'users.person_id', '=', 'persons.id')
+                ->where('employments.legal_entity_id', (int) $usEntity->id)
+                ->where('employments.employee_number', '>=', '100118')
+                ->select(['employments.id as emp_id', 'persons.id as person_id', 'users.id as user_id', 'users.email'])
+                ->get();
+
+            foreach ($strayUsEmps as $s) {
+                $email = strtolower(trim((string) ($s->email ?? '')));
+                if ($email === '' || ! isset($validManagerEmails[$email])) {
+                    DB::table('assignment_managers')->where('manager_employment_id', (int) $s->emp_id)->delete();
+                    DB::table('employee_assignments')->where('employment_id', (int) $s->emp_id)->delete();
+                    DB::table('employment_numbers')->where('employment_id', (int) $s->emp_id)->delete();
+                    DB::table('employee_status_history')->where('employment_id', (int) $s->emp_id)->delete();
+                    DB::table('employments')->where('id', (int) $s->emp_id)->delete();
+                    if ($s->user_id !== null) {
+                        DB::table('user_roles')->where('user_id', (int) $s->user_id)->delete();
+                        DB::table('users')->where('id', (int) $s->user_id)->delete();
+                    }
+                    if ($s->person_id !== null) {
+                        DB::table('persons')->where('id', (int) $s->person_id)->delete();
+                    }
+                }
+            }
+
+            // 2. Clear existing reporting lines so only exact Excel reporting lines exist
+            DB::table('assignment_managers')->delete();
+
+            // 3. Process all 115 rows from Excel tracker
+            foreach (self::TRACKER_ROWS as [$empName, $rawEmpEmail, $rawTitle, $mgrName, $rawMgrEmail]) {
+                $empEmail = strtolower(trim($rawEmpEmail));
+                $mgrEmail = $normalizeMgrEmail($rawMgrEmail);
+
+                $empId = $empByEmail[$empEmail] ?? $this->resolveByName($empName, $empByName);
                 if ($empId === null) {
-                    $unmatched[] = "Employee not found: {$rawEmpName}";
+                    $warnings[] = "Employee not found: {$empName} ({$empEmail})";
                     continue;
                 }
+
+                // Sync exact work email on User & Person Contact if needed
+                $this->syncEmployeeEmail($empId, $empEmail);
 
                 $assignment = DB::table('employee_assignments')
                     ->where('employment_id', $empId)
@@ -248,97 +274,107 @@ class ImportEmployeeManagersSeeder extends Seeder
                     ->first();
 
                 if ($assignment === null) {
-                    $unmatched[] = "Active assignment missing for: {$rawEmpName}";
+                    $warnings[] = "Active assignment missing for: {$empName}";
                     continue;
                 }
 
-                $managerNames = $this->splitManagerNames($rawMgrString);
-                foreach ($managerNames as $idx => $singleMgrName) {
-                    $mgrEmpId = $this->resolveOrCreateManagerEmployment(
-                        $singleMgrName,
-                        $empByName,
-                        $lifecycleService,
-                        $actorUserId,
-                        (int) $usEntity->id,
-                        $usBranchId,
-                        $opsDeptId,
-                        $ftTypeId,
-                        $mgrPositionId,
-                        $createdManagers
-                    );
-
-                    if ($mgrEmpId === null) {
-                        $unmatched[] = "Manager could not be resolved: {$singleMgrName} (for {$rawEmpName})";
-                        continue;
+                // Sync exact Job Title from Excel
+                $title = trim($rawTitle);
+                if ($title !== '') {
+                    $posId = $this->findOrCreateJobPosition($title, (int) $assignment->legal_entity_id, (int) $assignment->department_id);
+                    if ((int) $assignment->job_position_id !== $posId) {
+                        DB::table('employee_assignments')->where('id', (int) $assignment->id)->update([
+                            'job_position_id' => $posId,
+                            'updated_at' => now('UTC'),
+                        ]);
+                        $titlesUpdated++;
                     }
-
-                    $reportingType = $idx === 0 ? 'primary' : 'dotted_line';
-                    $effectiveFrom = (string) ($assignment->effective_from ?? now('UTC')->toDateString());
-                    $now = now('UTC');
-
-                    DB::table('assignment_managers')->updateOrInsert(
-                        [
-                            'employee_assignment_id' => (int) $assignment->id,
-                            'manager_employment_id' => $mgrEmpId,
-                            'reporting_type' => $reportingType,
-                        ],
-                        [
-                            'effective_from' => $effectiveFrom,
-                            'effective_to' => null,
-                            'updated_at' => $now,
-                            'created_at' => $now,
-                        ]
-                    );
-
-                    $this->ensureManagerRole($mgrEmpId);
-                    $assignedCount++;
                 }
+
+                // Resolve Manager (internal BD employee or external US/Group manager)
+                $mgrEmpId = $empByEmail[$mgrEmail] ?? $this->resolveByName($mgrName, $empByName);
+                if ($mgrEmpId === null) {
+                    $nameParts = preg_split('/\s+/', trim($mgrName)) ?: [$mgrName];
+                    $firstName = array_shift($nameParts) ?? $mgrName;
+                    $lastName = $nameParts !== [] ? implode(' ', $nameParts) : null;
+
+                    $createdEmp = $lifecycleService->hireEmployee([
+                        'first_name' => $firstName,
+                        'last_name' => $lastName,
+                        'work_email' => $mgrEmail,
+                        'create_user_account' => true,
+                        'is_manager' => true,
+                        'legal_entity_id' => (int) $usEntity->id,
+                        'employee_number' => $this->nextSequentialEmployeeNumber(),
+                        'employment_type_id' => $ftTypeId,
+                        'hire_date' => '2025-01-01',
+                        'branch_id' => $usBranchId,
+                        'department_id' => $opsDeptId,
+                        'job_position_id' => $mgrPositionId,
+                    ], $actorUserId);
+
+                    $mgrEmpId = (int) $createdEmp->id;
+                    $empByEmail[$mgrEmail] = $mgrEmpId;
+                    $empByName[$this->normalizeName($mgrName)] = $mgrEmpId;
+                    $createdManagers++;
+                }
+
+                if ($mgrEmpId === $empId) {
+                    continue;
+                }
+
+                DB::table('assignment_managers')->insert([
+                    'employee_assignment_id' => (int) $assignment->id,
+                    'manager_employment_id' => $mgrEmpId,
+                    'reporting_type' => 'primary',
+                    'effective_from' => (string) ($assignment->effective_from ?? '2025-01-01'),
+                    'effective_to' => null,
+                    'created_at' => now('UTC'),
+                    'updated_at' => now('UTC'),
+                ]);
+
+                $this->ensureManagerRole($mgrEmpId);
+                $linkedCount++;
             }
         });
 
-        $this->command?->info("Manager import complete: {$assignedCount} reporting line(s) linked, {$createdManagers} US/Group manager profile(s) created.");
-        foreach ($unmatched as $warn) {
-            $this->command?->warn($warn);
+        $this->command?->info("Excel Tracker sync complete: {$linkedCount}/115 primary reporting lines linked, {$titlesUpdated} job titles synced, {$createdManagers} US/Group managers ensured.");
+        foreach ($warnings as $w) {
+            $this->command?->warn($w);
         }
-    }
-
-    /**
-     * @return array<string, int>
-     */
-    private function buildEmployeeNameIndex(): array
-    {
-        $rows = DB::table('employments')
-            ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->whereNull('employments.deleted_at')
-            ->select(['employments.id', 'persons.first_name', 'persons.last_name'])
-            ->get();
-
-        $index = [];
-        foreach ($rows as $row) {
-            $full = trim($row->first_name . ' ' . ($row->last_name ?? ''));
-            $norm = $this->normalizeName($full);
-            $index[$norm] = (int) $row->id;
-        }
-
-        return $index;
     }
 
     /**
      * @param array<string, int> $empByName
      */
-    private function resolveEmployeeId(string $rawName, array $empByName): ?int
+    private function resolveByName(string $rawName, array $empByName): ?int
     {
         $norm = $this->normalizeName($rawName);
         if (isset($empByName[$norm])) {
             return $empByName[$norm];
         }
 
-        // Handle "CHY MD ZABER AL NAHIAN" -> "Zaber Al Nahian"
-        if (str_contains($norm, 'zaber al nahian') && isset($empByName['zaber al nahian'])) {
-            return $empByName['zaber al nahian'];
+        // Exact known spelling variants in the Excel tracker vs initial CSV
+        $aliases = [
+            'tanjina islam' => 'tasnia islam',
+            'shahriar azam khan' => 'md shahriar azam khan',
+            'arafat hossain' => 'md arafat hossain nipu',
+            'jahid hasan sakib' => 'md jahid hasan sakib',
+            'tamanna islam' => 'tamanna raisa islam',
+            'shakil ahmed' => 'md shakil ahmed',
+            'shariar khan' => 'k m shariar khan',
+            'nadim rubayet' => 'nadim anjum rubayet',
+            'nafisun srabony' => 'nafisun nahar srabony',
+            'nahin zaman' => 'nahin ibn zaman',
+            'rafsan ehsan' => 'md rafsan ehsan',
+            'fayaz amin' => 'fayaz bin amin',
+            'syed elahi' => 'syed rakib elahi',
+        ];
+
+        if (isset($aliases[$norm]) && isset($empByName[$aliases[$norm]])) {
+            return $empByName[$aliases[$norm]];
         }
 
-        // Suffix/token match fallback
         foreach ($empByName as $existingNorm => $id) {
             if (str_ends_with($existingNorm, $norm) || str_ends_with($norm, $existingNorm)) {
                 return $id;
@@ -348,108 +384,50 @@ class ImportEmployeeManagersSeeder extends Seeder
         return null;
     }
 
-    /**
-     * Split strings like "Rob and Amanda Van Gorder" or "Laurie Sills & Katie Yelenic".
-     *
-     * @return array<int, string>
-     */
-    private function splitManagerNames(string $raw): array
+    private function findOrCreateJobPosition(string $title, int $legalEntityId, int $departmentId): int
     {
-        $trimmed = trim($raw);
-        if (strcasecmp($trimmed, 'Rob and Amanda Van Gorder') === 0) {
-            return ['Robert Van Gorder', 'Amanda Van Gorder'];
+        $existingId = DB::table('job_positions')
+            ->whereNull('deleted_at')
+            ->whereRaw('LOWER(title) = ?', [strtolower($title)])
+            ->value('id');
+
+        if ($existingId !== null) {
+            return (int) $existingId;
         }
 
-        $parts = preg_split('/\s+(?:and|&)\s+/i', $trimmed) ?: [$trimmed];
-
-        return array_values(array_filter(array_map('trim', $parts), static fn(string $s): bool => $s !== ''));
+        return (int) DB::table('job_positions')->insertGetId([
+            'uuid' => (string) Str::uuid(),
+            'legal_entity_id' => $legalEntityId,
+            'department_id' => $departmentId,
+            'code' => 'POS-' . strtoupper(Str::random(6)),
+            'title' => $title,
+            'headcount_limit' => 100,
+            'status' => 'active',
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
     }
 
-    /**
-     * @param array<string, int> $empByName
-     */
-    private function resolveOrCreateManagerEmployment(
-        string $rawMgrName,
-        array &$empByName,
-        EmployeeLifecycleService $lifecycleService,
-        int $actorUserId,
-        int $usEntityId,
-        int $usBranchId,
-        int $opsDeptId,
-        int $ftTypeId,
-        int $mgrPositionId,
-        int &$createdManagers
-    ): ?int {
-        $norm = $this->normalizeName($rawMgrName);
+    private function syncEmployeeEmail(int $employmentId, string $email): void
+    {
+        $personId = DB::table('employments')->where('id', $employmentId)->value('person_id');
+        if ($personId === null) {
+            return;
+        }
 
-        // 1. Check internal BD aliases first (Shakil Ahmed, Tahiya Tun, Fayaz Amin, Habibur Rahman)
-        if (isset(self::INTERNAL_MANAGER_ALIASES[$norm])) {
-            $targetNorm = self::INTERNAL_MANAGER_ALIASES[$norm];
-            if (isset($empByName[$targetNorm])) {
-                return $empByName[$targetNorm];
+        $user = DB::table('users')->where('person_id', (int) $personId)->first();
+        if ($user !== null && strtolower((string) $user->email) !== $email) {
+            $emailInUse = DB::table('users')
+                ->whereRaw('LOWER(email) = ?', [$email])
+                ->where('id', '!=', (int) $user->id)
+                ->exists();
+            if (! $emailInUse) {
+                DB::table('users')->where('id', (int) $user->id)->update([
+                    'email' => $email,
+                    'updated_at' => now('UTC'),
+                ]);
             }
         }
-
-        // 2. Check existing employments by normalized name
-        if (isset($empByName[$norm])) {
-            return $empByName[$norm];
-        }
-
-        // 3. Look up in MANAGER_DIRECTORY
-        $dirEntry = self::MANAGER_DIRECTORY[$norm] ?? null;
-        if ($dirEntry === null) {
-            return null;
-        }
-
-        $canonicalNorm = $this->normalizeName($dirEntry['name']);
-        if (isset($empByName[$canonicalNorm])) {
-            return $empByName[$canonicalNorm];
-        }
-
-        // 4. Check if user already exists by work email
-        $existingUser = DB::table('users')
-            ->whereRaw('LOWER(email) = ?', [strtolower($dirEntry['email'])])
-            ->first();
-
-        if ($existingUser !== null && $existingUser->person_id !== null) {
-            $existingEmpId = DB::table('employments')
-                ->where('person_id', (int) $existingUser->person_id)
-                ->whereNull('deleted_at')
-                ->value('id');
-            if ($existingEmpId !== null) {
-                $empByName[$canonicalNorm] = (int) $existingEmpId;
-                $empByName[$norm] = (int) $existingEmpId;
-
-                return (int) $existingEmpId;
-            }
-        }
-
-        // 5. Create US/Group Manager Employment profile cleanly
-        $nameParts = preg_split('/\s+/', trim($dirEntry['name'])) ?: [$dirEntry['name']];
-        $firstName = array_shift($nameParts) ?? $dirEntry['name'];
-        $lastName = $nameParts !== [] ? implode(' ', $nameParts) : null;
-
-        $empNumber = $this->nextSequentialEmployeeNumber();
-        $employment = $lifecycleService->hireEmployee([
-            'first_name' => $firstName,
-            'last_name' => $lastName,
-            'work_email' => strtolower($dirEntry['email']),
-            'create_user_account' => true,
-            'is_manager' => true,
-            'legal_entity_id' => $usEntityId,
-            'employee_number' => $empNumber,
-            'employment_type_id' => $ftTypeId,
-            'hire_date' => '2025-01-01',
-            'branch_id' => $usBranchId,
-            'department_id' => $opsDeptId,
-            'job_position_id' => $mgrPositionId,
-        ], $actorUserId);
-
-        $empByName[$canonicalNorm] = (int) $employment->id;
-        $empByName[$norm] = (int) $employment->id;
-        $createdManagers++;
-
-        return (int) $employment->id;
     }
 
     private function nextSequentialEmployeeNumber(): string
