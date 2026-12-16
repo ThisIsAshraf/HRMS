@@ -65,10 +65,10 @@ const perPage = 15;
 const branchPalette = ['#d97706', '#15803d', '#b91c1c', '#6d28d9', '#0369a1', '#0f766e'];
 
 const templateLabels: Record<string, string> = {
-    executive_pill: 'Executive Portrait & Pill Tree',
-    corporate_banner: 'Corporate Banner & Portrait Plaques',
-    horizontal_pill: 'Horizontal Pill & Color-Coded Branches',
-    department: 'Department Matrix Columns',
+    executive_pill: '1. Executive Portrait & Pill Tree',
+    corporate_banner: '2. Corporate Banner & Portrait Plaques',
+    horizontal_pill: '3. Horizontal Pill & Color-Coded Branches',
+    department: '4. Department Matrix Columns',
 };
 
 const nodeMap = computed(() => {
@@ -124,15 +124,27 @@ const managersList = computed(() => {
         .sort((a, b) => a.full_name.localeCompare(b.full_name));
 });
 
+// Top-level managers who have at least 1 direct report (prevents solo unassigned staff from showing as fake "Managers")
 const rootNodes = computed(() => {
     if (selectedRootManagerId.value) {
         const root = nodeMap.value.get(Number(selectedRootManagerId.value));
         return root ? [root] : [];
     }
     const visibleIds = new Set(filteredNodes.value.map((n) => n.id));
-    return filteredNodes.value.filter(
-        (n) => n.primary_manager_id === null || !visibleIds.has(n.primary_manager_id)
-    );
+    return filteredNodes.value.filter((n) => {
+        const isTopOfVisible = n.primary_manager_id === null || !visibleIds.has(n.primary_manager_id);
+        const hasReports = (childrenByManager.value.get(n.id)?.length ?? 0) > 0;
+        return isTopOfVisible && (hasReports || searchQuery.value.trim() !== '');
+    });
+});
+
+const unassignedEmployees = computed(() => {
+    const visibleIds = new Set(filteredNodes.value.map((n) => n.id));
+    return filteredNodes.value.filter((n) => {
+        const hasNoMgr = n.primary_manager_id === null || !visibleIds.has(n.primary_manager_id);
+        const hasNoReports = (childrenByManager.value.get(n.id)?.length ?? 0) === 0;
+        return hasNoMgr && hasNoReports;
+    });
 });
 
 const totalPages = computed(() => Math.max(1, Math.ceil(rootNodes.value.length / perPage)));
@@ -281,8 +293,8 @@ const secondaryNames = (node: OrgNode): string[] => {
                         <div class="flex flex-wrap items-center gap-2 text-xs text-slate-600">
                             <Badge variant="secondary">{{ filteredNodes.length }} People</Badge>
                             <Badge variant="outline">{{ managersList.length }} Managers</Badge>
-                            <span class="text-slate-400">
-                                Configured Visual Template: <strong>{{ templateLabels[chartConfig.template] || 'Executive Portrait & Pill Tree' }}</strong>
+                            <span class="text-slate-500">
+                                Active Template: <strong>{{ templateLabels[chartConfig.template] || '1. Executive Portrait & Pill Tree' }}</strong>
                             </span>
                         </div>
 
@@ -315,18 +327,21 @@ const secondaryNames = (node: OrgNode): string[] => {
                 </CardContent>
             </Card>
 
-            <!-- GENERATED VISUAL ORG CHART (Renders using the template selected in Site Settings) -->
+            <!-- GENERATED VISUAL ORG CHART -->
             <div v-if="visualChartGenerated" class="space-y-4">
-                <div class="flex items-center justify-between bg-slate-900 text-white px-4 py-2.5 rounded-lg text-xs">
+                <div
+                    class="flex flex-wrap items-center justify-between gap-2 text-white px-4 py-2.5 rounded-lg text-xs"
+                    :style="{ backgroundColor: chartConfig.card_accent_color }"
+                >
                     <span>
                         Generated Visual Org Chart — Template: <strong>{{ templateLabels[chartConfig.template] }}</strong>
                     </span>
-                    <div class="flex items-center gap-2">
-                        <a :href="`/organization/org-chart/export/pdf${exportQueryString}`" class="underline hover:text-sky-300">Download PDF</a>
+                    <div class="flex items-center gap-3">
+                        <a :href="`/organization/org-chart/export/pdf${exportQueryString}`" class="underline font-medium">Download PDF</a>
                         <span>·</span>
-                        <a :href="`/organization/org-chart/export/excel${exportQueryString}`" class="underline hover:text-sky-300">Download Excel</a>
+                        <a :href="`/organization/org-chart/export/excel${exportQueryString}`" class="underline font-medium">Download Excel</a>
                         <span>·</span>
-                        <button type="button" class="underline hover:text-amber-300" @click="visualChartGenerated = false">Back to Default View</button>
+                        <button type="button" class="underline font-medium" @click="visualChartGenerated = false">Back to Default View</button>
                     </div>
                 </div>
 
@@ -334,7 +349,7 @@ const secondaryNames = (node: OrgNode): string[] => {
                 <div
                     v-if="chartConfig.template === 'executive_pill'"
                     class="rounded-xl p-6 md:p-8 border space-y-8"
-                    :style="{ backgroundColor: chartConfig.canvas_bg_color === '#f8fafc' ? '#2c4d3e' : chartConfig.canvas_bg_color }"
+                    :style="{ backgroundColor: chartConfig.card_accent_color }"
                 >
                     <div class="text-center text-white space-y-1">
                         <p class="text-xs tracking-widest uppercase opacity-80">{{ chartConfig.subtitle }}</p>
@@ -344,7 +359,7 @@ const secondaryNames = (node: OrgNode): string[] => {
                     <div
                         v-for="root in paginatedRootNodes"
                         :key="root.id"
-                        class="rounded-2xl border border-white/20 bg-white/5 p-6 flex flex-col items-center"
+                        class="rounded-2xl border border-white/25 bg-black/15 p-6 flex flex-col items-center"
                     >
                         <div class="flex flex-col items-center text-center">
                             <template v-if="chartConfig.show_photo">
@@ -356,8 +371,7 @@ const secondaryNames = (node: OrgNode): string[] => {
                                 />
                                 <div
                                     v-else
-                                    class="h-24 w-24 rounded-full border-4 border-white shadow-lg flex items-center justify-center text-white text-xl font-bold"
-                                    :style="{ backgroundColor: chartConfig.card_accent_color }"
+                                    class="h-24 w-24 rounded-full border-4 border-white shadow-lg flex items-center justify-center text-slate-900 bg-white text-xl font-bold"
                                 >
                                     {{ initials(root.full_name) }}
                                 </div>
@@ -366,17 +380,18 @@ const secondaryNames = (node: OrgNode): string[] => {
                             <div class="mt-3 px-6 py-2.5 rounded-full border border-white/40 bg-black/25 text-white shadow">
                                 <Link :href="`/employees/${root.uuid}`" class="font-bold text-sm hover:underline block">
                                     {{ root.full_name }}
+                                    <span v-if="chartConfig.show_emp_id" class="text-[11px] opacity-80 font-mono">#{{ root.employee_number }}</span>
                                 </Link>
-                                <p v-if="chartConfig.show_title" class="text-xs italic text-emerald-100/90">{{ root.job_title }}</p>
-                                <p v-if="chartConfig.show_department" class="text-[10px] uppercase tracking-wider text-emerald-200/80 mt-0.5">
+                                <p v-if="chartConfig.show_title" class="text-xs italic text-white/90">{{ root.job_title }}</p>
+                                <p v-if="chartConfig.show_department" class="text-[10px] uppercase tracking-wider text-white/75 mt-0.5">
                                     {{ root.department_name }}
                                 </p>
                             </div>
                         </div>
 
                         <template v-if="(childrenByManager.get(root.id)?.length ?? 0) > 0">
-                            <div class="w-0.5 h-6 bg-white/40" />
-                            <div class="w-full border-t border-white/30 pt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+                            <div class="w-0.5 h-6 bg-white/50" />
+                            <div class="w-full border-t border-white/35 pt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
                                 <div
                                     v-for="child in childrenByManager.get(root.id)"
                                     :key="child.id"
@@ -391,7 +406,7 @@ const secondaryNames = (node: OrgNode): string[] => {
                                         />
                                         <div
                                             v-else
-                                            class="h-16 w-16 rounded-full border-2 border-white shadow flex items-center justify-center text-white font-bold text-sm bg-slate-800"
+                                            class="h-16 w-16 rounded-full border-2 border-white shadow flex items-center justify-center text-slate-900 bg-white font-bold text-sm"
                                         >
                                             {{ initials(child.full_name) }}
                                         </div>
@@ -401,10 +416,10 @@ const secondaryNames = (node: OrgNode): string[] => {
                                         <Link :href="`/employees/${child.uuid}`" class="font-semibold text-xs hover:underline block truncate">
                                             {{ child.full_name }}
                                         </Link>
-                                        <p v-if="chartConfig.show_title" class="text-[11px] italic text-emerald-100/85 truncate">
+                                        <p v-if="chartConfig.show_title" class="text-[11px] italic text-white/85 truncate">
                                             {{ child.job_title }}
                                         </p>
-                                        <p v-if="chartConfig.show_department" class="text-[10px] text-emerald-200/75 truncate">
+                                        <p v-if="chartConfig.show_department" class="text-[10px] text-white/75 truncate">
                                             {{ child.department_name }}
                                         </p>
                                     </div>
@@ -416,16 +431,24 @@ const secondaryNames = (node: OrgNode): string[] => {
 
                 <!-- Template 2: Corporate Banner & Portrait Plaques -->
                 <div v-else-if="chartConfig.template === 'corporate_banner'" class="rounded-xl overflow-hidden border shadow-sm bg-white">
-                    <div class="p-6 md:p-8 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4" style="background-color: #0c3b4e;">
+                    <div
+                        class="p-6 md:p-8 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+                        :style="{ backgroundColor: chartConfig.card_accent_color }"
+                    >
                         <div>
                             <h2 class="text-2xl md:text-3xl font-serif font-bold tracking-tight">{{ chartConfig.headline }}</h2>
-                            <p class="text-sky-200 text-sm italic mt-1">{{ chartConfig.subtitle }}</p>
+                            <p class="text-white/85 text-sm italic mt-1">{{ chartConfig.subtitle }}</p>
                         </div>
                         <img v-if="siteCfg.logo_url" :src="siteCfg.logo_url" alt="Logo" class="h-10 object-contain bg-white/95 px-3 py-1 rounded" />
                     </div>
 
                     <div class="p-6 md:p-8 space-y-6" :style="{ backgroundColor: chartConfig.canvas_bg_color }">
-                        <div v-for="root in paginatedRootNodes" :key="root.id" class="rounded-2xl p-6 text-white shadow-md" style="background-color: #166580;">
+                        <div
+                            v-for="root in paginatedRootNodes"
+                            :key="root.id"
+                            class="rounded-2xl p-6 text-white shadow-md"
+                            :style="{ backgroundColor: chartConfig.card_accent_color }"
+                        >
                             <div class="flex flex-col items-center text-center">
                                 <template v-if="chartConfig.show_photo">
                                     <img v-if="root.has_photo && root.photo_url" :src="root.photo_url" :alt="root.full_name" class="h-24 w-24 rounded-full object-cover border-4 border-white shadow-md" />
@@ -434,15 +457,21 @@ const secondaryNames = (node: OrgNode): string[] => {
                                     </div>
                                 </template>
                                 <div class="mt-2 bg-white text-slate-900 px-6 py-1.5 rounded shadow font-serif font-bold text-sm">
-                                    <Link :href="`/employees/${root.uuid}`" class="hover:underline">{{ root.full_name }}</Link>
+                                    <Link :href="`/employees/${root.uuid}`" class="hover:underline">
+                                        {{ root.full_name }}
+                                        <span v-if="chartConfig.show_emp_id" class="text-xs font-mono text-slate-500">#{{ root.employee_number }}</span>
+                                    </Link>
                                 </div>
-                                <p v-if="chartConfig.show_title" class="text-xs text-sky-100 mt-1.5 font-medium">{{ root.job_title }}</p>
-                                <p v-if="chartConfig.show_department" class="text-[11px] text-sky-200/90">{{ root.department_name }}</p>
+                                <p v-if="chartConfig.show_title" class="text-xs text-white/95 mt-1.5 font-medium">{{ root.job_title }}</p>
+                                <p v-if="chartConfig.show_department" class="text-[11px] text-white/80">{{ root.department_name }}</p>
+                                <span v-if="chartConfig.show_report_count && (childrenByManager.get(root.id)?.length ?? 0) > 0" class="mt-1.5 inline-block px-2.5 py-0.5 rounded-full bg-black/25 text-[11px]">
+                                    {{ childrenByManager.get(root.id)?.length }} Direct Reports
+                                </span>
                             </div>
 
                             <template v-if="(childrenByManager.get(root.id)?.length ?? 0) > 0">
-                                <div class="mx-auto w-0.5 h-6 bg-white/70 mt-2" />
-                                <div class="border-t-2 border-white/70 pt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+                                <div class="mx-auto w-0.5 h-6 bg-white/75 mt-2" />
+                                <div class="border-t-2 border-white/75 pt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
                                     <div v-for="child in childrenByManager.get(root.id)" :key="child.id" class="flex flex-col items-center text-center">
                                         <template v-if="chartConfig.show_photo">
                                             <img v-if="child.has_photo && child.photo_url" :src="child.photo_url" :alt="child.full_name" class="h-16 w-16 rounded-full object-cover border-2 border-white shadow" />
@@ -450,11 +479,11 @@ const secondaryNames = (node: OrgNode): string[] => {
                                                 {{ initials(child.full_name) }}
                                             </div>
                                         </template>
-                                        <div class="mt-2 w-full bg-sky-200 text-slate-900 px-3 py-1.5 rounded shadow-sm font-serif font-bold text-xs truncate">
+                                        <div class="mt-2 w-full bg-white/95 text-slate-900 px-3 py-1.5 rounded shadow-sm font-serif font-bold text-xs truncate">
                                             <Link :href="`/employees/${child.uuid}`" class="hover:underline">{{ child.full_name }}</Link>
                                         </div>
-                                        <p v-if="chartConfig.show_title" class="text-[11px] italic text-sky-100 mt-1">{{ child.job_title }}</p>
-                                        <p v-if="chartConfig.show_department" class="text-[10px] text-sky-200/80">{{ child.department_name }}</p>
+                                        <p v-if="chartConfig.show_title" class="text-[11px] italic text-white/90 mt-1">{{ child.job_title }}</p>
+                                        <p v-if="chartConfig.show_department" class="text-[10px] text-white/75">{{ child.department_name }}</p>
                                     </div>
                                 </div>
                             </template>
@@ -536,7 +565,6 @@ const secondaryNames = (node: OrgNode): string[] => {
                     </Card>
                 </div>
 
-                <!-- Pagination for Visual Chart -->
                 <div v-if="chartConfig.template !== 'department' && totalPages > 1" class="flex items-center justify-between bg-white px-4 py-3 rounded-lg border text-xs">
                     <span>Page {{ currentPage }} of {{ totalPages }} ({{ rootNodes.length }} Top-Level Managers)</span>
                     <div class="flex items-center gap-2">
@@ -549,7 +577,7 @@ const secondaryNames = (node: OrgNode): string[] => {
             <!-- DEFAULT VIEW: Clean Interactive Reporting Hierarchy Tree -->
             <div v-else-if="viewMode === 'tree'" class="space-y-4">
                 <div v-if="paginatedRootNodes.length === 0" class="bg-white rounded-lg border p-10 text-center text-sm text-slate-500">
-                    No employees or managers match the selected filters.
+                    No reporting trees match the selected filters.
                 </div>
 
                 <div
@@ -707,6 +735,17 @@ const secondaryNames = (node: OrgNode): string[] => {
                         <Button size="sm" variant="outline" :disabled="currentPage <= 1" @click="currentPage--">Previous</Button>
                         <Button size="sm" variant="outline" :disabled="currentPage >= totalPages" @click="currentPage++">Next</Button>
                     </div>
+                </div>
+
+                <!-- Compact Notice for Unassigned Staff (No Manager Linked Yet) -->
+                <div v-if="unassignedEmployees.length > 0 && !selectedRootManagerId" class="bg-amber-50/70 border border-amber-200 rounded-lg p-3.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <strong>Unassigned Staff (No Manager Linked Yet):</strong>
+                        <span v-for="(u, idx) in unassignedEmployees" :key="u.id">
+                            <Link :href="`/employees/${u.uuid}`" class="underline font-medium hover:text-amber-950">{{ u.full_name }}</Link><span v-if="idx < unassignedEmployees.length - 1">, </span>
+                        </span>
+                    </div>
+                    <span class="text-[11px] text-amber-700">Click any name to assign their Primary Manager</span>
                 </div>
             </div>
 
