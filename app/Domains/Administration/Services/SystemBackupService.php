@@ -73,7 +73,7 @@ class SystemBackupService
 
         $payload = [
             'manifest' => [
-                'format' => 'enterprise-hrms-snapshot-v3',
+                'format' => 'enterprise-hrms-snapshot-v4',
                 'db_connection' => (string) config('database.default'),
                 'db_name' => (string) DB::getDatabaseName(),
                 'backup_label' => $cleanLabel,
@@ -299,6 +299,12 @@ class SystemBackupService
                     : 'public';
 
                 $relPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string) $att['path']), '/');
+
+                // Normalize legacy v3 snapshots where storage/app/private/* was scanned relative to storage/app
+                if ($disk === 'local' && str_starts_with($relPath, 'private/') && rtrim(Storage::disk('local')->path(''), '/\\') === rtrim(storage_path('app/private'), '/\\')) {
+                    $relPath = substr($relPath, strlen('private/'));
+                }
+
                 if ($relPath === '' || str_starts_with($relPath, 'backups/') || str_starts_with($relPath, 'public/')) {
                     continue;
                 }
@@ -306,15 +312,15 @@ class SystemBackupService
                 $binary = base64_decode((string) $att['base64'], true);
                 if ($binary !== false) {
                     Storage::disk($disk)->put($relPath, $binary);
-                    if ($disk === 'public') {
-                        $writtenFile = Storage::disk('public')->path($relPath);
-                        @chmod(dirname($writtenFile), 0775);
-                        @chmod($writtenFile, 0664);
-                    }
+                    $writtenFile = Storage::disk($disk)->path($relPath);
+                    @chmod(dirname($writtenFile), 0775);
+                    @chmod($writtenFile, 0664);
                     $attachmentsRestored++;
                 }
             }
         }
+
+        $this->reconcileRestoredStorageAndPhotos();
 
         // Flush cached system settings & permissions so restored branding logo, prefix, and theme appear immediately
         Cache::flush();
@@ -437,8 +443,8 @@ class SystemBackupService
     }
 
     /**
-     * Collect ALL files across both 'public' (logos, public uploads) and 'local' (private employee documents,
-     * passports, contracts, avatars, templates) disks—excluding only the 'backups/' directory itself.
+     * Collect ALL files directly from the configured 'public' and 'local' disk roots
+     * (excluding only the 'backups/' directory itself).
      *
      * @return array<int, array{disk:string,path:string,base64:string}>
      */
@@ -446,40 +452,24 @@ class SystemBackupService
     {
         $items = [];
 
-        // 1. Public disk (storage/app/public)
-        $publicRoot = storage_path('app/public');
-        if (is_dir($publicRoot)) {
-            foreach (File::allFiles($publicRoot) as $file) {
-                if ($file->getFilename() === '.gitignore') {
-                    continue;
-                }
-                $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($publicRoot))), '/');
-                $bytes = file_get_contents($file->getPathname());
-                if ($bytes !== false) {
-                    $items[] = [
-                        'disk' => 'public',
-                        'path' => $rel,
-                        'base64' => base64_encode($bytes),
-                    ];
-                }
+        foreach (['public', 'local'] as $disk) {
+            $root = rtrim(Storage::disk($disk)->path(''), '/\\');
+            if (! is_dir($root)) {
+                continue;
             }
-        }
 
-        // 2. Local private disk (storage/app — excluding public/ and backups/)
-        $localRoot = storage_path('app');
-        if (is_dir($localRoot)) {
-            foreach (File::allFiles($localRoot) as $file) {
+            foreach (File::allFiles($root) as $file) {
                 if ($file->getFilename() === '.gitignore') {
                     continue;
                 }
-                $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($localRoot))), '/');
-                if ($rel === '' || str_starts_with($rel, 'public/') || str_starts_with($rel, 'backups/')) {
+                $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($root))), '/');
+                if ($rel === '' || ($disk === 'local' && (str_starts_with($rel, 'backups/') || str_starts_with($rel, 'public/')))) {
                     continue;
                 }
                 $bytes = file_get_contents($file->getPathname());
                 if ($bytes !== false) {
                     $items[] = [
-                        'disk' => 'local',
+                        'disk' => $disk,
                         'path' => $rel,
                         'base64' => base64_encode($bytes),
                     ];
@@ -488,6 +478,73 @@ class SystemBackupService
         }
 
         return $items;
+    }
+
+    /**
+     * Ensure public/storage symlink exists and reconcile ESS avatars with persons.profile_photo_path
+     * so profile photos work immediately after a single-click restore.
+     */
+    private function reconcileRestoredStorageAndPhotos(): void
+    {
+        try {
+            $publicStorageLink = public_path('storage');
+            $targetPublicDir = storage_path('app/public');
+            if (! file_exists($publicStorageLink) && is_dir($targetPublicDir)) {
+                @symlink($targetPublicDir, $publicStorageLink);
+            }
+        } catch (Throwable) {
+            // Ignore if symlink permissions are managed at OS level
+        }
+
+        if (! Schema::hasTable('system_settings') || ! Schema::hasTable('users') || ! Schema::hasTable('persons')) {
+            return;
+        }
+
+        try {
+            $avatarSettings = DB::table('system_settings')
+                ->where('group', 'user_profile')
+                ->where('key', 'like', 'user_%_avatar')
+                ->get();
+
+            foreach ($avatarSettings as $row) {
+                $avatarRel = ltrim((string) ($row->value ?? ''), '/');
+                if ($avatarRel === '' || ! Storage::disk('public')->exists($avatarRel)) {
+                    continue;
+                }
+
+                if (! preg_match('/^user_(\d+)_avatar$/', (string) $row->key, $m)) {
+                    continue;
+                }
+
+                $user = DB::table('users')->where('id', (int) $m[1])->first();
+                if ($user === null || $user->person_id === null) {
+                    continue;
+                }
+
+                $person = DB::table('persons')->where('id', (int) $user->person_id)->first();
+                if ($person === null) {
+                    continue;
+                }
+
+                $existingPhoto = (string) ($person->profile_photo_path ?? '');
+                if ($existingPhoto !== '' && Storage::disk('local')->exists($existingPhoto)) {
+                    continue;
+                }
+
+                $ext = pathinfo($avatarRel, PATHINFO_EXTENSION) ?: 'jpg';
+                $personUuid = (string) ($person->uuid ?: $user->uuid ?: Str::uuid());
+                $privatePhotoPath = "private/photos/{$personUuid}_restored.{$ext}";
+                $bytes = Storage::disk('public')->get($avatarRel);
+                Storage::disk('local')->put($privatePhotoPath, $bytes);
+
+                DB::table('persons')->where('id', (int) $person->id)->update([
+                    'profile_photo_path' => $privatePhotoPath,
+                    'updated_at' => now('UTC'),
+                ]);
+            }
+        } catch (Throwable) {
+            // Never block restore completion
+        }
     }
 
     private function formatBytes(int $bytes): string
