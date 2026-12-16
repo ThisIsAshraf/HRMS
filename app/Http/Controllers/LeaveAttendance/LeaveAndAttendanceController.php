@@ -40,12 +40,15 @@ class LeaveAndAttendanceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+        $isManagerOnly = $this->scopeService->isManagerOnly($user);
+        $managedIds = $isManagerOnly ? $this->scopeService->managedEmploymentIds($user) : [];
+        $allowedEntityIds = $isManagerOnly ? null : $this->scopeService->allowedLegalEntityIds($user);
 
         $employments = DB::table('employments')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->whereNull('employments.deleted_at')
             ->select([
                 'employments.id',
@@ -63,7 +66,8 @@ class LeaveAndAttendanceController extends Controller
             ->join('employments', 'employments.id', '=', 'leave_requests.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('leave_types', 'leave_types.id', '=', 'leave_requests.leave_type_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select([
                 'leave_requests.*',
                 'employments.employee_number',
@@ -80,7 +84,8 @@ class LeaveAndAttendanceController extends Controller
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('leave_types', 'leave_types.id', '=', 'leave_requests.leave_type_id')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->where('leave_requests.status', 'approved')
             ->select([
                 'leave_requests.id',
@@ -101,7 +106,8 @@ class LeaveAndAttendanceController extends Controller
             ->join('employments', 'employments.id', '=', 'leave_entitlements.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('leave_types', 'leave_types.id', '=', 'leave_entitlements.leave_type_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select([
                 'leave_entitlements.*',
                 'employments.employee_number',
@@ -118,7 +124,8 @@ class LeaveAndAttendanceController extends Controller
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('leave_types', 'leave_types.id', '=', 'leave_encashments.leave_type_id')
             ->join('currencies', 'currencies.id', '=', 'leave_encashments.currency_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select([
                 'leave_encashments.*',
                 'employments.employee_number',
@@ -132,7 +139,8 @@ class LeaveAndAttendanceController extends Controller
         $attendanceRecords = DB::table('attendance_records')
             ->join('employments', 'employments.id', '=', 'attendance_records.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select([
                 'attendance_records.*',
                 'employments.employee_number',
@@ -146,7 +154,8 @@ class LeaveAndAttendanceController extends Controller
         $corrections = DB::table('attendance_corrections')
             ->join('employments', 'employments.id', '=', 'attendance_corrections.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select([
                 'attendance_corrections.*',
                 'employments.employee_number',
@@ -183,7 +192,8 @@ class LeaveAndAttendanceController extends Controller
             ->join('employments', 'employments.id', '=', 'shift_assignments.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('shifts', 'shifts.id', '=', 'shift_assignments.shift_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select([
                 'shift_assignments.id',
                 'shift_assignments.effective_from',
@@ -200,7 +210,8 @@ class LeaveAndAttendanceController extends Controller
         $overtimeRequests = DB::table('overtime_requests')
             ->join('employments', 'employments.id', '=', 'overtime_requests.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select([
                 'overtime_requests.*',
                 'employments.employee_number',
@@ -214,7 +225,8 @@ class LeaveAndAttendanceController extends Controller
                 $timesheets = DB::table('timesheets')
             ->join('employments', 'employments.id', '=', 'timesheets.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select([
                 'timesheets.*',
                 'employments.employee_number',

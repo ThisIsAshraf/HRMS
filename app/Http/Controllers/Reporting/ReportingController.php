@@ -31,7 +31,9 @@ class ReportingController extends Controller
         $user = $request->user();
         $this->scopeService->authorizePermission($user, 'reports.view');
 
-        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+        $isManagerOnly = $this->scopeService->isManagerOnly($user);
+        $managedIds = $isManagerOnly ? $this->scopeService->managedEmploymentIds($user) : [];
+        $allowedEntityIds = $isManagerOnly ? null : $this->scopeService->allowedLegalEntityIds($user);
 
         $dataset = (string) $request->query('dataset', 'employees');
         if (! array_key_exists($dataset, ReportingService::DATASETS)) {
@@ -122,7 +124,8 @@ class ReportingController extends Controller
         $headcountByCountry = DB::table('employments')
             ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
             ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->whereNull('employments.deleted_at')
             ->select(['countries.name as country_name', 'legal_entities.code as entity_code', 'legal_entities.legal_name', DB::raw('COUNT(employments.id) as headcount')])
             ->groupBy('countries.name', 'legal_entities.code', 'legal_entities.legal_name')
@@ -131,7 +134,8 @@ class ReportingController extends Controller
         $departmentBreakdown = DB::table('employee_assignments')
             ->join('departments', 'departments.id', '=', 'employee_assignments.department_id')
             ->join('employments', 'employments.id', '=', 'employee_assignments.employment_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->where('employee_assignments.is_primary', true)
             ->whereNull('employee_assignments.effective_to')
             ->select(['departments.code as department_code', 'departments.name as department_name', DB::raw('COUNT(employee_assignments.id) as staff_count')])
@@ -140,7 +144,8 @@ class ReportingController extends Controller
 
         $demographics = DB::table('persons')
             ->join('employments', 'employments.person_id', '=', 'persons.id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select([DB::raw("COALESCE(persons.gender_code, 'unspecified') as gender"), DB::raw('COUNT(persons.id) as total')])
             ->groupBy('persons.gender_code')
             ->get();
@@ -153,25 +158,29 @@ class ReportingController extends Controller
 
         $activeCount = DB::table('employments')
             ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->where('employment_statuses.code', 'active')
             ->count();
 
         $probationCount = DB::table('employments')
             ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->where('employment_statuses.code', 'probation')
             ->count();
 
         $separatedCount = DB::table('employments')
             ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->whereIn('employment_statuses.code', ['terminated', 'resigned'])
             ->count();
 
         $monthlyPayrollTotal = (float) DB::table('employee_compensations')
             ->join('employments', 'employments.id', '=', 'employee_compensations.employment_id')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->where('employee_compensations.status', 'active')
             ->sum('employee_compensations.gross_salary_amount');
 

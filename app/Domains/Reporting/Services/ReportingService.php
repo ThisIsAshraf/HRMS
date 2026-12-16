@@ -38,7 +38,9 @@ class ReportingService
      */
     public function runDataset(User $user, string $dataset, ?int $filterEntityId = null, string $search = '', ?array $selectedColumns = null): array
     {
-        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+        $isManagerOnly = $this->scopeService->isManagerOnly($user);
+        $managedIds = $isManagerOnly ? $this->scopeService->managedEmploymentIds($user) : [];
+        $allowedEntityIds = $isManagerOnly ? null : $this->scopeService->allowedLegalEntityIds($user);
         if ($filterEntityId !== null && $filterEntityId > 0) {
             $allowedEntityIds = $allowedEntityIds === null
                 ? [$filterEntityId]
@@ -56,7 +58,8 @@ class ReportingService
                 })
                 ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
                 ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNull('employments.deleted_at')
                 ->select([
                     'employments.employee_number',
@@ -102,7 +105,8 @@ class ReportingService
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
                 ->join('leave_types', 'leave_types.id', '=', 'leave_entitlements.leave_type_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
@@ -125,7 +129,8 @@ class ReportingService
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
                 ->join('leave_types', 'leave_types.id', '=', 'leave_requests.leave_type_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
@@ -146,7 +151,8 @@ class ReportingService
                 ->join('employments', 'employments.id', '=', 'attendance_records.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
@@ -189,7 +195,8 @@ class ReportingService
                 ->join('employments', 'employments.id', '=', 'performance_reviews.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
@@ -210,7 +217,8 @@ class ReportingService
                 ->join('employments', 'employments.id', '=', 'employee_certifications.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
@@ -231,7 +239,8 @@ class ReportingService
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
                 ->join('currencies', 'currencies.id', '=', 'expense_claims.currency_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'expense_claims.claim_number',
                     'employments.employee_number',
@@ -253,7 +262,8 @@ class ReportingService
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
                 ->join('document_types', 'document_types.id', '=', 'employee_documents.document_type_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNotNull('employee_documents.expiry_date')
                 ->whereNull('employee_documents.deleted_at')
                 ->select([

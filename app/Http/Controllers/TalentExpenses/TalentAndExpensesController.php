@@ -40,13 +40,16 @@ class TalentAndExpensesController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+        $isManagerOnly = $this->scopeService->isManagerOnly($user);
+        $managedIds = $isManagerOnly ? $this->scopeService->managedEmploymentIds($user) : [];
+        $allowedEntityIds = $isManagerOnly ? null : $this->scopeService->allowedLegalEntityIds($user);
 
         return Inertia::render('TalentExpenses/Index', [
             'employments' => DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNull('employments.deleted_at')
                 ->select(['employments.id', 'employments.employee_number', 'employments.legal_entity_id', 'persons.first_name', 'persons.last_name', 'legal_entities.base_currency_id'])
                 ->get(),
@@ -56,7 +59,8 @@ class TalentAndExpensesController extends Controller
                 ->join('review_cycles', 'review_cycles.id', '=', 'performance_reviews.review_cycle_id')
                 ->join('employments', 'employments.id', '=', 'performance_reviews.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select([
                     'performance_reviews.*',
                     'review_cycles.name as cycle_name',
@@ -69,7 +73,8 @@ class TalentAndExpensesController extends Controller
             'goals' => DB::table('performance_goals')
                 ->join('employments', 'employments.id', '=', 'performance_goals.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['performance_goals.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
                 ->orderByDesc('performance_goals.id')
                 ->get(),
@@ -82,21 +87,24 @@ class TalentAndExpensesController extends Controller
             'certifications' => DB::table('employee_certifications')
                 ->join('employments', 'employments.id', '=', 'employee_certifications.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['employee_certifications.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
                 ->orderByDesc('employee_certifications.id')
                 ->get(),
             'pips' => DB::table('performance_improvement_plans')
                 ->join('employments', 'employments.id', '=', 'performance_improvement_plans.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['performance_improvement_plans.*', 'employments.employee_number', 'persons.first_name'])
                 ->orderByDesc('performance_improvement_plans.id')
                 ->get(),
             'devPlans' => DB::table('employee_development_plans')
                 ->join('employments', 'employments.id', '=', 'employee_development_plans.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['employee_development_plans.*', 'employments.employee_number', 'persons.first_name'])
                 ->orderByDesc('employee_development_plans.id')
                 ->get(),
@@ -104,7 +112,8 @@ class TalentAndExpensesController extends Controller
                 ->join('skills', 'skills.id', '=', 'employee_skills.skill_id')
                 ->join('employments', 'employments.id', '=', 'employee_skills.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['employee_skills.*', 'skills.code as skill_code', 'skills.name as skill_name', 'skills.category', 'employments.employee_number', 'persons.first_name'])
                 ->orderByDesc('employee_skills.id')
                 ->get(),
@@ -112,7 +121,8 @@ class TalentAndExpensesController extends Controller
                 ->join('employments', 'employments.id', '=', 'expense_claims.employment_id')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('currencies', 'currencies.id', '=', 'expense_claims.currency_id')
-                ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
+                ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->select(['expense_claims.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name', 'currencies.code as currency_code'])
                 ->orderByDesc('expense_claims.id')
                 ->paginate($this->settingsService->perPage(), ['*'], 'claims_page')
