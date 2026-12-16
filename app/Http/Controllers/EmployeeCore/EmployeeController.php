@@ -261,9 +261,13 @@ class EmployeeController extends Controller
 
         $ftId = (int) DB::table('employment_types')->where('code', 'full_time')->value('id');
         $monthlyFreqId = (int) DB::table('pay_frequencies')->where('code', 'monthly')->value('id');
-        $imported = 0;
+        $workEmailTypeId = (int) (DB::table('contact_types')->where('code', 'work_email')->value('id') ?? 0);
+        $personalEmailTypeId = (int) (DB::table('contact_types')->where('code', 'personal_email')->value('id') ?? 0);
 
-        DB::transaction(function () use ($rows, $headers, $user, $ftId, $monthlyFreqId, &$imported): void {
+        $imported = 0;
+        $updated = 0;
+
+        DB::transaction(function () use ($rows, $headers, $user, $ftId, $monthlyFreqId, $workEmailTypeId, $personalEmailTypeId, &$imported, &$updated): void {
             foreach ($rows as $row) {
                 if (! is_array($row) || count($row) < 3) {
                     continue;
@@ -402,46 +406,134 @@ class EmployeeController extends Controller
                     $pos = (object) ['id' => $posId];
                 }
 
-                $empNumber = trim((string) ($data['employee_number'] ?? ''));
-                if ($empNumber === '') {
-                    $empNumber = $this->sequenceService->nextEmployeeNumber((int) $dept->id, (int) $entity->id);
-                }
-
                 $mgrEmpId = null;
                 if (($data['reporting_manager_emp_no'] ?? '') !== '') {
                     $mgrEmpId = DB::table('employments')
                         ->where('employee_number', $data['reporting_manager_emp_no'])
+                        ->whereNull('deleted_at')
                         ->value('id');
                 }
 
-                $isManagerFlag = in_array(strtolower($data['is_manager'] ?? ''), ['1', 'true', 'yes', 'y', 'manager'], true);
+                // Match existing employee by employee_number, work_email, or personal_email to avoid duplicates
+                $rawEmpNumber = trim((string) ($data['employee_number'] ?? ''));
+                $workEmail = strtolower(trim((string) ($data['work_email'] ?? '')));
+                $personalEmail = strtolower(trim((string) ($data['personal_email'] ?? '')));
 
-                $employment = $this->lifecycleService->hireEmployee([
-                    'first_name' => $data['first_name'],
-                    'last_name' => $data['last_name'] !== '' ? $data['last_name'] : null,
-                    'gender_code' => $data['gender_code'] !== '' ? $data['gender_code'] : null,
-                    'marital_status' => $data['marital_status'] !== '' ? $data['marital_status'] : null,
-                    'personal_email' => ($data['personal_email'] ?? '') !== '' ? $data['personal_email'] : null,
-                    'work_email' => ($data['work_email'] ?? '') !== '' ? $data['work_email'] : null,
-                    'create_user_account' => true,
-                    'is_manager' => $isManagerFlag,
-                    'legal_entity_id' => (int) $entity->id,
-                    'employee_number' => $empNumber,
-                    'employment_type_id' => $ftId,
-                    'hire_date' => $data['hire_date'] !== '' ? $data['hire_date'] : now('UTC')->toDateString(),
-                    'branch_id' => (int) $branch->id,
-                    'department_id' => (int) $dept->id,
-                    'job_position_id' => (int) $pos->id,
-                    'manager_employment_id' => $mgrEmpId !== null ? (int) $mgrEmpId : null,
-                ], $user->id);
+                $existingEmployment = null;
+                if ($rawEmpNumber !== '') {
+                    $existingEmployment = Employment::where('employee_number', $rawEmpNumber)
+                        ->whereNull('deleted_at')
+                        ->first();
+                }
+                if ($existingEmployment === null && $workEmail !== '') {
+                    $matchedPersonId = DB::table('users')
+                        ->whereRaw('LOWER(email) = ?', [$workEmail])
+                        ->whereNotNull('person_id')
+                        ->value('person_id');
+
+                    if ($matchedPersonId === null && $workEmailTypeId > 0) {
+                        $matchedPersonId = DB::table('person_contact_details')
+                            ->where('contact_type_id', $workEmailTypeId)
+                            ->whereRaw('LOWER(value) = ?', [$workEmail])
+                            ->value('person_id');
+                    }
+
+                    if ($matchedPersonId !== null) {
+                        $existingEmployment = Employment::where('person_id', (int) $matchedPersonId)
+                            ->whereNull('deleted_at')
+                            ->first();
+                    }
+                }
+                if ($existingEmployment === null && $personalEmail !== '' && $personalEmailTypeId > 0) {
+                    $matchedPersonId = DB::table('person_contact_details')
+                        ->where('contact_type_id', $personalEmailTypeId)
+                        ->whereRaw('LOWER(value) = ?', [$personalEmail])
+                        ->value('person_id');
+
+                    if ($matchedPersonId !== null) {
+                        $existingEmployment = Employment::where('person_id', (int) $matchedPersonId)
+                            ->whereNull('deleted_at')
+                            ->first();
+                    }
+                }
+
+                $isNew = $existingEmployment === null;
+
+                if ($isNew) {
+                    $empNumber = $rawEmpNumber !== ''
+                        ? $rawEmpNumber
+                        : $this->sequenceService->nextEmployeeNumber((int) $dept->id, (int) $entity->id);
+
+                    $isManagerFlag = in_array(strtolower($data['is_manager'] ?? ''), ['1', 'true', 'yes', 'y', 'manager'], true);
+
+                    $employment = $this->lifecycleService->hireEmployee([
+                        'first_name' => $data['first_name'],
+                        'last_name' => $data['last_name'] !== '' ? $data['last_name'] : null,
+                        'gender_code' => $data['gender_code'] !== '' ? $data['gender_code'] : null,
+                        'marital_status' => $data['marital_status'] !== '' ? $data['marital_status'] : null,
+                        'personal_email' => $personalEmail !== '' ? $personalEmail : null,
+                        'work_email' => $workEmail !== '' ? $workEmail : null,
+                        'create_user_account' => true,
+                        'is_manager' => $isManagerFlag,
+                        'legal_entity_id' => (int) $entity->id,
+                        'employee_number' => $empNumber,
+                        'employment_type_id' => $ftId,
+                        'hire_date' => $data['hire_date'] !== '' ? $data['hire_date'] : now('UTC')->toDateString(),
+                        'branch_id' => (int) $branch->id,
+                        'department_id' => (int) $dept->id,
+                        'job_position_id' => (int) $pos->id,
+                        'manager_employment_id' => $mgrEmpId !== null ? (int) $mgrEmpId : null,
+                    ], $user->id);
+                } else {
+                    $employment = $existingEmployment;
+                    $now = now('UTC');
+
+                    $employment->update([
+                        'legal_entity_id' => (int) $entity->id,
+                        'hire_date' => $data['hire_date'] !== '' ? $data['hire_date'] : $employment->hire_date,
+                    ]);
+
+                    $activeAssignment = DB::table('employee_assignments')
+                        ->where('employment_id', $employment->id)
+                        ->where('is_primary', true)
+                        ->whereNull('effective_to')
+                        ->first();
+
+                    if ($activeAssignment !== null) {
+                        DB::table('employee_assignments')
+                            ->where('id', $activeAssignment->id)
+                            ->update([
+                                'branch_id' => (int) $branch->id,
+                                'department_id' => (int) $dept->id,
+                                'job_position_id' => (int) $pos->id,
+                                'updated_at' => $now,
+                            ]);
+
+                        if ($mgrEmpId !== null) {
+                            DB::table('assignment_managers')->updateOrInsert(
+                                ['employee_assignment_id' => $activeAssignment->id, 'reporting_type' => 'primary'],
+                                ['manager_employment_id' => (int) $mgrEmpId, 'updated_at' => $now, 'created_at' => $now]
+                            );
+                        }
+                    }
+                }
 
                 DB::table('persons')->where('id', $employment->person_id)->update([
+                    'first_name' => $data['first_name'],
+                    'last_name' => $data['last_name'] !== '' ? $data['last_name'] : null,
                     'preferred_name' => $data['preferred_name'] !== '' ? $data['preferred_name'] : null,
+                    'gender_code' => $data['gender_code'] !== '' ? $data['gender_code'] : null,
+                    'marital_status' => $data['marital_status'] !== '' ? $data['marital_status'] : null,
                     'blood_group' => $data['blood_group'] !== '' ? $data['blood_group'] : null,
+                    'updated_at' => now('UTC'),
                 ]);
 
-                if (($data['personal_email'] ?? '') !== '') {
-                    $this->upsertPersonContact($employment->person_id, 'personal_email', $data['personal_email'], true);
+                if ($workEmail !== '') {
+                    $this->upsertPersonContact($employment->person_id, 'work_email', $workEmail, true);
+                }
+
+                if ($personalEmail !== '') {
+                    $this->upsertPersonContact($employment->person_id, 'personal_email', $personalEmail, true);
                 }
 
                 if (($data['personal_phone'] ?? '') !== '') {
@@ -461,80 +553,112 @@ class EmployeeController extends Controller
                 if (($data['address_line_1'] ?? '') !== '') {
                     $addrTypeId = (int) (DB::table('address_types')->where('code', 'permanent')->value('id')
                         ?? DB::table('address_types')->insertGetId(['code' => 'permanent', 'name' => 'Permanent', 'created_at' => now('UTC'), 'updated_at' => now('UTC')]));
-                    DB::table('person_addresses')->insert([
-                        'person_id' => $employment->person_id,
-                        'address_type_id' => $addrTypeId,
-                        'country_id' => (int) $entity->country_id,
-                        'address_line_1' => $data['address_line_1'],
-                        'postal_code' => ($data['postal_code'] ?? '') !== '' ? $data['postal_code'] : null,
-                        'is_primary' => true,
-                        'created_at' => now('UTC'),
-                        'updated_at' => now('UTC'),
-                    ]);
+                    DB::table('person_addresses')->updateOrInsert(
+                        ['person_id' => $employment->person_id, 'address_type_id' => $addrTypeId],
+                        [
+                            'country_id' => (int) $entity->country_id,
+                            'address_line_1' => $data['address_line_1'],
+                            'postal_code' => ($data['postal_code'] ?? '') !== '' ? $data['postal_code'] : null,
+                            'is_primary' => true,
+                            'created_at' => now('UTC'),
+                            'updated_at' => now('UTC'),
+                        ]
+                    );
                 }
 
                 if (($data['bank_name'] ?? '') !== '' && ($data['bank_account'] ?? '') !== '') {
-                    $holderName = trim($data['first_name'] . ' ' . ($data['last_name'] ?? ''));
-                    $this->storeOnboardingBankAccount(
-                        (int) $employment->id,
-                        (int) $entity->country_id,
-                        (int) $entity->base_currency_id,
-                        $holderName,
-                        $data['bank_name'],
-                        $data['bank_account'],
-                        $data['bank_swift_address'] ?? null,
-                        $data['bank_routing_code'] ?? null,
-                        $data['bank_street_address'] ?? null
-                    );
+                    $rawAcct = preg_replace('/\s+/', '', trim($data['bank_account'])) ?? trim($data['bank_account']);
+                    $acctHash = hash('sha256', $rawAcct);
+                    $alreadyExists = DB::table('employee_bank_accounts')
+                        ->where('employment_id', (int) $employment->id)
+                        ->where('account_number_hash', $acctHash)
+                        ->whereNull('deleted_at')
+                        ->exists();
+
+                    if (! $alreadyExists) {
+                        $holderName = trim($data['first_name'] . ' ' . ($data['last_name'] ?? ''));
+                        $this->storeOnboardingBankAccount(
+                            (int) $employment->id,
+                            (int) $entity->country_id,
+                            (int) $entity->base_currency_id,
+                            $holderName,
+                            $data['bank_name'],
+                            $data['bank_account'],
+                            $data['bank_swift_address'] ?? null,
+                            $data['bank_routing_code'] ?? null,
+                            $data['bank_street_address'] ?? null
+                        );
+                    }
                 }
 
                 if (($data['gross_salary'] ?? '') !== '' && is_numeric($data['gross_salary'])) {
-                    $basic = is_numeric($data['basic_salary'] ?? '') ? $data['basic_salary'] : $data['gross_salary'];
-                    $structure = SalaryStructure::firstOrCreate(
-                        ['legal_entity_id' => (int) $entity->id, 'code' => "STD-{$entity->code}"],
-                        ['pay_frequency_id' => $monthlyFreqId, 'currency_id' => (int) $entity->base_currency_id, 'name' => "{$entity->legal_name} Standard", 'is_active' => true]
-                    );
-                    EmployeeCompensation::create([
-                        'employment_id' => $employment->id,
-                        'legal_entity_id' => (int) $entity->id,
-                        'salary_structure_id' => $structure->id,
-                        'pay_frequency_id' => $monthlyFreqId,
-                        'currency_id' => (int) $entity->base_currency_id,
-                        'basic_salary_amount' => $basic,
-                        'gross_salary_amount' => $data['gross_salary'],
-                        'effective_from' => $data['hire_date'] !== '' ? $data['hire_date'] : now('UTC')->toDateString(),
-                        'status' => 'active',
-                    ]);
+                    $basic = is_numeric($data['basic_salary'] ?? '') ? (float) $data['basic_salary'] : (float) $data['gross_salary'];
+                    $gross = (float) $data['gross_salary'];
+
+                    $currentComp = EmployeeCompensation::where('employment_id', $employment->id)
+                        ->where('status', 'active')
+                        ->first();
+
+                    if ($currentComp === null || (float) $currentComp->gross_salary_amount !== $gross || (float) $currentComp->basic_salary_amount !== $basic) {
+                        if ($currentComp !== null) {
+                            $currentComp->update([
+                                'effective_to' => CarbonImmutable::now('UTC')->subDay()->toDateString(),
+                                'status' => 'superseded',
+                            ]);
+                        }
+
+                        $structure = SalaryStructure::firstOrCreate(
+                            ['legal_entity_id' => (int) $entity->id, 'code' => "STD-{$entity->code}"],
+                            ['pay_frequency_id' => $monthlyFreqId, 'currency_id' => (int) $entity->base_currency_id, 'name' => "{$entity->legal_name} Standard", 'is_active' => true]
+                        );
+                        EmployeeCompensation::create([
+                            'employment_id' => $employment->id,
+                            'legal_entity_id' => (int) $entity->id,
+                            'salary_structure_id' => $structure->id,
+                            'pay_frequency_id' => $monthlyFreqId,
+                            'currency_id' => (int) $entity->base_currency_id,
+                            'basic_salary_amount' => $basic,
+                            'gross_salary_amount' => $gross,
+                            'effective_from' => $data['hire_date'] !== '' ? $data['hire_date'] : now('UTC')->toDateString(),
+                            'status' => 'active',
+                        ]);
+                    }
                 }
 
                 if (($data['emergency_name'] ?? '') !== '' && ($data['emergency_phone'] ?? '') !== '') {
-                    DB::table('emergency_contacts')->insert([
-                        'person_id' => $employment->person_id,
-                        'name' => $data['emergency_name'],
-                        'relationship_id' => $this->resolveRelationshipId('Spouse'),
-                        'phone' => $data['emergency_phone'],
-                        'is_primary' => true,
-                        'created_at' => now('UTC'),
-                        'updated_at' => now('UTC'),
-                    ]);
+                    DB::table('emergency_contacts')->updateOrInsert(
+                        ['person_id' => $employment->person_id, 'name' => $data['emergency_name']],
+                        [
+                            'relationship_id' => $this->resolveRelationshipId('Spouse'),
+                            'phone' => $data['emergency_phone'],
+                            'is_primary' => true,
+                            'created_at' => now('UTC'),
+                            'updated_at' => now('UTC'),
+                        ]
+                    );
                 }
 
                 if (($data['dependent_name'] ?? '') !== '') {
-                    DB::table('dependents')->insert([
-                        'person_id' => $employment->person_id,
-                        'full_name' => $data['dependent_name'],
-                        'relationship_id' => $this->resolveRelationshipId('Child'),
-                        'is_insurance_beneficiary' => true,
-                        'created_at' => now('UTC'),
-                        'updated_at' => now('UTC'),
-                    ]);
+                    DB::table('dependents')->updateOrInsert(
+                        ['person_id' => $employment->person_id, 'full_name' => $data['dependent_name']],
+                        [
+                            'relationship_id' => $this->resolveRelationshipId('Child'),
+                            'is_insurance_beneficiary' => true,
+                            'created_at' => now('UTC'),
+                            'updated_at' => now('UTC'),
+                        ]
+                    );
                 }
 
-                $imported++;
+                if ($isNew) {
+                    $imported++;
+                } else {
+                    $updated++;
+                }
             }
         });
 
-        return redirect()->back()->with('success', "Bulk import completed: {$imported} employee(s) onboarded with banking, tax ID, and default dashboard logins (123456 / 654321 for managers).");
+        return redirect()->back()->with('success', "Bulk import completed without duplicates: {$imported} new employee(s) onboarded, {$updated} existing employee(s) updated.");
     }
 
     /**
