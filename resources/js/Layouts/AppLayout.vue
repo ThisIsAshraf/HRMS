@@ -210,6 +210,7 @@ const selectPortal = (mode: PortalMode): void => {
 
 const settingsSubItems = [
     { label: "Branding & Theme", tab: "branding", icon: Palette },
+    { label: "Org Chart", tab: "org_chart", icon: Building2 },
     { label: "Date & Timezone", tab: "datetime", icon: Clock },
     { label: "Currency & Rates", tab: "currency", icon: Coins },
     { label: "Forms & Certificates", tab: "forms", icon: FileText },
@@ -356,6 +357,14 @@ const navItems = computed(() => {
         {
             label: s.label_organization ?? "Organization & Entities",
             href: "/organization",
+            icon: Building2,
+            enabled:
+                (s.module_organization ?? "1") === "1" &&
+                hasPermission("org.view"),
+        },
+        {
+            label: "Org Chart & Hierarchy",
+            href: "/organization/org-chart",
             icon: Building2,
             enabled:
                 (s.module_organization ?? "1") === "1" &&

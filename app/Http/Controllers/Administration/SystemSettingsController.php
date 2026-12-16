@@ -152,6 +152,35 @@ class SystemSettingsController extends Controller
         return redirect()->back()->with('success', 'Branding, prefix, login screen, and sidebar theme saved.');
     }
 
+    public function updateOrgChart(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $validated = $request->validate([
+            'org_chart_layout' => ['required', 'in:tree,department'],
+            'org_chart_show_photo' => ['required', 'in:0,1'],
+            'org_chart_show_title' => ['required', 'in:0,1'],
+            'org_chart_show_department' => ['required', 'in:0,1'],
+            'org_chart_show_emp_id' => ['required', 'in:0,1'],
+            'org_chart_show_report_count' => ['required', 'in:0,1'],
+            'org_chart_show_dotted_line' => ['required', 'in:0,1'],
+            'org_chart_default_depth' => ['required', 'integer', 'min:1', 'max:6'],
+            'org_chart_card_accent_color' => ['required', 'string', 'max:20'],
+            'org_chart_default_department_id' => ['nullable', 'string', 'max:20'],
+        ]);
+
+        $pairs = [];
+        foreach ($validated as $k => $v) {
+            $pairs[$k] = $v === null ? '' : (string) $v;
+        }
+
+        $this->settingsService->upsertMany('org_chart', $pairs);
+
+        return redirect()->back()->with('success', 'Org Chart layout and visibility settings saved.');
+    }
+
     public function updateDateTime(Request $request): RedirectResponse
     {
         /** @var User $user */

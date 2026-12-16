@@ -17,6 +17,7 @@ use App\Http\Controllers\Documents\DocumentController;
 use App\Http\Controllers\EmployeeCore\EmployeeController;
 use App\Http\Controllers\Ess\EssPortalController;
 use App\Http\Controllers\LeaveAttendance\LeaveAndAttendanceController;
+use App\Http\Controllers\Organization\OrgChartController;
 use App\Http\Controllers\Organization\OrganizationController;
 use App\Http\Controllers\Payroll\PayrollController;
 use App\Http\Controllers\Recruitment\OfferLetterController;
@@ -79,6 +80,7 @@ Route::middleware('auth')->group(function (): void {
 
     // Organization Management (Full CRUD + Paginated Views)
     Route::get('/organization', [OrganizationController::class, 'index'])->name('organization.index');
+    Route::get('/organization/org-chart', [OrgChartController::class, 'index'])->name('organization.org-chart');
     Route::post('/organization/legal-entities', [OrganizationController::class, 'storeLegalEntity'])->name('organization.legal-entities.store');
     Route::patch('/organization/legal-entities/{id}', [OrganizationController::class, 'updateLegalEntity'])->name('organization.legal-entities.update');
     Route::delete('/organization/legal-entities/{id}', [OrganizationController::class, 'destroyLegalEntity'])->name('organization.legal-entities.destroy');
@@ -181,6 +183,7 @@ Route::middleware('auth')->group(function (): void {
     // Site Settings + Dedicated Forms & Certificates Designer
     Route::get('/administration/settings', [SystemSettingsController::class, 'index'])->name('administration.settings.index');
     Route::post('/administration/settings/branding', [SystemSettingsController::class, 'updateBranding'])->name('administration.settings.branding');
+    Route::post('/administration/settings/org-chart', [SystemSettingsController::class, 'updateOrgChart'])->name('administration.settings.org-chart');
     Route::post('/administration/settings/datetime', [SystemSettingsController::class, 'updateDateTime'])->name('administration.settings.datetime');
     Route::post('/administration/settings/currency', [SystemSettingsController::class, 'updateCurrencyRates'])->name('administration.settings.currency');
     Route::post('/administration/settings/forms/payslip', [FormsAndCertificatesController::class, 'updatePayslipTemplate'])->name('administration.settings.forms.payslip');

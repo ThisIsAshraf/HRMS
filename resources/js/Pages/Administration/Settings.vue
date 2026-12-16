@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import BrandingTab from "@/components/Settings/tabs/BrandingTab.vue";
+import OrgChartTab from "@/components/Settings/tabs/OrgChartTab.vue";
 import DateTimeCurrencyPagesTab from "@/components/Settings/tabs/DateTimeCurrencyPagesTab.vue";
 import FormsAndCertificatesTab from "@/components/Settings/FormsAndCertificatesTab.vue";
 import SmtpSsoTab from "@/components/Settings/tabs/SmtpSsoTab.vue";
@@ -94,6 +95,7 @@ watch(
 
 const tabTitles: Record<string, string> = {
     branding: "Settings: Branding & Theme",
+    org_chart: "Settings: Org Chart & Hierarchy",
     datetime: "Settings: Date & Multi-Timezone",
     currency: "Settings: Currency & Exchange Rates",
     forms: "Settings: Forms & Certificates",
@@ -119,6 +121,7 @@ const tabTitles: Record<string, string> = {
             </div>
 
             <BrandingTab v-if="activeTab === 'branding'" :settings="settings" />
+            <OrgChartTab v-else-if="activeTab === 'org_chart'" :settings="settings" :departments="departments" />
             <DateTimeCurrencyPagesTab
                 v-else-if="
                     activeTab === 'datetime' ||

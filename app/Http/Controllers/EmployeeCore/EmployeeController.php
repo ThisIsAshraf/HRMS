@@ -851,8 +851,9 @@ class EmployeeController extends Controller
                 ->orderBy('departments.name')
                 ->get(),
             'jobPositions' => DB::table('job_positions')
-                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
-                ->select(['id', 'legal_entity_id', 'department_id', 'code', 'title'])
+                ->whereNull('deleted_at')
+                ->select(['id', 'title'])
+                ->orderBy('title')
                 ->get(),
             'employmentTypes' => DB::table('employment_types')->select(['id', 'code', 'name'])->get(),
             'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name', 'has_expiry'])->orderBy('id')->get(),
@@ -1754,11 +1755,37 @@ class EmployeeController extends Controller
         $validated = $request->validate([
             'branch_id' => ['required', 'integer', 'exists:branches,id'],
             'department_id' => ['required', 'integer', 'exists:departments,id'],
-            'job_position_id' => ['required', 'integer', 'exists:job_positions,id'],
+            'job_position_id' => ['nullable', 'integer', 'exists:job_positions,id'],
+            'custom_job_title' => ['nullable', 'string', 'max:150'],
             'effective_from' => ['required', 'date'],
-            'change_reason' => ['required', 'string', 'max:100'],
+            'change_reason' => ['nullable', 'string', 'max:100'],
             'justification' => ['nullable', 'string'],
         ]);
+
+        $customTitle = trim((string) ($validated['custom_job_title'] ?? ''));
+        if ($customTitle !== '') {
+            $existingPosId = DB::table('job_positions')
+                ->whereNull('deleted_at')
+                ->whereRaw('LOWER(title) = ?', [strtolower($customTitle)])
+                ->value('id');
+            $validated['job_position_id'] = $existingPosId !== null
+                ? (int) $existingPosId
+                : (int) DB::table('job_positions')->insertGetId([
+                    'uuid' => (string) Str::uuid(),
+                    'legal_entity_id' => (int) $employment->legal_entity_id,
+                    'department_id' => (int) $validated['department_id'],
+                    'code' => 'POS-' . strtoupper(Str::random(6)),
+                    'title' => $customTitle,
+                    'headcount_limit' => 100,
+                    'status' => 'active',
+                    'created_at' => now('UTC'),
+                    'updated_at' => now('UTC'),
+                ]);
+        }
+        if (empty($validated['job_position_id'])) {
+            return redirect()->back()->with('error', 'Please select or enter a Job Title.');
+        }
+        $validated['change_reason'] = trim((string) ($validated['change_reason'] ?? '')) ?: 'Title / Assignment Update';
 
         $this->lifecycleService->changeAssignment($employment, $validated, $user->id);
 
