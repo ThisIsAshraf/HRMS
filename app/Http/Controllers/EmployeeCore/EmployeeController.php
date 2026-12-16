@@ -1110,7 +1110,16 @@ class EmployeeController extends Controller
             $identifiers[] = [
                 'id' => $row->id,
                 'type_name' => $row->identifierType !== null ? $row->identifierType->name : 'Identifier',
-                'display_value' => $canViewUnmaskedPii ? $row->encrypted_value : $row->masked_value,
+                'display_value' => (static function () use ($canViewUnmaskedPii, $row): ?string {
+                    if (! $canViewUnmaskedPii) {
+                        return $row->masked_value;
+                    }
+                    try {
+                        return $row->encrypted_value;
+                    } catch (\Throwable) {
+                        return $row->masked_value;
+                    }
+                })(),
                 'expiry_date' => $row->expiry_date instanceof CarbonInterface ? $row->expiry_date->toDateString() : null,
                 'is_verified' => $row->is_verified,
             ];
@@ -1136,7 +1145,16 @@ class EmployeeController extends Controller
                 'bank_name' => $acct->bank !== null ? $acct->bank->name : 'Bank',
                 'branch_name' => $acct->branch?->name,
                 'account_holder_name' => $acct->account_holder_name,
-                'account_number_masked' => $canViewUnmaskedBank ? $acct->encrypted_account_number : $acct->masked_account_number,
+                'account_number_masked' => (static function () use ($canViewUnmaskedBank, $acct): ?string {
+                    if (! $canViewUnmaskedBank) {
+                        return $acct->masked_account_number;
+                    }
+                    try {
+                        return $acct->encrypted_account_number;
+                    } catch (\Throwable) {
+                        return $acct->masked_account_number;
+                    }
+                })(),
                 'routing_code' => $acct->swift_bic,
                 'currency_code' => 'LOCAL',
                 'is_primary' => $acct->is_primary,
