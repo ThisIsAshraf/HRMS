@@ -12,7 +12,7 @@
             background-color: {{ $chartConfig['canvas_bg_color'] ?: '#ffffff' }};
         }
         .banner {
-            background-color: {{ $chartConfig['card_accent_color'] ?: '#0f3d4c' }};
+            background-color: {{ $chartConfig['secondary_color'] ?: ($chartConfig['card_accent_color'] ?: '#4c0519') }};
             color: #ffffff;
             padding: 14px 18px;
             border-radius: 8px;

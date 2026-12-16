@@ -172,6 +172,7 @@ class SystemSettingsController extends Controller
             'org_chart_show_dotted_line' => ['required', 'in:0,1'],
             'org_chart_default_depth' => ['required', 'integer', 'min:1', 'max:6'],
             'org_chart_card_accent_color' => ['required', 'string', 'max:20'],
+            'org_chart_secondary_color' => ['nullable', 'string', 'max:20'],
             'org_chart_default_department_id' => ['nullable', 'string', 'max:20'],
         ]);
 
