@@ -17,7 +17,11 @@ const props = defineProps<{
 }>();
 
 const form = useForm({
+    org_chart_template: props.settings.org_chart_template || 'executive_pill',
     org_chart_layout: props.settings.org_chart_layout || 'tree',
+    org_chart_headline: props.settings.org_chart_headline || 'Company Structure',
+    org_chart_subtitle: props.settings.org_chart_subtitle || props.settings.site_title || 'Noor Staffing Group',
+    org_chart_canvas_bg_color: props.settings.org_chart_canvas_bg_color || '#f8fafc',
     org_chart_show_photo: props.settings.org_chart_show_photo ?? '1',
     org_chart_show_title: props.settings.org_chart_show_title ?? '1',
     org_chart_show_department: props.settings.org_chart_show_department ?? '1',
@@ -25,7 +29,7 @@ const form = useForm({
     org_chart_show_report_count: props.settings.org_chart_show_report_count ?? '1',
     org_chart_show_dotted_line: props.settings.org_chart_show_dotted_line ?? '1',
     org_chart_default_depth: Number(props.settings.org_chart_default_depth ?? 2),
-    org_chart_card_accent_color: props.settings.org_chart_card_accent_color || props.settings.primary_color || '#0284c7',
+    org_chart_card_accent_color: props.settings.org_chart_card_accent_color || props.settings.primary_color || '#1e4d3b',
     org_chart_default_department_id: props.settings.org_chart_default_department_id || '',
 });
 
@@ -37,44 +41,66 @@ const submit = (): void => {
 <template>
     <Card>
         <CardHeader>
-            <CardTitle class="text-base">Org Chart & Reporting Hierarchy Customization</CardTitle>
+            <CardTitle class="text-base">Org Chart Template, Branding & Export Settings</CardTitle>
             <CardDescription>
-                Control default Org Chart layout, visible node card attributes (profile photos, job titles, departments, co-managers), and default department filtering.
+                Manage visual Org Chart templates (Executive Pill Tree, Corporate Banner, Color-Coded Pill Cards, Department Matrix), custom banner text, colors, and visible card attributes.
             </CardDescription>
         </CardHeader>
         <CardContent>
             <form class="space-y-5 max-w-3xl" @submit.prevent="submit">
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                        <Label>Default Chart Layout</Label>
-                        <select v-model="form.org_chart_layout" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm bg-white">
-                            <option value="tree">Hierarchy Tree (Manager → Team)</option>
-                            <option value="department">Department Matrix Columns</option>
+                        <Label>Default Visual Template</Label>
+                        <select v-model="form.org_chart_template" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm bg-white">
+                            <option value="executive_pill">1. Executive Portrait & Pill Tree</option>
+                            <option value="corporate_banner">2. Corporate Banner & Portrait Plaques</option>
+                            <option value="horizontal_pill">3. Horizontal Pill & Color-Coded Branches</option>
+                            <option value="department">4. Department Matrix Columns</option>
                         </select>
                     </div>
 
+                    <div>
+                        <Label>Default Department Filter (Optional)</Label>
+                        <select v-model="form.org_chart_default_department_id" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm bg-white">
+                            <option value="">Show All Departments</option>
+                            <option v-for="d in departments ?? []" :key="d.id" :value="String(d.id)">
+                                {{ d.name }} ({{ d.company_name || d.legal_entity_code }})
+                            </option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <Label>Chart Header Title</Label>
+                        <Input v-model="form.org_chart_headline" placeholder="Company Structure" class="mt-1" />
+                    </div>
+
+                    <div>
+                        <Label>Chart Subtitle / Website URL</Label>
+                        <Input v-model="form.org_chart_subtitle" placeholder="Noor Staffing Group" class="mt-1" />
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
                         <Label>Default Expand Depth</Label>
                         <Input v-model.number="form.org_chart_default_depth" type="number" min="1" max="6" class="mt-1" />
                     </div>
 
                     <div>
-                        <Label>Node Card Accent Color</Label>
+                        <Label>Primary Accent Color</Label>
                         <div class="flex items-center gap-2 mt-1">
                             <input v-model="form.org_chart_card_accent_color" type="color" class="h-9 w-12 rounded border cursor-pointer" />
                             <Input v-model="form.org_chart_card_accent_color" class="font-mono text-xs" />
                         </div>
                     </div>
-                </div>
 
-                <div>
-                    <Label>Default Department Filter (Optional)</Label>
-                    <select v-model="form.org_chart_default_department_id" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm bg-white">
-                        <option value="">Show All Departments</option>
-                        <option v-for="d in departments ?? []" :key="d.id" :value="String(d.id)">
-                            {{ d.name }} ({{ d.company_name || d.legal_entity_code }})
-                        </option>
-                    </select>
+                    <div>
+                        <Label>Canvas Background Color</Label>
+                        <div class="flex items-center gap-2 mt-1">
+                            <input v-model="form.org_chart_canvas_bg_color" type="color" class="h-9 w-12 rounded border cursor-pointer" />
+                            <Input v-model="form.org_chart_canvas_bg_color" class="font-mono text-xs" />
+                        </div>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-2 border-t text-sm">
@@ -104,7 +130,7 @@ const submit = (): void => {
                     </label>
                 </div>
 
-                <Button type="submit" :disabled="form.processing">Save Org Chart Settings</Button>
+                <Button type="submit" :disabled="form.processing">Save Org Chart Template & Settings</Button>
             </form>
         </CardContent>
     </Card>

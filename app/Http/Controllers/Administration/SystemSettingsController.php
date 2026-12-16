@@ -159,7 +159,11 @@ class SystemSettingsController extends Controller
         $this->scopeService->authorizePermission($user, 'audit.view');
 
         $validated = $request->validate([
-            'org_chart_layout' => ['required', 'in:tree,department'],
+            'org_chart_template' => ['required', 'in:executive_pill,corporate_banner,horizontal_pill,department'],
+            'org_chart_layout' => ['nullable', 'in:tree,department'],
+            'org_chart_headline' => ['required', 'string', 'max:120'],
+            'org_chart_subtitle' => ['nullable', 'string', 'max:160'],
+            'org_chart_canvas_bg_color' => ['required', 'string', 'max:20'],
             'org_chart_show_photo' => ['required', 'in:0,1'],
             'org_chart_show_title' => ['required', 'in:0,1'],
             'org_chart_show_department' => ['required', 'in:0,1'],
@@ -171,6 +175,8 @@ class SystemSettingsController extends Controller
             'org_chart_default_department_id' => ['nullable', 'string', 'max:20'],
         ]);
 
+        $validated['org_chart_layout'] = $validated['org_chart_template'] === 'department' ? 'department' : 'tree';
+
         $pairs = [];
         foreach ($validated as $k => $v) {
             $pairs[$k] = $v === null ? '' : (string) $v;
@@ -178,7 +184,7 @@ class SystemSettingsController extends Controller
 
         $this->settingsService->upsertMany('org_chart', $pairs);
 
-        return redirect()->back()->with('success', 'Org Chart layout and visibility settings saved.');
+        return redirect()->back()->with('success', 'Org Chart template, styling, and visibility settings saved.');
     }
 
     public function updateDateTime(Request $request): RedirectResponse

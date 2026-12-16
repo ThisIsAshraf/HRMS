@@ -81,6 +81,8 @@ Route::middleware('auth')->group(function (): void {
     // Organization Management (Full CRUD + Paginated Views)
     Route::get('/organization', [OrganizationController::class, 'index'])->name('organization.index');
     Route::get('/organization/org-chart', [OrgChartController::class, 'index'])->name('organization.org-chart');
+    Route::get('/organization/org-chart/export/excel', [OrgChartController::class, 'exportExcel'])->name('organization.org-chart.export.excel');
+    Route::get('/organization/org-chart/export/pdf', [OrgChartController::class, 'exportPdf'])->name('organization.org-chart.export.pdf');
     Route::post('/organization/legal-entities', [OrganizationController::class, 'storeLegalEntity'])->name('organization.legal-entities.store');
     Route::patch('/organization/legal-entities/{id}', [OrganizationController::class, 'updateLegalEntity'])->name('organization.legal-entities.update');
     Route::delete('/organization/legal-entities/{id}', [OrganizationController::class, 'destroyLegalEntity'])->name('organization.legal-entities.destroy');
