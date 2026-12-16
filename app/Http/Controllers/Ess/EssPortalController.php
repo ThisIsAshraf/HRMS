@@ -588,8 +588,10 @@ class EssPortalController extends Controller
         DB::table('bank_account_change_history')->insert([
             'employee_bank_account_id' => $newId,
             'changed_by_user_id' => $user->id,
-            'action' => 'created_primary_ess',
-            'new_values' => json_encode(['bank_name' => $bankName, 'masked_account' => $masked]),
+            'change_type' => 'created',
+            'previous_masked_account' => null,
+            'new_masked_account' => $masked,
+            'reason' => "Added primary account ({$bankName}) via ESS",
             'changed_at' => $now,
         ]);
 
@@ -658,7 +660,9 @@ class EssPortalController extends Controller
             'updated_at' => $now,
         ];
 
-        $masked = (string) $account->masked_account_number;
+        $previousMasked = (string) $account->masked_account_number;
+        $masked = $previousMasked;
+
         if (! empty($validated['account_number'])) {
             $rawAccount = preg_replace('/\s+/', '', trim($validated['account_number'])) ?? trim($validated['account_number']);
             $masked = strlen($rawAccount) > 4
@@ -674,15 +678,18 @@ class EssPortalController extends Controller
         DB::table('bank_account_change_history')->insert([
             'employee_bank_account_id' => $id,
             'changed_by_user_id' => $user->id,
-            'action' => 'updated_ess',
-            'new_values' => json_encode(['bank_name' => $bankName, 'masked_account' => $masked]),
+            'change_type' => 'updated',
+            'previous_masked_account' => $previousMasked,
+            'new_masked_account' => $masked,
+            'reason' => "Updated bank details ({$bankName}) via ESS",
             'changed_at' => $now,
         ]);
 
         $this->essNotifier->notifyChange($user, $emp, 'bank', 'Existing Bank Account Details Updated', [
             'Account Holder' => trim($validated['account_holder_name']),
             'Bank Name' => $bankName,
-            'Masked Account' => $masked,
+            'Previous Masked Account' => $previousMasked,
+            'New Masked Account' => $masked,
             'SWIFT / BIC' => (string) ($validated['swift_bic'] ?? ''),
             'Routing / Branch' => implode(' | ', $routingParts),
             'Verification Status' => 'Re-queued for HR/Payroll Approval',
@@ -714,6 +721,16 @@ class EssPortalController extends Controller
         DB::table('employee_bank_accounts')
             ->where('id', $id)
             ->update(['is_primary' => true, 'updated_at' => $now]);
+
+        DB::table('bank_account_change_history')->insert([
+            'employee_bank_account_id' => $id,
+            'changed_by_user_id' => $user->id,
+            'change_type' => 'activated',
+            'previous_masked_account' => null,
+            'new_masked_account' => (string) $account->masked_account_number,
+            'reason' => 'Set as primary payroll bank account via ESS',
+            'changed_at' => $now,
+        ]);
 
         $this->essNotifier->notifyChange($user, $emp, 'bank', 'Primary Payroll Bank Account Switched', [
             'New Primary Masked Account' => (string) $account->masked_account_number,
@@ -747,7 +764,6 @@ class EssPortalController extends Controller
             'updated_at' => $now,
         ]);
 
-        // Promote most recent remaining active bank account to primary if none is primary
         $hasPrimary = DB::table('employee_bank_accounts')
             ->where('employment_id', (int) $emp->id)
             ->whereNull('deleted_at')
@@ -768,8 +784,10 @@ class EssPortalController extends Controller
         DB::table('bank_account_change_history')->insert([
             'employee_bank_account_id' => $id,
             'changed_by_user_id' => $user->id,
-            'action' => 'archived_removed_ess',
-            'old_values' => json_encode(['masked_account' => $account->masked_account_number]),
+            'change_type' => 'deactivated',
+            'previous_masked_account' => (string) $account->masked_account_number,
+            'new_masked_account' => null,
+            'reason' => 'Archived / removed by employee via ESS',
             'changed_at' => $now,
         ]);
 
