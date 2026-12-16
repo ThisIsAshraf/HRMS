@@ -10,6 +10,8 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -63,7 +65,19 @@ class LoginController extends Controller
             ]);
         }
 
-        if (! Auth::attempt(['email' => $credentials['email'], 'password' => $credentials['password']], (bool) ($credentials['remember'] ?? false))) {
+        $plainPassword = (string) $credentials['password'];
+        $storedHash = (string) $user->getAuthPassword();
+        $passwordValid = false;
+
+        if ($storedHash !== '') {
+            if (str_starts_with($storedHash, '$2y$') || str_starts_with($storedHash, '$2a$') || str_starts_with($storedHash, '$2b$')) {
+                $passwordValid = password_verify($plainPassword, $storedHash);
+            } else {
+                $passwordValid = Hash::check($plainPassword, $storedHash);
+            }
+        }
+
+        if (! $passwordValid) {
             RateLimiter::hit($throttleKey);
             $this->securityAudit->recordLoginAttempt($user->id, $credentials['email'], 'password', 'failed', 'invalid_password');
 
@@ -71,6 +85,18 @@ class LoginController extends Controller
                 'email' => 'These credentials do not match an active account.',
             ]);
         }
+
+        // Transparently rehash legacy Bcrypt passwords to the configured default hash driver (e.g. argon2id)
+        if (Hash::needsRehash($storedHash)) {
+            DB::table('users')
+                ->where('id', $user->id)
+                ->update([
+                    'password' => Hash::make($plainPassword),
+                    'updated_at' => now('UTC'),
+                ]);
+        }
+
+        Auth::login($user, (bool) ($credentials['remember'] ?? false));
 
         RateLimiter::clear($throttleKey);
         $request->session()->regenerate();
