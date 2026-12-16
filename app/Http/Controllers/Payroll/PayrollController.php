@@ -44,8 +44,14 @@ class PayrollController extends Controller
 
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
         $workEmailTypeId = (int) (DB::table('contact_types')->where('code', 'work_email')->value('id') ?? 0);
+        $payslipSearch = trim((string) $request->query('payslip_q', ''));
+        $compSearch = trim((string) $request->query('comp_q', ''));
 
         return Inertia::render('Payroll/Index', [
+            'filters' => [
+                'payslip_q' => $payslipSearch,
+                'comp_q' => $compSearch,
+            ],
             'compensationComponents' => DB::table('employee_compensation_components')
                 ->join('employee_compensations', 'employee_compensations.id', '=', 'employee_compensation_components.employee_compensation_id')
                 ->join('employments', 'employments.id', '=', 'employee_compensations.employment_id')
@@ -96,6 +102,14 @@ class PayrollController extends Controller
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('currencies', 'currencies.id', '=', 'employee_compensations.currency_id')
                 ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employee_compensations.legal_entity_id', $allowedEntityIds))
+                ->when($compSearch !== '', function ($q) use ($compSearch): void {
+                    $like = '%' . $compSearch . '%';
+                    $q->where(function ($sub) use ($like): void {
+                        $sub->where('employments.employee_number', 'like', $like)
+                            ->orWhere('persons.first_name', 'like', $like)
+                            ->orWhere('persons.last_name', 'like', $like);
+                    });
+                })
                 ->select([
                     'employee_compensations.*',
                     'employments.employee_number',
@@ -146,6 +160,16 @@ class PayrollController extends Controller
                         ->where('person_contact_details.contact_type_id', '=', $workEmailTypeId);
                 })
                 ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when($payslipSearch !== '', function ($q) use ($payslipSearch): void {
+                    $like = '%' . $payslipSearch . '%';
+                    $q->where(function ($sub) use ($like): void {
+                        $sub->where('payslips.payslip_number', 'like', $like)
+                            ->orWhere('employments.employee_number', 'like', $like)
+                            ->orWhere('persons.first_name', 'like', $like)
+                            ->orWhere('persons.last_name', 'like', $like)
+                            ->orWhere('payroll_items.calculation_trace', 'like', $like);
+                    });
+                })
                 ->select([
                     'payslips.uuid',
                     'payslips.payslip_number',
@@ -189,8 +213,10 @@ class PayrollController extends Controller
         $this->scopeService->authorizePermission($user, 'payroll.process');
 
         $validated = $request->validate([
-            'target_mode' => ['required', 'in:single,all'],
+            'target_mode' => ['required', 'in:single,selected,all'],
             'employment_id' => ['nullable', 'integer', 'exists:employments,id'],
+            'employment_ids' => ['nullable', 'array'],
+            'employment_ids.*' => ['integer', 'exists:employments,id'],
             'month_label' => ['required', 'string', 'max:30'],
             'check_date' => ['required', 'date'],
             'check_number' => ['nullable', 'string', 'max:50'],
@@ -201,11 +227,21 @@ class PayrollController extends Controller
             'send_email_immediately' => ['nullable', 'boolean'],
         ]);
 
+        if ($validated['target_mode'] === 'single' && empty($validated['employment_id'])) {
+            return redirect()->back()->with('error', 'Please select an employee before generating an individual payslip.');
+        }
+
+        $selectedIds = array_values(array_unique(array_filter(array_map('intval', $validated['employment_ids'] ?? []))));
+        if ($validated['target_mode'] === 'selected' && $selectedIds === []) {
+            return redirect()->back()->with('error', 'Please select at least one employee from the multi-select list.');
+        }
+
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
 
         $employments = Employment::query()
             ->whereNull('deleted_at')
             ->when($validated['target_mode'] === 'single', fn($q) => $q->where('id', (int) $validated['employment_id']))
+            ->when($validated['target_mode'] === 'selected', fn($q) => $q->whereIn('id', $selectedIds))
             ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
             ->get();
 
@@ -215,6 +251,7 @@ class PayrollController extends Controller
 
         $generatedCount = 0;
         $emailedCount = 0;
+        $firstEmailError = null;
 
         foreach ($employments as $emp) {
             $uuid = $this->payslipDocumentService->generateForEmployment($emp, $user->id, [
@@ -223,8 +260,8 @@ class PayrollController extends Controller
                 'check_number' => $validated['target_mode'] === 'single' ? ($validated['check_number'] ?? null) : null,
                 'hours_worked' => $validated['hours_worked'] ?? null,
                 'rate_label' => $validated['rate_label'] ?? null,
-                'gross_amount' => $validated['target_mode'] === 'single' ? ($validated['gross_amount'] ?? null) : null,
-                'deductions_amount' => $validated['target_mode'] === 'single' ? ($validated['deductions_amount'] ?? null) : null,
+                'gross_amount' => $validated['target_mode'] !== 'all' ? ($validated['gross_amount'] ?? null) : null,
+                'deductions_amount' => $validated['target_mode'] !== 'all' ? ($validated['deductions_amount'] ?? null) : null,
             ]);
             $generatedCount++;
 
@@ -232,13 +269,15 @@ class PayrollController extends Controller
                 try {
                     $this->payslipDocumentService->emailPayslip($uuid);
                     $emailedCount++;
-                } catch (Throwable) {
-                    // Continue batch even if one employee lacks an email address
+                } catch (Throwable $e) {
+                    $firstEmailError ??= $e->getMessage();
                 }
             }
         }
 
-        $emailSuffix = ! empty($validated['send_email_immediately']) ? " and emailed to {$emailedCount} employee(s)." : '.';
+        $emailSuffix = ! empty($validated['send_email_immediately'])
+            ? " and emailed to {$emailedCount} employee(s)." . ($firstEmailError !== null ? " (Note: {$firstEmailError})" : '')
+            : '.';
 
         return redirect()->back()->with('success', "Generated {$generatedCount} monthly payslip(s) for {$validated['month_label']}{$emailSuffix}");
     }
@@ -280,35 +319,66 @@ class PayrollController extends Controller
         $this->scopeService->authorizePermission($user, 'payroll.process');
 
         $validated = $request->validate([
-            'month_label' => ['required', 'string', 'max:30'],
+            'scope' => ['nullable', 'in:month,selected,all'],
+            'month_label' => ['nullable', 'string', 'max:30'],
+            'payslip_uuids' => ['nullable', 'array'],
+            'payslip_uuids.*' => ['string', 'max:64'],
         ]);
 
+        $scope = (string) ($validated['scope'] ?? 'month');
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
 
-        $payslips = DB::table('payslips')
+        $query = DB::table('payslips')
             ->join('employments', 'employments.id', '=', 'payslips.employment_id')
             ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
             ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-            ->where('payroll_items.calculation_trace', 'like', '%"month_label":"' . trim($validated['month_label']) . '"%')
-            ->select(['payslips.uuid'])
-            ->get();
+            ->select(['payslips.uuid']);
+
+        if ($scope === 'selected') {
+            $uuids = array_values(array_unique(array_filter($validated['payslip_uuids'] ?? [])));
+            if ($uuids === []) {
+                return redirect()->back()->with('error', 'Please select at least one payslip checkbox before sending selected emails.');
+            }
+            $query->whereIn('payslips.uuid', $uuids);
+            $label = count($uuids) . ' selected payslip(s)';
+        } elseif ($scope === 'all') {
+            $label = 'all registered employees';
+        } else {
+            $month = trim((string) ($validated['month_label'] ?? ''));
+            if ($month === '') {
+                return redirect()->back()->with('error', 'Please enter a Payment Month Label (e.g. Dec-26).');
+            }
+            $query->where('payroll_items.calculation_trace', 'like', '%"month_label":"' . $month . '"%');
+            $label = "month '{$month}'";
+        }
+
+        $payslips = $query->get();
 
         if ($payslips->isEmpty()) {
-            return redirect()->back()->with('error', "No generated payslips found matching month '{$validated['month_label']}'.");
+            return redirect()->back()->with('error', "No generated payslips found for {$label}.");
         }
 
         $sent = 0;
         $skipped = 0;
+        $firstError = null;
+
         foreach ($payslips as $ps) {
             try {
                 $this->payslipDocumentService->emailPayslip((string) $ps->uuid);
                 $sent++;
-            } catch (Throwable) {
+            } catch (Throwable $e) {
                 $skipped++;
+                $firstError ??= $e->getMessage();
             }
         }
 
-        return redirect()->back()->with('success', "Bulk payslip dispatch complete for {$validated['month_label']}: {$sent} sent, {$skipped} skipped (missing email).");
+        if ($sent === 0 && $firstError !== null) {
+            return redirect()->back()->with('error', "Email dispatch failed ({$skipped} skipped): {$firstError}");
+        }
+
+        $errNote = $firstError !== null ? " First error: {$firstError}" : '';
+
+        return redirect()->back()->with('success', "Payslip email dispatch complete for {$label}: {$sent} sent, {$skipped} skipped.{$errNote}");
     }
 
     public function storeCompensation(Request $request): RedirectResponse

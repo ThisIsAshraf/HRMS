@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Link, router, useForm } from "@inertiajs/vue3";
-import { Search } from "@lucide/vue";
+import { CheckSquare, Mail, Search, Square, Users } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import ModuleSectionSwitcher from "@/components/ModuleSectionSwitcher.vue";
 import SearchableSelect from "@/components/SearchableSelect.vue";
@@ -26,6 +26,10 @@ interface Paginated<T> {
 }
 
 const props = defineProps<{
+    filters?: {
+        payslip_q?: string;
+        comp_q?: string;
+    };
     legalEntities: Array<{
         id: number;
         code: string;
@@ -147,30 +151,38 @@ const sections = computed(() => [
     },
 ]);
 
-// Search filters
-const payslipSearch = ref("");
-const filteredPayslips = computed(() => {
-    const q = payslipSearch.value.trim().toLowerCase();
-    if (!q) return props.payslips.data;
-    return props.payslips.data.filter(
-        (ps) =>
-            ps.payslip_number.toLowerCase().includes(q) ||
-            ps.first_name.toLowerCase().includes(q) ||
-            (ps.last_name ?? "").toLowerCase().includes(q) ||
-            ps.employee_number.toLowerCase().includes(q),
-    );
+// Server-side paginated search for Payslips
+const payslipSearch = ref(props.filters?.payslip_q ?? "");
+let payslipSearchTimer: ReturnType<typeof setTimeout> | null = null;
+watch(payslipSearch, (val) => {
+    if (payslipSearchTimer) clearTimeout(payslipSearchTimer);
+    payslipSearchTimer = setTimeout(() => {
+        router.get(
+            "/payroll",
+            {
+                payslip_q: val.trim() || undefined,
+                comp_q: compSearch.value.trim() || undefined,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }, 300);
 });
 
-const compSearch = ref("");
-const filteredCompensations = computed(() => {
-    const q = compSearch.value.trim().toLowerCase();
-    if (!q) return props.compensations.data;
-    return props.compensations.data.filter(
-        (c) =>
-            c.first_name.toLowerCase().includes(q) ||
-            (c.last_name ?? "").toLowerCase().includes(q) ||
-            c.employee_number.toLowerCase().includes(q),
-    );
+// Server-side paginated search for Compensations
+const compSearch = ref(props.filters?.comp_q ?? "");
+let compSearchTimer: ReturnType<typeof setTimeout> | null = null;
+watch(compSearch, (val) => {
+    if (compSearchTimer) clearTimeout(compSearchTimer);
+    compSearchTimer = setTimeout(() => {
+        router.get(
+            "/payroll",
+            {
+                payslip_q: payslipSearch.value.trim() || undefined,
+                comp_q: val.trim() || undefined,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }, 300);
 });
 
 const defaultMonthLabel = new Intl.DateTimeFormat("en-US", {
@@ -181,8 +193,9 @@ const defaultMonthLabel = new Intl.DateTimeFormat("en-US", {
     .replace(" ", "-");
 
 const slipGenForm = useForm({
-    target_mode: "all" as "single" | "all",
+    target_mode: "all" as "single" | "selected" | "all",
     employment_id: props.employments[0]?.id ?? "",
+    employment_ids: [] as Array<string | number>,
     month_label: defaultMonthLabel,
     check_date: new Date().toISOString().slice(0, 10),
     check_number: "",
@@ -193,7 +206,98 @@ const slipGenForm = useForm({
     send_email_immediately: false,
 });
 
+const generateSubmitLabel = computed(() => {
+    if (slipGenForm.target_mode === "single") {
+        return "Generate Individual Employee Payslip";
+    }
+    if (slipGenForm.target_mode === "selected") {
+        const cnt = slipGenForm.employment_ids.length;
+        return `Generate for ${cnt} Selected Employee${cnt === 1 ? "" : "s"}`;
+    }
+    return `Generate for All ${props.employments.length} Employees`;
+});
+
+// Multi-select payslips for batch email dispatch
+const selectedPayslipUuids = ref<string[]>([]);
+const sendingBatchEmail = ref(false);
+
+const currentPageEmailableUuids = computed(() =>
+    props.payslips.data
+        .filter((ps) => Boolean(ps.work_email))
+        .map((ps) => ps.uuid),
+);
+
+const allPageEmailableSelected = computed(
+    () =>
+        currentPageEmailableUuids.value.length > 0 &&
+        currentPageEmailableUuids.value.every((u) =>
+            selectedPayslipUuids.value.includes(u),
+        ),
+);
+
+const toggleSelectAllOnPage = (): void => {
+    if (allPageEmailableSelected.value) {
+        selectedPayslipUuids.value = selectedPayslipUuids.value.filter(
+            (u) => !currentPageEmailableUuids.value.includes(u),
+        );
+    } else {
+        const merged = new Set([
+            ...selectedPayslipUuids.value,
+            ...currentPageEmailableUuids.value,
+        ]);
+        selectedPayslipUuids.value = Array.from(merged);
+    }
+};
+
+const togglePayslipUuid = (uuid: string): void => {
+    if (selectedPayslipUuids.value.includes(uuid)) {
+        selectedPayslipUuids.value = selectedPayslipUuids.value.filter(
+            (u) => u !== uuid,
+        );
+    } else {
+        selectedPayslipUuids.value = [...selectedPayslipUuids.value, uuid];
+    }
+};
+
+const sendSelectedPayslipEmails = (): void => {
+    if (selectedPayslipUuids.value.length === 0) return;
+    sendingBatchEmail.value = true;
+    router.post(
+        "/payroll/payslips/bulk-email",
+        {
+            scope: "selected",
+            payslip_uuids: selectedPayslipUuids.value,
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                selectedPayslipUuids.value = [];
+            },
+            onFinish: () => {
+                sendingBatchEmail.value = false;
+            },
+        },
+    );
+};
+
+const sendAllEmployeesEmails = (): void => {
+    sendingBatchEmail.value = true;
+    router.post(
+        "/payroll/payslips/bulk-email",
+        {
+            scope: "all",
+        },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                sendingBatchEmail.value = false;
+            },
+        },
+    );
+};
+
 const bulkEmailForm = useForm({
+    scope: "month",
     month_label: defaultMonthLabel,
 });
 
@@ -326,9 +430,9 @@ const runForm = useForm({
                         Compensation, Payroll Runs & Payslips
                     </h1>
                     <p class="text-sm text-slate-500">
-                        Generate monthly payslips for every registered employee,
-                        download formatted A4 PDFs, or email statements
-                        directly.
+                        Generate monthly payslips for individual, selected, or
+                        all registered employees, download formatted A4 PDFs, or
+                        email statements directly.
                     </p>
                 </div>
                 <Link href="/administration/settings?tab=forms">
@@ -344,19 +448,64 @@ const runForm = useForm({
                 :sections="sections"
             />
 
-            <!-- 1. MONTHLY PAYSLIPS (GENERATE FOR SINGLE OR ALL EMPLOYEES + PDF + EMAIL) -->
+            <!-- 1. MONTHLY PAYSLIPS (GENERATE FOR SINGLE, MULTI-SELECT, OR ALL EMPLOYEES + PDF + EMAIL) -->
             <div v-if="activeSection === 'payslips'" class="space-y-5">
                 <Card>
-                    <CardHeader>
-                        <CardTitle class="text-base"
-                            >Generate Monthly Payslip / Consulting Fee
-                            Statement</CardTitle
-                        >
-                        <CardDescription>
-                            Generate statements for a single employee or all
-                            {{ employments.length }} registered employees using
-                            your Admin-configured Payslip template.
-                        </CardDescription>
+                    <CardHeader
+                        class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
+                    >
+                        <div>
+                            <CardTitle class="text-base"
+                                >Generate Monthly Payslip / Consulting Fee
+                                Statement</CardTitle
+                            >
+                            <CardDescription>
+                                Generate statements for an individual employee,
+                                multiple selected employees, or all
+                                {{ employments.length }} registered employees
+                                using your Admin-configured Payslip template.
+                            </CardDescription>
+                        </div>
+
+                        <!-- Quick Mode Switcher Buttons -->
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="
+                                    slipGenForm.target_mode === 'single'
+                                        ? 'default'
+                                        : 'outline'
+                                "
+                                @click="slipGenForm.target_mode = 'single'"
+                            >
+                                Single Employee
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="
+                                    slipGenForm.target_mode === 'selected'
+                                        ? 'default'
+                                        : 'outline'
+                                "
+                                @click="slipGenForm.target_mode = 'selected'"
+                            >
+                                Multi-Select Employees
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="
+                                    slipGenForm.target_mode === 'all'
+                                        ? 'default'
+                                        : 'outline'
+                                "
+                                @click="slipGenForm.target_mode = 'all'"
+                            >
+                                All Employees ({{ employments.length }})
+                            </Button>
+                        </div>
                     </CardHeader>
                     <CardContent class="space-y-4 text-xs">
                         <form
@@ -372,13 +521,19 @@ const runForm = useForm({
                                         v-model="slipGenForm.target_mode"
                                         class="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2"
                                     >
+                                        <option value="single">
+                                            Individual Employee (1)
+                                        </option>
+                                        <option value="selected">
+                                            Multi-Select Employees ({{
+                                                slipGenForm.employment_ids
+                                                    .length
+                                            }})
+                                        </option>
                                         <option value="all">
                                             All Registered Employees ({{
                                                 employments.length
                                             }})
-                                        </option>
-                                        <option value="single">
-                                            Single Selected Employee
                                         </option>
                                     </select>
                                 </div>
@@ -387,12 +542,34 @@ const runForm = useForm({
                                     v-if="slipGenForm.target_mode === 'single'"
                                     class="md:col-span-2"
                                 >
-                                    <Label>Select Employee *</Label>
+                                    <Label>Select Individual Employee *</Label>
                                     <div class="mt-1">
                                         <SearchableSelect
                                             v-model="slipGenForm.employment_id"
                                             :options="employmentOptions"
                                             placeholder="Search employee # or name..."
+                                        />
+                                    </div>
+                                </div>
+
+                                <div
+                                    v-if="
+                                        slipGenForm.target_mode === 'selected'
+                                    "
+                                    class="md:col-span-2"
+                                >
+                                    <Label
+                                        >Select Multiple Employees ({{
+                                            slipGenForm.employment_ids.length
+                                        }}
+                                        selected) *</Label
+                                    >
+                                    <div class="mt-1">
+                                        <SearchableSelect
+                                            v-model="slipGenForm.employment_ids"
+                                            :options="employmentOptions"
+                                            multiple
+                                            placeholder="Search & pick multiple employees..."
                                         />
                                     </div>
                                 </div>
@@ -445,9 +622,7 @@ const runForm = useForm({
                                         class="mt-1"
                                     />
                                 </div>
-                                <div
-                                    v-if="slipGenForm.target_mode === 'single'"
-                                >
+                                <div v-if="slipGenForm.target_mode !== 'all'">
                                     <Label>Total Pay Override (Optional)</Label>
                                     <Input
                                         v-model="slipGenForm.gross_amount"
@@ -457,9 +632,7 @@ const runForm = useForm({
                                         class="mt-1"
                                     />
                                 </div>
-                                <div
-                                    v-if="slipGenForm.target_mode === 'single'"
-                                >
+                                <div v-if="slipGenForm.target_mode !== 'all'">
                                     <Label>Deductions (Optional)</Label>
                                     <Input
                                         v-model="slipGenForm.deductions_amount"
@@ -486,61 +659,86 @@ const runForm = useForm({
                                     Also email PDF statement immediately to each
                                     employee's registered email
                                 </label>
-                                <Button
-                                    type="submit"
-                                    :disabled="slipGenForm.processing"
-                                >
-                                    {{
-                                        slipGenForm.target_mode === "all"
-                                            ? `Generate for All ${employments.length} Employees`
-                                            : "Generate Employee Payslip"
-                                    }}
-                                </Button>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <Button
+                                        type="submit"
+                                        :disabled="
+                                            slipGenForm.processing ||
+                                            (slipGenForm.target_mode ===
+                                                'selected' &&
+                                                slipGenForm.employment_ids
+                                                    .length === 0)
+                                        "
+                                    >
+                                        {{
+                                            slipGenForm.processing
+                                                ? "Generating..."
+                                                : generateSubmitLabel
+                                        }}
+                                    </Button>
+                                </div>
                             </div>
                         </form>
 
-                        <!-- Bulk Monthly Email Dispatch Bar -->
+                        <!-- Bulk Monthly & All-Employees Email Dispatch Bar -->
                         <div
-                            class="border-t pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-lg"
+                            class="border-t pt-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50 p-3 rounded-lg"
                         >
                             <div>
                                 <p class="font-semibold text-slate-900">
-                                    Bulk Monthly Payslip Email Dispatch
+                                    Bulk Payslip Email Dispatch (Month or All
+                                    Employees)
                                 </p>
                                 <p class="text-slate-500">
-                                    Send already-generated PDF statements for a
-                                    specific month to all employees via SMTP.
+                                    Send generated PDF statements for a specific
+                                    month or dispatch to all employees via SMTP.
                                 </p>
                             </div>
-                            <form
-                                class="flex items-center gap-2"
-                                @submit.prevent="
-                                    bulkEmailForm.post(
-                                        '/payroll/payslips/bulk-email',
-                                    )
-                                "
-                            >
-                                <Input
-                                    v-model="bulkEmailForm.month_label"
-                                    placeholder="Dec-26"
-                                    class="w-32 h-8 text-xs"
-                                    required
-                                />
-                                <Button
-                                    type="submit"
-                                    size="sm"
-                                    variant="secondary"
-                                    :disabled="bulkEmailForm.processing"
-                                    >Email All for Month</Button
+                            <div class="flex flex-wrap items-center gap-2">
+                                <form
+                                    class="flex items-center gap-2"
+                                    @submit.prevent="
+                                        bulkEmailForm.post(
+                                            '/payroll/payslips/bulk-email',
+                                        )
+                                    "
                                 >
-                            </form>
+                                    <Input
+                                        v-model="bulkEmailForm.month_label"
+                                        placeholder="Dec-26"
+                                        class="w-28 h-8 text-xs"
+                                        required
+                                    />
+                                    <Button
+                                        type="submit"
+                                        size="sm"
+                                        variant="secondary"
+                                        :disabled="bulkEmailForm.processing"
+                                        >Email All for Month</Button
+                                    >
+                                </form>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    :disabled="
+                                        sendingBatchEmail ||
+                                        payslips.total === 0
+                                    "
+                                    @click="sendAllEmployeesEmails"
+                                >
+                                    <Users class="w-3.5 h-3.5 mr-1.5" />
+                                    Send Email to All Employees ({{
+                                        payslips.total
+                                    }})
+                                </Button>
+                            </div>
                         </div>
                     </CardContent>
                 </Card>
 
                 <Card>
                     <CardHeader
-                        class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                        class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
                     >
                         <div>
                             <CardTitle class="text-base"
@@ -553,61 +751,124 @@ const runForm = useForm({
                                 {{ payslips.last_page }}</CardDescription
                             >
                         </div>
-                        <div class="relative w-64">
-                            <Search
-                                class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2"
-                            />
-                            <Input
-                                v-model="payslipSearch"
-                                placeholder="Search payslip #, employee..."
-                                class="pl-8 h-8 text-xs"
-                            />
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                :disabled="
+                                    currentPageEmailableUuids.length === 0
+                                "
+                                @click="toggleSelectAllOnPage"
+                            >
+                                <CheckSquare
+                                    v-if="allPageEmailableSelected"
+                                    class="w-3.5 h-3.5 mr-1.5 text-slate-900"
+                                />
+                                <Square
+                                    v-else
+                                    class="w-3.5 h-3.5 mr-1.5 text-slate-500"
+                                />
+                                {{
+                                    allPageEmailableSelected
+                                        ? "Deselect Page"
+                                        : "Select All on Page"
+                                }}
+                            </Button>
+
+                            <Button
+                                type="button"
+                                size="sm"
+                                :disabled="
+                                    selectedPayslipUuids.length === 0 ||
+                                    sendingBatchEmail
+                                "
+                                @click="sendSelectedPayslipEmails"
+                            >
+                                <Mail class="w-3.5 h-3.5 mr-1.5" />
+                                {{
+                                    sendingBatchEmail
+                                        ? "Sending..."
+                                        : `Send Email to Selected (${selectedPayslipUuids.length})`
+                                }}
+                            </Button>
+
+                            <div class="relative w-64">
+                                <Search
+                                    class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2"
+                                />
+                                <Input
+                                    v-model="payslipSearch"
+                                    placeholder="Search payslip #, employee, month..."
+                                    class="pl-8 h-8 text-xs"
+                                />
+                            </div>
                         </div>
                     </CardHeader>
                     <CardContent class="space-y-2.5 text-xs">
                         <div
-                            v-for="ps in filteredPayslips"
+                            v-for="ps in payslips.data"
                             :key="ps.uuid"
-                            class="p-3 rounded bg-slate-50 border flex flex-col md:flex-row md:items-center justify-between gap-2"
+                            class="p-3 rounded border flex flex-col md:flex-row md:items-center justify-between gap-2 transition-colors"
+                            :class="
+                                selectedPayslipUuids.includes(ps.uuid)
+                                    ? 'bg-emerald-50/60 border-emerald-300'
+                                    : 'bg-slate-50'
+                            "
                         >
-                            <div>
-                                <p class="font-semibold text-slate-900">
-                                    {{ ps.payslip_number }} ·
-                                    {{ ps.first_name }} {{ ps.last_name }} ({{
-                                        ps.employee_number
-                                    }})
-                                    <Badge
-                                        v-if="
-                                            parseMonthBadge(
-                                                ps.calculation_trace,
-                                            )
-                                        "
-                                        variant="secondary"
-                                        class="ml-1.5 text-[10px]"
-                                    >
-                                        {{
-                                            parseMonthBadge(
-                                                ps.calculation_trace,
-                                            )
-                                        }}
-                                    </Badge>
-                                </p>
-                                <p class="text-slate-600">
-                                    Net Payment:
-                                    <strong
-                                        >{{
-                                            ps.currency_symbol ||
-                                            ps.currency_code
-                                        }}
-                                        {{
-                                            Number(ps.net_pay_amount).toFixed(2)
-                                        }}</strong
-                                    >
-                                    · Email:
-                                    <span class="font-mono">{{
-                                        ps.work_email || "No email on file"
-                                    }}</span>
-                                </p>
+                            <div class="flex items-start gap-3">
+                                <input
+                                    type="checkbox"
+                                    class="mt-1 rounded border-slate-300"
+                                    :checked="
+                                        selectedPayslipUuids.includes(ps.uuid)
+                                    "
+                                    :disabled="!ps.work_email"
+                                    @change="togglePayslipUuid(ps.uuid)"
+                                />
+                                <div>
+                                    <p class="font-semibold text-slate-900">
+                                        {{ ps.payslip_number }} ·
+                                        {{ ps.first_name }}
+                                        {{ ps.last_name }} ({{
+                                            ps.employee_number
+                                        }})
+                                        <Badge
+                                            v-if="
+                                                parseMonthBadge(
+                                                    ps.calculation_trace,
+                                                )
+                                            "
+                                            variant="secondary"
+                                            class="ml-1.5 text-[10px]"
+                                        >
+                                            {{
+                                                parseMonthBadge(
+                                                    ps.calculation_trace,
+                                                )
+                                            }}
+                                        </Badge>
+                                    </p>
+                                    <p class="text-slate-600">
+                                        Net Payment:
+                                        <strong
+                                            >{{
+                                                ps.currency_symbol ||
+                                                ps.currency_code
+                                            }}
+                                            {{
+                                                Number(
+                                                    ps.net_pay_amount,
+                                                ).toFixed(2)
+                                            }}</strong
+                                        >
+                                        · Email:
+                                        <span class="font-mono">{{
+                                            ps.work_email || "No email on file"
+                                        }}</span>
+                                    </p>
+                                </div>
                             </div>
                             <div
                                 class="flex flex-wrap items-center gap-2 shrink-0"
@@ -634,6 +895,13 @@ const runForm = useForm({
                                     Send Email
                                 </Button>
                             </div>
+                        </div>
+
+                        <div
+                            v-if="payslips.data.length === 0"
+                            class="text-center py-6 text-slate-500"
+                        >
+                            No payslips match your search criteria.
                         </div>
 
                         <div
@@ -838,7 +1106,7 @@ const runForm = useForm({
 
                     <div class="space-y-2">
                         <div
-                            v-for="comp in filteredCompensations"
+                            v-for="comp in compensations.data"
                             :key="comp.id"
                             class="p-2.5 rounded bg-slate-50 border flex justify-between items-center"
                         >
