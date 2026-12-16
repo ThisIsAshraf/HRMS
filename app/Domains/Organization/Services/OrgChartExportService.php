@@ -202,6 +202,24 @@ class OrgChartExportService
             }));
         }
 
+        $rawDeptOrder = json_decode((string) ($settings['org_chart_department_order'] ?? '[]'), true);
+        $deptOrderIds = is_array($rawDeptOrder) ? array_values(array_map('intval', $rawDeptOrder)) : [];
+        $deptRankMap = array_flip($deptOrderIds);
+
+        $departments = $departments->sortBy(static function ($d) use ($deptRankMap): array {
+            $rank = $deptRankMap[(int) $d->id] ?? 9999;
+            return [$rank, (string) $d->name];
+        })->values();
+
+        usort($nodes, static function (array $a, array $b) use ($deptRankMap): int {
+            $ra = $a['department_id'] !== null ? ($deptRankMap[(int) $a['department_id']] ?? 9999) : 9999;
+            $rb = $b['department_id'] !== null ? ($deptRankMap[(int) $b['department_id']] ?? 9999) : 9999;
+            if ($ra !== $rb) {
+                return $ra <=> $rb;
+            }
+            return strcmp((string) $a['employee_number'], (string) $b['employee_number']);
+        });
+
         $chartConfig = [
             'template' => (string) ($settings['org_chart_template'] ?? 'executive_pill'),
             'layout' => (string) ($settings['org_chart_layout'] ?? 'tree'),
@@ -218,6 +236,7 @@ class OrgChartExportService
             'default_depth' => max(1, min(6, (int) ($settings['org_chart_default_depth'] ?? 2))),
             'card_accent_color' => (string) ($settings['org_chart_card_accent_color'] ?? ($settings['primary_color'] ?? '#1e4d3b')),
             'default_department_id' => (string) ($settings['org_chart_default_department_id'] ?? ''),
+            'department_order' => $deptOrderIds,
         ];
 
         return [

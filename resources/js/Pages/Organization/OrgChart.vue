@@ -47,6 +47,7 @@ const props = defineProps<{
         default_depth: number;
         card_accent_color: string;
         default_department_id: string;
+        department_order?: number[];
     };
 }>();
 
@@ -158,14 +159,23 @@ const paginatedRootNodes = computed(() => {
 });
 
 const departmentGroups = computed(() => {
-    const groups = new Map<string, { name: string; members: OrgNode[] }>();
+    const orderIds = props.chartConfig.department_order ?? [];
+    const rankById = new Map<number, number>();
+    orderIds.forEach((id, idx) => rankById.set(Number(id), idx));
+
+    const groups = new Map<string, { deptId: number | null; name: string; members: OrgNode[] }>();
     for (const n of filteredNodes.value) {
         const key = n.department_name || 'Unassigned Department';
-        const entry = groups.get(key) ?? { name: key, members: [] };
+        const entry = groups.get(key) ?? { deptId: n.department_id, name: key, members: [] };
         entry.members.push(n);
         groups.set(key, entry);
     }
-    return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name));
+    return Array.from(groups.values()).sort((a, b) => {
+        const ra = a.deptId !== null && rankById.has(a.deptId) ? (rankById.get(a.deptId) as number) : 9999;
+        const rb = b.deptId !== null && rankById.has(b.deptId) ? (rankById.get(b.deptId) as number) : 9999;
+        if (ra !== rb) return ra - rb;
+        return a.name.localeCompare(b.name);
+    });
 });
 
 const exportQueryString = computed(() => {

@@ -174,9 +174,11 @@ class SystemSettingsController extends Controller
             'org_chart_card_accent_color' => ['required', 'string', 'max:20'],
             'org_chart_secondary_color' => ['nullable', 'string', 'max:20'],
             'org_chart_default_department_id' => ['nullable', 'string', 'max:20'],
+            'org_chart_department_order' => ['nullable', 'array'],
         ]);
 
         $validated['org_chart_layout'] = $validated['org_chart_template'] === 'department' ? 'department' : 'tree';
+        $validated['org_chart_department_order'] = (string) json_encode(array_values(array_map('intval', $validated['org_chart_department_order'] ?? [])));
 
         $pairs = [];
         foreach ($validated as $k => $v) {
