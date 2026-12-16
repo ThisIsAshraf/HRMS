@@ -546,7 +546,7 @@ server {
         deny all;
     }
 
-    location ~* ^/(app|bootstrap|config|database|resources|routes|storage|tests|vendor)/ {
+    location ~* ^/(app|bootstrap|config|database|resources|routes|tests|vendor)/ {
         deny all;
         return 404;
     }
