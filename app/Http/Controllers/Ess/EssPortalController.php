@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Ess;
 
 use App\Domains\Administration\Services\EssChangeNotificationService;
+use App\Domains\Administration\Services\EssChangeRequestService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Documents\Services\DocumentManagementService;
@@ -29,6 +30,7 @@ class EssPortalController extends Controller
         private readonly SystemSettingsService $settingsService,
         private readonly DocumentManagementService $documentService,
         private readonly EssChangeNotificationService $essNotifier,
+        private readonly EssChangeRequestService $essChangeRequests,
     ) {}
 
     public function index(Request $request): Response
@@ -353,6 +355,25 @@ class EssPortalController extends Controller
         $personId = (int) $emp->person_id;
         $entityCountryId = (int) (DB::table('legal_entities')->where('id', (int) $emp->legal_entity_id)->value('country_id') ?? 1);
         $now = now('UTC');
+
+        if ($this->essChangeRequests->requiresApproval('profile')) {
+            $this->essChangeRequests->submitRequest(
+                $user,
+                $emp,
+                'profile',
+                'update_profile',
+                'Personal Profile, Contact & Address Update',
+                $validated,
+                [
+                    'Personal Email' => (string) ($validated['personal_email'] ?? ''),
+                    'Mobile Phone' => (string) ($validated['phone'] ?? ''),
+                    'Present Address' => trim(((string) ($validated['present_address'] ?? '')) . ' ' . ((string) ($validated['present_city'] ?? ''))),
+                    'Permanent Address' => trim(((string) ($validated['permanent_address'] ?? '')) . ' ' . ((string) ($validated['permanent_city'] ?? ''))),
+                ],
+            );
+
+            return redirect()->back()->with('success', 'Your profile update has been submitted for Manager/Admin approval before taking effect.');
+        }
 
         DB::table('persons')->where('id', $personId)->update([
             'preferred_name' => $validated['preferred_name'] ?: null,
@@ -950,6 +971,82 @@ class EssPortalController extends Controller
         }
 
         return redirect()->back()->with('success', 'Record removed.');
+    }
+
+    public function approveChangeRequest(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $reqRow = DB::table('ess_change_requests')->where('uuid', $uuid)->where('status', 'pending')->first();
+        abort_if($reqRow === null, 404, 'Pending change request not found.');
+
+        $isAdmin = $this->scopeService->hasGlobalScope($user) || $this->userHasPermission($user, 'employee.update');
+        $isAssignedManager = (int) ($reqRow->manager_user_id ?? 0) === $user->id;
+        abort_unless($isAdmin || $isAssignedManager, 403, 'You are not authorized to approve this change request.');
+
+        $emp = DB::table('employments')->where('id', (int) $reqRow->employment_id)->first();
+        abort_if($emp === null, 404);
+        $personId = (int) $emp->person_id;
+        $entityCountryId = (int) (DB::table('legal_entities')->where('id', (int) $emp->legal_entity_id)->value('country_id') ?? 1);
+        $payload = json_decode((string) $reqRow->payload_json, true) ?? [];
+        $now = now('UTC');
+
+        if ($reqRow->action_type === 'update_profile') {
+            DB::table('persons')->where('id', $personId)->update([
+                'preferred_name' => $payload['preferred_name'] ?? null,
+                'marital_status' => $payload['marital_status'] ?? null,
+                'blood_group' => $payload['blood_group'] ?? null,
+                'updated_at' => $now,
+            ]);
+            if (! empty($payload['personal_email'])) {
+                $emailTypeId = (int) (DB::table('contact_types')->where('code', 'personal_email')->value('id')
+                    ?? DB::table('contact_types')->insertGetId(['code' => 'personal_email', 'name' => 'Personal Email', 'created_at' => $now, 'updated_at' => $now]));
+                DB::table('person_contact_details')->updateOrInsert(
+                    ['person_id' => $personId, 'contact_type_id' => $emailTypeId],
+                    ['value' => trim((string) $payload['personal_email']), 'is_primary' => true, 'is_verified' => true, 'updated_at' => $now, 'created_at' => $now]
+                );
+            }
+            if (! empty($payload['phone'])) {
+                $mobileTypeId = (int) (DB::table('contact_types')->whereIn('code', ['mobile', 'mobile_phone'])->value('id')
+                    ?? DB::table('contact_types')->insertGetId(['code' => 'mobile', 'name' => 'Mobile Phone', 'created_at' => $now, 'updated_at' => $now]));
+                DB::table('person_contact_details')->updateOrInsert(
+                    ['person_id' => $personId, 'contact_type_id' => $mobileTypeId],
+                    ['value' => trim((string) $payload['phone']), 'is_primary' => true, 'is_verified' => true, 'updated_at' => $now, 'created_at' => $now]
+                );
+            }
+        }
+
+        DB::table('ess_change_requests')->where('id', (int) $reqRow->id)->update([
+            'status' => 'approved',
+            'reviewed_by_user_id' => $user->id,
+            'reviewed_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        return redirect()->back()->with('success', 'ESS change request approved and applied.');
+    }
+
+    public function rejectChangeRequest(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $reqRow = DB::table('ess_change_requests')->where('uuid', $uuid)->where('status', 'pending')->first();
+        abort_if($reqRow === null, 404, 'Pending change request not found.');
+
+        $isAdmin = $this->scopeService->hasGlobalScope($user) || $this->userHasPermission($user, 'employee.update');
+        $isAssignedManager = (int) ($reqRow->manager_user_id ?? 0) === $user->id;
+        abort_unless($isAdmin || $isAssignedManager, 403, 'You are not authorized to reject this change request.');
+
+        $validated = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
+        DB::table('ess_change_requests')->where('id', (int) $reqRow->id)->update([
+            'status' => 'rejected',
+            'reviewed_by_user_id' => $user->id,
+            'reviewed_at' => now('UTC'),
+            'rejection_reason' => $validated['reason'] ?? 'Rejected by Manager/Admin',
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', 'ESS change request rejected. No changes were applied.');
     }
 
     private function resolveOwnedEmployment(User $user): ?object
