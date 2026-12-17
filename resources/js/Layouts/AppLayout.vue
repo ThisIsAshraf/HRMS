@@ -468,7 +468,7 @@ const logout = (): void => {
         class="min-h-screen w-full overflow-x-hidden flex bg-slate-50 text-slate-900"
     >
         <aside
-            class="w-72 flex flex-col shrink-0"
+            class="w-56 lg:w-60 xl:w-64 2xl:w-72 flex flex-col shrink-0 transition-all duration-200"
             :style="{
                 backgroundColor: cfg.sidebar_color || '#7d1c2f',
                 color: cfg.sidebar_text_color || '#e2e8f0',
@@ -739,7 +739,7 @@ const logout = (): void => {
                 {{ cfg.ess_banner_text }}
             </div>
 
-            <main class="flex-1 min-w-0 p-4 sm:p-6">
+            <main class="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 2xl:p-6 overflow-x-hidden">
                 <div
                     v-if="page.props.flash.success"
                     class="mb-4 rounded-md bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800"

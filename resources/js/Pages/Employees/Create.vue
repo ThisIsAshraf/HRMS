@@ -301,7 +301,7 @@ const submit = (): void => {
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
                 <!-- Card 1: Global Person Identity & Bio -->
                 <Card>
                     <CardHeader>
@@ -335,7 +335,7 @@ const submit = (): void => {
                             </select>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3">
                             <div>
                                 <Label>First Name *</Label
                                 ><Input
@@ -353,7 +353,7 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-3">
                             <div>
                                 <Label>Date of Birth</Label
                                 ><Input
@@ -395,7 +395,7 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <Label
                                     >Personal Email (For Offer Letter &amp;
@@ -421,7 +421,7 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3">
                             <div>
                                 <Label>Mobile Phone</Label
                                 ><Input
@@ -584,7 +584,7 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3">
                             <div>
                                 <Label>Hire Date *</Label
                                 ><Input
@@ -715,7 +715,7 @@ const submit = (): void => {
                         ></CardHeader
                     >
                     <CardContent class="space-y-3 text-sm">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <Label>Country</Label>
                                 <select
@@ -758,7 +758,7 @@ const submit = (): void => {
                         ></CardHeader
                     >
                     <CardContent class="space-y-3 text-sm">
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3">
                             <div>
                                 <Label>Emergency Contact</Label
                                 ><Input
@@ -775,7 +775,7 @@ const submit = (): void => {
                                 ><Input v-model="form.emergency_phone" />
                             </div>
                         </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <Label>Dependent Name</Label
                                 ><Input
