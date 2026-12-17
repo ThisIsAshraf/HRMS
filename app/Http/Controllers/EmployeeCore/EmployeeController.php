@@ -255,7 +255,11 @@ class EmployeeController extends Controller
             ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
             ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
             ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
-            ->leftJoin('employments as mgr', 'mgr.id', '=', 'ea.manager_employment_id')
+            ->leftJoin('assignment_managers as am', static function ($join): void {
+                $join->on('am.employee_assignment_id', '=', 'ea.id')
+                    ->whereNull('am.effective_to');
+            })
+            ->leftJoin('employments as mgr', 'mgr.id', '=', 'am.manager_employment_id')
             ->leftJoin('persons as mgr_person', 'mgr_person.id', '=', 'mgr.person_id')
             ->leftJoin('employee_assignments as mgr_ea', static function ($join): void {
                 $join->on('mgr_ea.employment_id', '=', 'mgr.id')
@@ -312,7 +316,7 @@ class EmployeeController extends Controller
             'branch_name',
             'department_name',
             'job_title',
-            'manager_employee_number',
+            'reporting_manager_emp_no',
             'hire_date',
             'basic_salary',
             'gross_salary',
@@ -365,7 +369,7 @@ class EmployeeController extends Controller
                         ->all();
                 }
 
-                $isManager = DB::table('employee_assignments')
+                $isManager = DB::table('assignment_managers')
                     ->where('manager_employment_id', $empId)
                     ->whereNull('effective_to')
                     ->exists();
