@@ -101,6 +101,9 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                     </p>
                 </div>
                 <div v-if="!isManagerView" class="flex flex-wrap items-center gap-2">
+                    <a href="/employees/export">
+                        <Button variant="outline" size="sm">Export Employees CSV</Button>
+                    </a>
                     <a href="/employees/bulk-template">
                         <Button variant="outline" size="sm">
                             <Download class="w-4 h-4 mr-1.5" />

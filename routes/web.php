@@ -126,6 +126,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
     Route::get('/employees/create', [EmployeeController::class, 'create'])->name('employees.create');
     Route::get('/employees/bulk-template', [EmployeeController::class, 'downloadBulkTemplate'])->name('employees.bulk-template');
+    Route::get('/employees/export', [\App\Http\Controllers\EmployeeCore\EmployeeController::class, 'exportEmployees'])->name('employees.export');
     Route::post('/employees/bulk-import', [EmployeeController::class, 'bulkImport'])->name('employees.bulk-import');
     Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
     Route::get('/employees/{uuid}', [EmployeeController::class, 'show'])->name('employees.show');

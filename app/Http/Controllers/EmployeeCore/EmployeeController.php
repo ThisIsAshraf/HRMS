@@ -235,6 +235,246 @@ class EmployeeController extends Controller
         }, 'noor-staffing-employee-bulk-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    public function exportEmployees(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'employee.view');
+
+        $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
+
+        $rows = DB::table('employments')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+            ->leftJoin('countries', 'countries.id', '=', 'legal_entities.country_id')
+            ->leftJoin('employee_assignments as ea', static function ($join): void {
+                $join->on('ea.employment_id', '=', 'employments.id')
+                    ->where('ea.is_primary', '=', true)
+                    ->whereNull('ea.effective_to');
+            })
+            ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
+            ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
+            ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
+            ->leftJoin('employments as mgr', 'mgr.id', '=', 'ea.manager_employment_id')
+            ->leftJoin('persons as mgr_person', 'mgr_person.id', '=', 'mgr.person_id')
+            ->leftJoin('employee_assignments as mgr_ea', static function ($join): void {
+                $join->on('mgr_ea.employment_id', '=', 'mgr.id')
+                    ->where('mgr_ea.is_primary', '=', true)
+                    ->whereNull('mgr_ea.effective_to');
+            })
+            ->leftJoin('departments as mgr_dept', 'mgr_dept.id', '=', 'mgr_ea.department_id')
+            ->leftJoin('job_positions as mgr_pos', 'mgr_pos.id', '=', 'mgr_ea.job_position_id')
+            ->whereNull('employments.deleted_at')
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->select([
+                'employments.id as employment_id',
+                'employments.employee_number',
+                'employments.person_id',
+                'employments.hire_date',
+                'persons.first_name',
+                'persons.last_name',
+                'persons.preferred_name',
+                'persons.gender_code',
+                'persons.marital_status',
+                'persons.blood_group',
+                'persons.date_of_birth',
+                'legal_entities.code as company_code',
+                'countries.iso2 as country_code',
+                'branches.name as branch_name',
+                'departments.name as department_name',
+                'job_positions.title as position_title',
+                'mgr.id as manager_employment_id',
+                'mgr.person_id as manager_person_id',
+                'mgr.employee_number as manager_employee_number',
+                'mgr_person.first_name as manager_first_name',
+                'mgr_person.last_name as manager_last_name',
+                'mgr_dept.name as manager_department_name',
+                'mgr_pos.title as manager_position_title',
+            ])
+            ->orderBy('employments.id')
+            ->get();
+
+        $headers = [
+            // --- 31 Bulk Import Template Columns ---
+            'employee_number',
+            'first_name',
+            'last_name',
+            'preferred_name',
+            'gender',
+            'marital_status',
+            'blood_group',
+            'personal_email',
+            'work_email',
+            'is_manager',
+            'mobile_phone',
+            'company_code',
+            'country_code',
+            'branch_name',
+            'department_name',
+            'job_title',
+            'manager_employee_number',
+            'hire_date',
+            'basic_salary',
+            'gross_salary',
+            'address',
+            'postal_code',
+            'national_id_or_tin',
+            'bank_name',
+            'bank_account_number',
+            'swift_bic',
+            'routing_code',
+            'bank_branch_address',
+            'emergency_contact_name',
+            'emergency_contact_phone',
+            'dependent_name',
+            // --- Extended Complete Employee & Manager Mapping Columns ---
+            'date_of_birth',
+            'manager_full_name',
+            'manager_work_email',
+            'manager_personal_email',
+            'manager_job_title',
+            'manager_department',
+        ];
+
+        $filename = 'employees-complete-export-' . now('UTC')->format('Y-m-d') . '.csv';
+
+        return response()->streamDownload(function () use ($rows, $headers): void {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+            fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
+            fputcsv($out, $headers);
+
+            foreach ($rows as $row) {
+                $empId = (int) $row->employment_id;
+                $personId = (int) $row->person_id;
+
+                $contacts = DB::table('person_contact_details')
+                    ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
+                    ->where('person_contact_details.person_id', $personId)
+                    ->pluck('person_contact_details.value', 'contact_types.code')
+                    ->all();
+
+                $mgrContacts = [];
+                if (! empty($row->manager_person_id)) {
+                    $mgrContacts = DB::table('person_contact_details')
+                        ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
+                        ->where('person_contact_details.person_id', (int) $row->manager_person_id)
+                        ->pluck('person_contact_details.value', 'contact_types.code')
+                        ->all();
+                }
+
+                $isManager = DB::table('employee_assignments')
+                    ->where('manager_employment_id', $empId)
+                    ->whereNull('effective_to')
+                    ->exists();
+
+                $comp = DB::table('employee_compensations')
+                    ->where('employment_id', $empId)
+                    ->orderByDesc('effective_from')
+                    ->first(['base_salary_amount', 'gross_salary_amount']);
+
+                $addr = DB::table('person_addresses')
+                    ->where('person_id', $personId)
+                    ->orderByDesc('is_primary')
+                    ->first(['address_line_1', 'postal_code']);
+
+                $bank = DB::table('employee_bank_accounts')
+                    ->leftJoin('banks', 'banks.id', '=', 'employee_bank_accounts.bank_id')
+                    ->where('employee_bank_accounts.employment_id', $empId)
+                    ->whereNull('employee_bank_accounts.deleted_at')
+                    ->orderByDesc('employee_bank_accounts.is_primary')
+                    ->first([
+                        'banks.name as bank_name',
+                        'employee_bank_accounts.encrypted_account_number',
+                        'employee_bank_accounts.masked_account_number',
+                        'employee_bank_accounts.swift_bic',
+                        'employee_bank_accounts.country_routing_details',
+                    ]);
+
+                $bankAccNum = '';
+                $routingCode = '';
+                $branchAddr = '';
+                if ($bank !== null) {
+                    if (! empty($bank->encrypted_account_number)) {
+                        try {
+                            $bankAccNum = (string) decrypt((string) $bank->encrypted_account_number);
+                        } catch (\Throwable) {
+                            $bankAccNum = (string) ($bank->masked_account_number ?? '');
+                        }
+                    }
+                    if (! empty($bank->country_routing_details)) {
+                        $details = json_decode((string) $bank->country_routing_details, true);
+                        $info = (string) ($details['info'] ?? '');
+                        if (str_contains($info, 'Routing:')) {
+                            preg_match('/Routing:\s*([^|]+)/', $info, $m);
+                            $routingCode = trim($m[1] ?? '');
+                        }
+                        if (str_contains($info, 'Branch:')) {
+                            preg_match('/Branch:\s*(.+)$/', $info, $m);
+                            $branchAddr = trim($m[1] ?? '');
+                        }
+                    }
+                }
+
+                $emergency = DB::table('emergency_contacts')
+                    ->where('person_id', $personId)
+                    ->orderByDesc('is_primary')
+                    ->first(['name', 'phone']);
+
+                $dependent = DB::table('dependents')
+                    ->where('person_id', $personId)
+                    ->value('full_name');
+
+                $mgrFullName = trim(((string) ($row->manager_first_name ?? '')) . ' ' . ((string) ($row->manager_last_name ?? '')));
+
+                fputcsv($out, [
+                    (string) ($row->employee_number ?? ''),
+                    (string) ($row->first_name ?? ''),
+                    (string) ($row->last_name ?? ''),
+                    (string) ($row->preferred_name ?? ''),
+                    (string) ($row->gender_code ?? ''),
+                    (string) ($row->marital_status ?? ''),
+                    (string) ($row->blood_group ?? ''),
+                    (string) ($contacts['personal_email'] ?? ''),
+                    (string) ($contacts['work_email'] ?? ''),
+                    $isManager ? 'yes' : 'no',
+                    (string) ($contacts['mobile'] ?? ($contacts['mobile_phone'] ?? '')),
+                    (string) ($row->company_code ?? ''),
+                    (string) ($row->country_code ?? ''),
+                    (string) ($row->branch_name ?? ''),
+                    (string) ($row->department_name ?? ''),
+                    (string) ($row->position_title ?? ''),
+                    (string) ($row->manager_employee_number ?? ''),
+                    (string) ($row->hire_date ?? ''),
+                    $comp ? (string) ($comp->base_salary_amount ?? '') : '',
+                    $comp ? (string) ($comp->gross_salary_amount ?? '') : '',
+                    $addr ? (string) ($addr->address_line_1 ?? '') : '',
+                    $addr ? (string) ($addr->postal_code ?? '') : '',
+                    '',
+                    $bank ? (string) ($bank->bank_name ?? '') : '',
+                    $bankAccNum,
+                    $bank ? (string) ($bank->swift_bic ?? '') : '',
+                    $routingCode,
+                    $branchAddr,
+                    $emergency ? (string) ($emergency->name ?? '') : '',
+                    $emergency ? (string) ($emergency->phone ?? '') : '',
+                    (string) ($dependent ?? ''),
+                    // Extended details & complete manager mapping
+                    (string) ($row->date_of_birth ?? ''),
+                    $mgrFullName,
+                    (string) ($mgrContacts['work_email'] ?? ''),
+                    (string) ($mgrContacts['personal_email'] ?? ''),
+                    (string) ($row->manager_position_title ?? ''),
+                    (string) ($row->manager_department_name ?? ''),
+                ]);
+            }
+
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     public function bulkImport(Request $request): RedirectResponse
     {
         /** @var User $user */
