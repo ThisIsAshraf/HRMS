@@ -45,6 +45,9 @@ const smtpForm = useForm({
     smtp_from_address:
         props.settings.smtp_from_address ?? "noreply@noorstaffing.com",
     smtp_from_name: props.settings.smtp_from_name ?? "Noor Staffing HR Desk",
+    offer_signed_to_emails: props.settings.offer_signed_to_emails ?? props.settings.admin_notification_emails ?? "admin@noorstaffing.com",
+    offer_signed_cc_emails: props.settings.offer_signed_cc_emails ?? "",
+    offer_signed_bcc_emails: props.settings.offer_signed_bcc_emails ?? "",
     admin_notification_emails:
         props.settings.admin_notification_emails ?? "admin@noorstaffing.com",
     admin_alert_subject_prefix:
@@ -164,6 +167,34 @@ const ssoForm = useForm({
                                 required
                                 v-model="smtpForm.smtp_from_name"
                             />
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+
+            <!-- SIGNED OFFER LETTER NOTIFICATION RECIPIENTS -->
+            <Card>
+                <CardHeader>
+                    <CardTitle class="text-base">Signed Offer Letter Notification Recipients</CardTitle>
+                    <CardDescription>
+                        When a candidate digitally signs an offer letter, the team notification and executed 4-page PDF are sent ONLY to these recipients (never to the candidate).
+                    </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-3 text-xs">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                            <Label>To Recipient(s) *</Label>
+                            <Input class="mt-1" placeholder="hr@noorstaffing.com, admin@noorstaffing.com" v-model="smtpForm.offer_signed_to_emails" />
+                            <p class="text-[11px] text-slate-500 mt-1">Comma-separated emails.</p>
+                        </div>
+                        <div>
+                            <Label>CC Recipient(s) (Optional)</Label>
+                            <Input class="mt-1" placeholder="manager@noorstaffing.com" v-model="smtpForm.offer_signed_cc_emails" />
+                        </div>
+                        <div>
+                            <Label>BCC Recipient(s) (Optional)</Label>
+                            <Input class="mt-1" placeholder="legal@noorstaffing.com" v-model="smtpForm.offer_signed_bcc_emails" />
                         </div>
                     </div>
                 </CardContent>
