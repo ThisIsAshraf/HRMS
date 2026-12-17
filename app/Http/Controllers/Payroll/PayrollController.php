@@ -81,11 +81,6 @@ class PayrollController extends Controller
             'employments' => DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-                ->leftJoin('users', 'users.person_id', '=', 'persons.id')
-                ->leftJoin('person_contact_details', function ($join) use ($workEmailTypeId): void {
-                    $join->on('person_contact_details.person_id', '=', 'persons.id')
-                        ->where('person_contact_details.contact_type_id', '=', $workEmailTypeId);
-                })
                 ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNull('employments.deleted_at')
                 ->select([
@@ -95,7 +90,11 @@ class PayrollController extends Controller
                     'persons.first_name',
                     'persons.last_name',
                     'legal_entities.code as legal_entity_code',
-                    DB::raw('COALESCE(person_contact_details.value, users.email, "") as work_email'),
+                    DB::raw("COALESCE(
+                        (SELECT pcd.value FROM person_contact_details pcd WHERE pcd.person_id = persons.id AND pcd.contact_type_id =  ORDER BY pcd.id DESC LIMIT 1),
+                        (SELECT u.email FROM users u WHERE u.person_id = persons.id ORDER BY u.id DESC LIMIT 1),
+                        ''
+                    ) as work_email"),
                 ])
                 ->orderBy('employments.employee_number')
                 ->get(),
