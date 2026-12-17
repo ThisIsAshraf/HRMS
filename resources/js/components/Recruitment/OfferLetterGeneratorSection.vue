@@ -732,23 +732,7 @@ const submitOfferForm = (): void => {
                     </div>
                 </div>
 
-                <div
-                    class="flex flex-wrap items-center justify-between gap-3 pt-1"
-                >
-                    <label
-                        class="flex items-center gap-2 font-medium text-slate-800 cursor-pointer"
-                    >
-                        <input
-                            v-model="offerDocForm.send_email_immediately"
-                            type="checkbox"
-                        />
-                        Email Offer Letter PDF + E-Sign Link immediately to
-                        personal email (with CC/BCC & attachments)
-                    </label>
-                    <Button type="submit" :disabled="offerDocForm.processing"
-                        >Generate 4-Page Offer Letter & E-Sign Link</Button
-                    >
-                </div>
+
             </form>
 
             <!-- Email / CC / BCC / Extra Attachments Composer Drawer -->
