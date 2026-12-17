@@ -91,7 +91,7 @@ class PayrollController extends Controller
                     'persons.last_name',
                     'legal_entities.code as legal_entity_code',
                     DB::raw("COALESCE(
-                        (SELECT pcd.value FROM person_contact_details pcd WHERE pcd.person_id = persons.id AND pcd.contact_type_id =  ORDER BY pcd.id DESC LIMIT 1),
+                        (SELECT pcd.value FROM person_contact_details pcd WHERE pcd.person_id = persons.id AND pcd.contact_type_id = {$workEmailTypeId} ORDER BY pcd.id DESC LIMIT 1),
                         (SELECT u.email FROM users u WHERE u.person_id = persons.id ORDER BY u.id DESC LIMIT 1),
                         ''
                     ) as work_email"),
