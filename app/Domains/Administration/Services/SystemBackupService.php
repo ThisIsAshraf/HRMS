@@ -320,6 +320,26 @@ class SystemBackupService
             }
         }
 
+        // Ensure admin@noorstaffing.com always retains an active local user_identities row after any restore
+        if (Schema::hasTable('users') && Schema::hasTable('user_identities')) {
+            $adminUser = DB::table('users')->where('email', 'admin@noorstaffing.com')->first();
+            if ($adminUser !== null) {
+                DB::table('users')->where('id', $adminUser->id)->update([
+                    'is_active' => 1,
+                    'deleted_at' => null,
+                ]);
+                DB::table('user_identities')->updateOrInsert(
+                    ['user_id' => $adminUser->id, 'provider' => 'local'],
+                    [
+                        'provider_subject_id' => (string) $adminUser->uuid,
+                        'provider_email' => $adminUser->email,
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]
+                );
+            }
+        }
+
         $this->reconcileRestoredStorageAndPhotos();
 
         // Flush cached system settings & permissions so restored branding logo, prefix, and theme appear immediately
