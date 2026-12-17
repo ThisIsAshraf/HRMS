@@ -375,11 +375,6 @@ class OfferLetterDocumentService
         $bundle = $this->buildPdfBundle($uuid);
         $record = $bundle['record'];
 
-        $recipient = trim((string) ($overrideTo ?: ($record['candidate_email'] ?? '')));
-        if ($recipient === '' || ! filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
-            throw new \RuntimeException('A valid recipient email address is required.');
-        }
-
         $cfg = array_merge(
             $this->defaultTemplateSettings(),
             app(\App\Domains\Administration\Services\RuntimeMailerService::class)->configureFromSettings(),
@@ -394,16 +389,43 @@ class OfferLetterDocumentService
             return array_values(array_filter($parts, static fn(string $e): bool => (bool) filter_var($e, FILTER_VALIDATE_EMAIL)));
         };
 
-        $ccList = array_unique(array_merge(
-            $parseEmails($cfg['offer_default_cc'] ?? ''),
-            $parseEmails($record['cc_emails'] ?? ''),
-            $parseEmails($ccRaw),
-        ));
-        $bccList = array_unique(array_merge(
-            $parseEmails($cfg['offer_default_bcc'] ?? ''),
-            $parseEmails($record['bcc_emails'] ?? ''),
-            $parseEmails($bccRaw),
-        ));
+        if ($isSignedConfirmation) {
+            $signedTo = $parseEmails($cfg['offer_signed_to_emails'] ?? '');
+            if ($signedTo === []) {
+                $signedTo = $parseEmails($cfg['admin_notification_emails'] ?? '');
+            }
+            $recipient = $signedTo[0] ?? '';
+            if ($recipient === '') {
+                throw new \RuntimeException('No Admin/HR Signed Offer Letter recipient email is configured in Site Settings.');
+            }
+            $extraToAsCc = array_slice($signedTo, 1);
+            $ccList = array_values(array_unique(array_merge(
+                $extraToAsCc,
+                $parseEmails($cfg['offer_signed_cc_emails'] ?? ''),
+                $parseEmails($record['cc_emails'] ?? ''),
+                $parseEmails($ccRaw),
+            )));
+            $bccList = array_values(array_unique(array_merge(
+                $parseEmails($cfg['offer_signed_bcc_emails'] ?? ''),
+                $parseEmails($record['bcc_emails'] ?? ''),
+                $parseEmails($bccRaw),
+            )));
+        } else {
+            $recipient = trim((string) ($overrideTo ?: ($record['candidate_email'] ?? '')));
+            if ($recipient === '' || ! filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+                throw new \RuntimeException('A valid recipient email address is required.');
+            }
+            $ccList = array_values(array_unique(array_merge(
+                $parseEmails($cfg['offer_default_cc'] ?? ''),
+                $parseEmails($record['cc_emails'] ?? ''),
+                $parseEmails($ccRaw),
+            )));
+            $bccList = array_values(array_unique(array_merge(
+                $parseEmails($cfg['offer_default_bcc'] ?? ''),
+                $parseEmails($record['bcc_emails'] ?? ''),
+                $parseEmails($bccRaw),
+            )));
+        }
 
         $replacements = [
             '{{candidate_name}}' => $record['candidate_name'] ?? '',
