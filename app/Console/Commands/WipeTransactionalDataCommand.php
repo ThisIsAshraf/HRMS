@@ -25,6 +25,7 @@ class WipeTransactionalDataCommand extends Command
         'migrations',
         'system_settings',
         'users',
+        'user_identities',
         'password_reset_tokens',
         'personal_access_tokens',
         'permission_groups',
@@ -110,6 +111,9 @@ class WipeTransactionalDataCommand extends Command
             $adminUser = DB::table('users')->where('email', $adminEmail)->first();
 
             if ($adminUser) {
+                if (Schema::hasTable('user_identities')) {
+                    DB::table('user_identities')->where('user_id', '!=', $adminUser->id)->delete();
+                }
                 DB::table('users')->where('id', '!=', $adminUser->id)->delete();
                 DB::table('users')->where('id', $adminUser->id)->update([
                     'person_id' => null,
