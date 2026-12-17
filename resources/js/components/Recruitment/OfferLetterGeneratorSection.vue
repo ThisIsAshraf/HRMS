@@ -79,6 +79,108 @@ const candidateOptions = computed(() =>
     })),
 );
 
+// Searchable multi-select helpers for Reporting To, CC, and BCC
+const allPeople = computed(() =>
+    (props.employments ?? []).map((emp) => {
+        const fullName = `${emp.first_name} ${emp.last_name ?? ""}`.trim();
+        const email = (emp.work_email || emp.personal_email || "").trim();
+        return {
+            id: emp.id,
+            name: fullName,
+            email,
+            position: emp.position_title || "",
+            searchText: `${emp.employee_number} ${fullName} ${email} ${emp.position_title ?? ""}`.toLowerCase(),
+        };
+    }),
+);
+
+// Reporting To multi-select
+const reportingSelected = ref<string[]>([]);
+const reportingQuery = ref<string>("");
+const reportingOpen = ref<boolean>(false);
+
+const filteredReportingPeople = computed(() => {
+    const q = reportingQuery.value.trim().toLowerCase();
+    return allPeople.value
+        .filter((p) => !q || p.searchText.includes(q))
+        .slice(0, 20);
+});
+
+const syncReportingToForm = (): void => {
+    offerDocForm.reporting_to = reportingSelected.value.join(", ");
+};
+
+const addReportingItem = (val: string): void => {
+    const cleaned = val.trim();
+    if (!cleaned || reportingSelected.value.includes(cleaned)) return;
+    reportingSelected.value.push(cleaned);
+    reportingQuery.value = "";
+    syncReportingToForm();
+};
+
+const removeReportingItem = (val: string): void => {
+    reportingSelected.value = reportingSelected.value.filter((v) => v !== val);
+    syncReportingToForm();
+};
+
+// CC multi-select
+const ccSelected = ref<string[]>([]);
+const ccQuery = ref<string>("");
+const ccOpen = ref<boolean>(false);
+
+const filteredCcPeople = computed(() => {
+    const q = ccQuery.value.trim().toLowerCase();
+    return allPeople.value
+        .filter((p) => p.email !== "" && (!q || p.searchText.includes(q)))
+        .slice(0, 20);
+});
+
+const syncCcToForm = (): void => {
+    offerDocForm.cc_emails = ccSelected.value.join(", ");
+};
+
+const addCcEmail = (val: string): void => {
+    const cleaned = val.trim();
+    if (!cleaned || ccSelected.value.includes(cleaned)) return;
+    ccSelected.value.push(cleaned);
+    ccQuery.value = "";
+    syncCcToForm();
+};
+
+const removeCcEmail = (val: string): void => {
+    ccSelected.value = ccSelected.value.filter((v) => v !== val);
+    syncCcToForm();
+};
+
+// BCC multi-select
+const bccSelected = ref<string[]>([]);
+const bccQuery = ref<string>("");
+const bccOpen = ref<boolean>(false);
+
+const filteredBccPeople = computed(() => {
+    const q = bccQuery.value.trim().toLowerCase();
+    return allPeople.value
+        .filter((p) => p.email !== "" && (!q || p.searchText.includes(q)))
+        .slice(0, 20);
+});
+
+const syncBccToForm = (): void => {
+    offerDocForm.bcc_emails = bccSelected.value.join(", ");
+};
+
+const addBccEmail = (val: string): void => {
+    const cleaned = val.trim();
+    if (!cleaned || bccSelected.value.includes(cleaned)) return;
+    bccSelected.value.push(cleaned);
+    bccQuery.value = "";
+    syncBccToForm();
+};
+
+const removeBccEmail = (val: string): void => {
+    bccSelected.value = bccSelected.value.filter((v) => v !== val);
+    syncBccToForm();
+};
+
 const offerDocForm = useForm<{
     candidate_name: string;
     candidate_address: string;
@@ -183,6 +285,43 @@ const parseOfferDoc = (raw: string): OfferDocSnapshot | null => {
     }
 };
 
+// Filters for Generated Offer Letters list
+const offerSearchQuery = ref<string>("");
+const offerStatusFilter = ref<string>("all");
+const offerPositionFilter = ref<string>("all");
+
+const parsedOfferList = computed(() =>
+    (props.offerLetters?.data ?? [])
+        .map((ol) => ({ ol, snap: parseOfferDoc(ol.new_values) }))
+        .filter((row): row is { ol: { id: number; uuid: string; new_values: string; occurred_at: string }; snap: OfferDocSnapshot } => row.snap !== null),
+);
+
+const availablePositions = computed(() => {
+    const set = new Set<string>();
+    parsedOfferList.value.forEach(({ snap }) => {
+        if (snap.position) set.add(snap.position);
+    });
+    return Array.from(set).sort();
+});
+
+const filteredOfferList = computed(() => {
+    const q = offerSearchQuery.value.trim().toLowerCase();
+    return parsedOfferList.value.filter(({ snap }) => {
+        const status = (snap.signed_status || "pending").toLowerCase();
+        if (offerStatusFilter.value !== "all" && status !== offerStatusFilter.value) {
+            return false;
+        }
+        if (offerPositionFilter.value !== "all" && snap.position !== offerPositionFilter.value) {
+            return false;
+        }
+        if (q) {
+            const hay = `${snap.offer_number} ${snap.candidate_name} ${snap.candidate_email} ${snap.position}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        return true;
+    });
+});
+
 const copiedSignUuid = ref<string>("");
 const copySignLink = async (snap: OfferDocSnapshot): Promise<void> => {
     const token = snap.sign_token || snap.uuid;
@@ -238,6 +377,21 @@ const submitEmailDrawer = (): void => {
         },
     );
 };
+
+const submitOfferForm = (): void => {
+    if (reportingQuery.value.trim()) {
+        addReportingItem(reportingQuery.value);
+    }
+    if (ccQuery.value.trim()) {
+        addCcEmail(ccQuery.value);
+    }
+    if (bccQuery.value.trim()) {
+        addBccEmail(bccQuery.value);
+    }
+    offerDocForm.post("/recruitment/offer-letters", {
+        forceFormData: true,
+    });
+};
 </script>
 
 <template>
@@ -254,14 +408,7 @@ const submitEmailDrawer = (): void => {
             </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4 text-xs">
-            <form
-                class="space-y-3"
-                @submit.prevent="
-                    offerDocForm.post('/recruitment/offer-letters', {
-                        forceFormData: true,
-                    })
-                "
-            >
+            <form class="space-y-3" @submit.prevent="submitOfferForm">
                 <div
                     class="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-lg border bg-slate-50"
                 >
@@ -366,14 +513,75 @@ const submitEmailDrawer = (): void => {
                             required
                         />
                     </div>
-                    <div>
+                    <div class="relative">
                         <Label>Reporting To (Project Lead / Managers) *</Label>
-                        <Input
-                            v-model="offerDocForm.reporting_to"
-                            placeholder="Project Lead / Supervisor Name(s)"
-                            class="mt-1"
-                            required
-                        />
+                        <div
+                            class="mt-1 min-h-9 w-full rounded-md border border-slate-300 bg-white px-2 py-1 flex flex-wrap items-center gap-1"
+                        >
+                            <span
+                                v-for="item in reportingSelected"
+                                :key="item"
+                                class="inline-flex items-center gap-1 rounded bg-slate-900 text-white px-2 py-0.5 text-[11px]"
+                            >
+                                {{ item }}
+                                <button
+                                    type="button"
+                                    class="hover:text-red-300"
+                                    @click="removeReportingItem(item)"
+                                >
+                                    ×
+                                </button>
+                            </span>
+                            <input
+                                v-model="reportingQuery"
+                                type="text"
+                                placeholder="Search manager or type name & Enter..."
+                                class="flex-1 min-w-[120px] outline-none bg-transparent text-xs py-0.5"
+                                @focus="reportingOpen = true"
+                                @keydown.enter.prevent="
+                                    addReportingItem(reportingQuery)
+                                "
+                            />
+                        </div>
+                        <div
+                            v-if="reportingOpen"
+                            class="absolute z-30 mt-1 w-full max-h-48 overflow-y-auto rounded-md border bg-white shadow-lg"
+                        >
+                            <div class="flex justify-end px-2 py-1 border-b bg-slate-50">
+                                <button
+                                    type="button"
+                                    class="text-[11px] text-slate-500 underline"
+                                    @click="reportingOpen = false"
+                                >
+                                    Close
+                                </button>
+                            </div>
+                            <button
+                                v-for="p in filteredReportingPeople"
+                                :key="p.id"
+                                type="button"
+                                class="w-full text-left px-3 py-1.5 hover:bg-slate-100 border-b last:border-b-0"
+                                @click="
+                                    addReportingItem(p.name);
+                                    reportingOpen = false;
+                                "
+                            >
+                                <span class="font-medium text-slate-900">{{
+                                    p.name
+                                }}</span>
+                                <span
+                                    v-if="p.position"
+                                    class="text-slate-500 ml-1"
+                                    >· {{ p.position }}</span
+                                >
+                            </button>
+                            <div
+                                v-if="filteredReportingPeople.length === 0"
+                                class="px-3 py-2 text-slate-500"
+                            >
+                                Press Enter to add "{{ reportingQuery }}"
+                            </div>
+                        </div>
                     </div>
                     <div>
                         <Label>Offer Letter Issue Date *</Label>
@@ -389,22 +597,128 @@ const submitEmailDrawer = (): void => {
                 <div
                     class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-lg border"
                 >
-                    <div>
+                    <div class="relative">
                         <Label>CC Recipients (Optional)</Label>
-                        <Input
-                            v-model="offerDocForm.cc_emails"
-                            placeholder="cc1@company.com, cc2@company.com"
-                            class="mt-1"
-                        />
+                        <div
+                            class="mt-1 min-h-9 w-full rounded-md border border-slate-300 bg-white px-2 py-1 flex flex-wrap items-center gap-1"
+                        >
+                            <span
+                                v-for="email in ccSelected"
+                                :key="email"
+                                class="inline-flex items-center gap-1 rounded bg-sky-100 text-sky-900 px-2 py-0.5 text-[11px]"
+                            >
+                                {{ email }}
+                                <button
+                                    type="button"
+                                    class="hover:text-red-600"
+                                    @click="removeCcEmail(email)"
+                                >
+                                    ×
+                                </button>
+                            </span>
+                            <input
+                                v-model="ccQuery"
+                                type="text"
+                                placeholder="Search user or type email & Enter..."
+                                class="flex-1 min-w-[120px] outline-none bg-transparent text-xs py-0.5"
+                                @focus="ccOpen = true"
+                                @keydown.enter.prevent="addCcEmail(ccQuery)"
+                            />
+                        </div>
+                        <div
+                            v-if="ccOpen"
+                            class="absolute z-30 mt-1 w-full max-h-48 overflow-y-auto rounded-md border bg-white shadow-lg"
+                        >
+                            <div class="flex justify-end px-2 py-1 border-b bg-slate-50">
+                                <button
+                                    type="button"
+                                    class="text-[11px] text-slate-500 underline"
+                                    @click="ccOpen = false"
+                                >
+                                    Close
+                                </button>
+                            </div>
+                            <button
+                                v-for="p in filteredCcPeople"
+                                :key="p.id"
+                                type="button"
+                                class="w-full text-left px-3 py-1.5 hover:bg-slate-100 border-b last:border-b-0"
+                                @click="
+                                    addCcEmail(p.email);
+                                    ccOpen = false;
+                                "
+                            >
+                                <span class="font-medium text-slate-900">{{
+                                    p.name
+                                }}</span>
+                                <span class="text-slate-500 ml-1"
+                                    >({{ p.email }})</span
+                                >
+                            </button>
+                        </div>
                     </div>
-                    <div>
+
+                    <div class="relative">
                         <Label>BCC Recipients (Optional)</Label>
-                        <Input
-                            v-model="offerDocForm.bcc_emails"
-                            placeholder="bcc@company.com"
-                            class="mt-1"
-                        />
+                        <div
+                            class="mt-1 min-h-9 w-full rounded-md border border-slate-300 bg-white px-2 py-1 flex flex-wrap items-center gap-1"
+                        >
+                            <span
+                                v-for="email in bccSelected"
+                                :key="email"
+                                class="inline-flex items-center gap-1 rounded bg-slate-200 text-slate-900 px-2 py-0.5 text-[11px]"
+                            >
+                                {{ email }}
+                                <button
+                                    type="button"
+                                    class="hover:text-red-600"
+                                    @click="removeBccEmail(email)"
+                                >
+                                    ×
+                                </button>
+                            </span>
+                            <input
+                                v-model="bccQuery"
+                                type="text"
+                                placeholder="Search user or type email & Enter..."
+                                class="flex-1 min-w-[120px] outline-none bg-transparent text-xs py-0.5"
+                                @focus="bccOpen = true"
+                                @keydown.enter.prevent="addBccEmail(bccQuery)"
+                            />
+                        </div>
+                        <div
+                            v-if="bccOpen"
+                            class="absolute z-30 mt-1 w-full max-h-48 overflow-y-auto rounded-md border bg-white shadow-lg"
+                        >
+                            <div class="flex justify-end px-2 py-1 border-b bg-slate-50">
+                                <button
+                                    type="button"
+                                    class="text-[11px] text-slate-500 underline"
+                                    @click="bccOpen = false"
+                                >
+                                    Close
+                                </button>
+                            </div>
+                            <button
+                                v-for="p in filteredBccPeople"
+                                :key="p.id"
+                                type="button"
+                                class="w-full text-left px-3 py-1.5 hover:bg-slate-100 border-b last:border-b-0"
+                                @click="
+                                    addBccEmail(p.email);
+                                    bccOpen = false;
+                                "
+                            >
+                                <span class="font-medium text-slate-900">{{
+                                    p.name
+                                }}</span>
+                                <span class="text-slate-500 ml-1"
+                                    >({{ p.email }})</span
+                                >
+                            </button>
+                        </div>
                     </div>
+
                     <div>
                         <Label
                             >Additional Attachments (Optional, Multiple)</Label
@@ -537,100 +851,121 @@ const submitEmailDrawer = (): void => {
                 v-if="(offerLetters?.data?.length ?? 0) > 0"
                 class="border-t pt-3 space-y-2"
             >
-                <p class="font-semibold text-slate-800">
-                    Generated 4-Page Offer Letters ({{
-                        offerLetters?.total ?? 0
-                    }})
-                </p>
-                <template v-for="ol in offerLetters?.data ?? []" :key="ol.uuid">
-                    <div
-                        v-if="parseOfferDoc(ol.new_values)"
-                        class="p-3 rounded bg-slate-50 border flex flex-col lg:flex-row lg:items-center justify-between gap-2"
-                    >
-                        <div>
-                            <p class="font-semibold text-slate-900">
-                                {{
-                                    parseOfferDoc(ol.new_values)?.offer_number
-                                }}
-                                ·
-                                {{
-                                    parseOfferDoc(ol.new_values)?.candidate_name
-                                }}
-                                — {{ parseOfferDoc(ol.new_values)?.position }}
-                                <Badge
-                                    :variant="
-                                        parseOfferDoc(ol.new_values)
-                                            ?.signed_status === 'signed'
-                                            ? 'default'
-                                            : 'secondary'
-                                    "
-                                    class="ml-1.5 text-[10px]"
-                                >
-                                    {{
-                                        parseOfferDoc(ol.new_values)
-                                            ?.signed_status === "signed"
-                                            ? `Signed (${parseOfferDoc(ol.new_values)?.signed_at})`
-                                            : "Pending E-Sign"
-                                    }}
-                                </Badge>
-                            </p>
-                            <p class="text-slate-600">
-                                Rate:
-                                <strong>{{
-                                    parseOfferDoc(ol.new_values)?.monthly_rate
-                                }}</strong>
-                                · Start:
-                                {{ parseOfferDoc(ol.new_values)?.start_date }} ·
-                                Email:
-                                <span class="font-mono">{{
-                                    parseOfferDoc(ol.new_values)
-                                        ?.candidate_email
-                                }}</span>
-                            </p>
-                        </div>
-                        <div
-                            class="flex flex-wrap items-center gap-1.5 shrink-0"
+                <div
+                    class="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-1"
+                >
+                    <p class="font-semibold text-slate-800">
+                        Generated 4-Page Offer Letters ({{
+                            filteredOfferList.length
+                        }}
+                        of {{ offerLetters?.total ?? 0 }})
+                    </p>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <Input
+                            v-model="offerSearchQuery"
+                            placeholder="Search name, email, offer #..."
+                            class="h-8 w-52 text-xs"
+                        />
+                        <select
+                            v-model="offerStatusFilter"
+                            class="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs"
                         >
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                @click="
-                                    copySignLink(parseOfferDoc(ol.new_values)!)
+                            <option value="all">All Statuses</option>
+                            <option value="pending">Pending E-Sign</option>
+                            <option value="signed">Signed</option>
+                            <option value="accepted">Accepted</option>
+                            <option value="denied">Denied</option>
+                        </select>
+                        <select
+                            v-model="offerPositionFilter"
+                            class="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs"
+                        >
+                            <option value="all">All Positions</option>
+                            <option
+                                v-for="pos in availablePositions"
+                                :key="pos"
+                                :value="pos"
+                            >
+                                {{ pos }}
+                            </option>
+                        </select>
+                    </div>
+                </div>
+
+                <div
+                    v-if="filteredOfferList.length === 0"
+                    class="p-4 rounded bg-slate-50 border text-center text-slate-500"
+                >
+                    No offer letters match the current filters.
+                </div>
+
+                <div
+                    v-for="{ ol, snap } in filteredOfferList"
+                    :key="ol.uuid"
+                    class="p-3 rounded bg-slate-50 border flex flex-col lg:flex-row lg:items-center justify-between gap-2"
+                >
+                    <div>
+                        <p class="font-semibold text-slate-900">
+                            {{ snap.offer_number }} · {{ snap.candidate_name }}
+                            — {{ snap.position }}
+                            <Badge
+                                :variant="
+                                    snap.signed_status === 'signed' ||
+                                    snap.signed_status === 'accepted'
+                                        ? 'default'
+                                        : 'secondary'
                                 "
+                                class="ml-1.5 text-[10px]"
                             >
                                 {{
-                                    copiedSignUuid === ol.uuid
-                                        ? "Copied Sign Link!"
-                                        : "Copy E-Sign Link"
+                                    snap.signed_status === "signed"
+                                        ? `Signed (${snap.signed_at})`
+                                        : snap.signed_status === "accepted"
+                                          ? "Accepted"
+                                          : snap.signed_status === "denied"
+                                            ? "Denied"
+                                            : "Pending E-Sign"
                                 }}
-                            </Button>
-                            <a
-                                :href="`/offer/sign/${parseOfferDoc(ol.new_values)?.sign_token || ol.uuid}`"
-                                target="_blank"
-                            >
-                                <Button size="sm" variant="outline"
-                                    >Open Sign Page</Button
-                                >
-                            </a>
-                            <a
-                                :href="`/recruitment/offer-letters/${ol.uuid}/pdf`"
-                            >
-                                <Button size="sm" variant="outline"
-                                    >Download 4-Page PDF</Button
-                                >
-                            </a>
-                            <Button
-                                size="sm"
-                                @click="
-                                    openEmailDrawer(
-                                        parseOfferDoc(ol.new_values)!,
-                                    )
-                                "
-                                >Email (CC/BCC/Attach)</Button
-                            >
-                        </div>
+                            </Badge>
+                        </p>
+                        <p class="text-slate-600">
+                            Rate: <strong>{{ snap.monthly_rate }}</strong> ·
+                            Start: {{ snap.start_date }} · Email:
+                            <span class="font-mono">{{
+                                snap.candidate_email
+                            }}</span>
+                        </p>
                     </div>
-                </template>
+                    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            @click="copySignLink(snap)"
+                        >
+                            {{
+                                copiedSignUuid === ol.uuid
+                                    ? "Copied Sign Link!"
+                                    : "Copy E-Sign Link"
+                            }}
+                        </Button>
+                        <a
+                            :href="`/offer/sign/${snap.sign_token || ol.uuid}`"
+                            target="_blank"
+                        >
+                            <Button size="sm" variant="outline"
+                                >Open Sign Page</Button
+                            >
+                        </a>
+                        <a :href="`/recruitment/offer-letters/${ol.uuid}/pdf`">
+                            <Button size="sm" variant="outline"
+                                >Download 4-Page PDF</Button
+                            >
+                        </a>
+                        <Button size="sm" @click="openEmailDrawer(snap)"
+                            >Email (CC/BCC/Attach)</Button
+                        >
+                    </div>
+                </div>
 
                 <div
                     v-if="(offerLetters?.last_page ?? 1) > 1"
