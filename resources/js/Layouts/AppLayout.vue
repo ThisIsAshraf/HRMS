@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { Link, router, usePage } from "@inertiajs/vue3";
 import {
     Building2,
@@ -11,7 +11,7 @@ import {
     GraduationCap,
     BarChart3,
     ShieldCheck,
-    LogOut,
+    LogOut, ArrowUp,
     Globe,
     UserCheck,
     LayoutDashboard,
@@ -453,6 +453,16 @@ const navItems = computed(() => {
     return items.filter((i) => i.enabled);
 });
 
+const showBackToTop = ref(false);
+const onWindowScroll = (): void => {
+    showBackToTop.value = window.scrollY > 300;
+};
+const scrollToTop = (): void => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+};
+onMounted(() => window.addEventListener("scroll", onWindowScroll, { passive: true }));
+onUnmounted(() => window.removeEventListener("scroll", onWindowScroll));
+
 const logout = (): void => {
     try {
         window.sessionStorage.removeItem("hrms_active_portal");
@@ -465,7 +475,7 @@ const logout = (): void => {
 
 <template>
     <div
-        class="min-h-screen w-full overflow-x-hidden flex bg-slate-50 text-slate-900"
+        class="min-h-screen w-full overflow-x-clip flex bg-slate-50 text-slate-900"
     >
         <aside
             class="w-56 lg:w-60 xl:w-64 2xl:w-72 flex flex-col shrink-0 transition-all duration-200 sticky top-0 h-screen overflow-hidden"
@@ -682,7 +692,7 @@ const logout = (): void => {
             </div>
         </aside>
 
-        <div class="flex-1 min-w-0 flex flex-col overflow-x-hidden">
+        <div class="flex-1 min-w-0 flex flex-col overflow-x-clip">
             <header
                 class="min-h-14 bg-white border-b border-slate-200 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2"
             >
@@ -767,6 +777,26 @@ const logout = (): void => {
                     {{ cfg.per_page || "15" }} rows/page</span
                 >
             </footer>
+            <Transition
+                enter-active-class="transition duration-200 ease-out"
+                enter-from-class="opacity-0 translate-y-2"
+                enter-to-class="opacity-100 translate-y-0"
+                leave-active-class="transition duration-150 ease-in"
+                leave-from-class="opacity-100 translate-y-0"
+                leave-to-class="opacity-0 translate-y-2"
+            >
+                <button
+                    v-if="showBackToTop"
+                    type="button"
+                    aria-label="Back to top"
+                    title="Back to top"
+                    class="fixed bottom-6 right-6 z-50 h-10 w-10 rounded-full shadow-lg border border-white/20 text-white flex items-center justify-center hover:brightness-110 active:scale-95 transition cursor-pointer"
+                    :style="{ backgroundColor: cfg.primary_color || '#0284c7' }"
+                    @click="scrollToTop"
+                >
+                    <ArrowUp class="w-5 h-5" />
+                </button>
+            </Transition>
         </div>
     </div>
 </template>
