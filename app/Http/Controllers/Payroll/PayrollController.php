@@ -155,11 +155,6 @@ class PayrollController extends Controller
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
                 ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
-                ->leftJoin('users', 'users.person_id', '=', 'persons.id')
-                ->leftJoin('person_contact_details', function ($join) use ($workEmailTypeId): void {
-                    $join->on('person_contact_details.person_id', '=', 'persons.id')
-                        ->where('person_contact_details.contact_type_id', '=', $workEmailTypeId);
-                })
                 ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->when($payslipSearch !== '', function ($q) use ($payslipSearch): void {
                     $like = '%' . $payslipSearch . '%';
@@ -188,7 +183,11 @@ class PayrollController extends Controller
                     'payroll_items.calculation_trace',
                     'currencies.code as currency_code',
                     'currencies.symbol as currency_symbol',
-                    DB::raw('COALESCE(person_contact_details.value, users.email, "") as work_email'),
+                    DB::raw("COALESCE(
+                        (SELECT pcd.value FROM person_contact_details pcd WHERE pcd.person_id = persons.id AND pcd.contact_type_id = {$workEmailTypeId} ORDER BY pcd.id DESC LIMIT 1),
+                        (SELECT u.email FROM users u WHERE u.person_id = persons.id ORDER BY u.id DESC LIMIT 1),
+                        ''
+                    ) as work_email"),
                 ])
                 ->orderByDesc('payslips.updated_at')
                 ->orderByDesc('payslips.id')
