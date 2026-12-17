@@ -56,6 +56,10 @@ const smtpForm = useForm({
         props.settings.notify_admin_on_bank_change ?? "1",
     notify_admin_on_emergency_change:
         props.settings.notify_admin_on_emergency_change ?? "1",
+    ess_require_approval_bank: props.settings.ess_require_approval_bank ?? "1",
+    ess_require_approval_emergency: props.settings.ess_require_approval_emergency ?? "1",
+    ess_require_approval_profile: props.settings.ess_require_approval_profile ?? "1",
+    ess_notify_manager_on_change: props.settings.ess_notify_manager_on_change ?? "1",
     notify_admin_on_profile_change:
         props.settings.notify_admin_on_profile_change ?? "1",
     email_signature_enabled: props.settings.email_signature_enabled ?? "1",
@@ -197,6 +201,35 @@ const ssoForm = useForm({
                             <Input class="mt-1" placeholder="legal@noorstaffing.com" v-model="smtpForm.offer_signed_bcc_emails" />
                         </div>
                     </div>
+                </CardContent>
+            </Card>
+
+
+            <!-- ESS MAKER-CHECKER APPROVAL CONTROLS -->
+            <Card>
+                <CardHeader>
+                    <CardTitle class="text-base">ESS Change Approval Controls (Maker-Checker)</CardTitle>
+                    <CardDescription>
+                        Choose which employee self-service updates require Manager/Admin approval before taking effect. Photo, Password, and Name remain direct updates.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                    <label class="flex items-start gap-2 rounded-lg border p-2.5 bg-slate-50 cursor-pointer">
+                        <input type="checkbox" class="mt-0.5" :checked="smtpForm.ess_require_approval_bank === '1'" @change="smtpForm.ess_require_approval_bank = ($event.target as HTMLInputElement).checked ? '1' : '0'" />
+                        <span><strong class="block text-slate-900">Require Approval: Bank Details</strong><span class="text-slate-500">Hold bank add/edit/delete until approved.</span></span>
+                    </label>
+                    <label class="flex items-start gap-2 rounded-lg border p-2.5 bg-slate-50 cursor-pointer">
+                        <input type="checkbox" class="mt-0.5" :checked="smtpForm.ess_require_approval_emergency === '1'" @change="smtpForm.ess_require_approval_emergency = ($event.target as HTMLInputElement).checked ? '1' : '0'" />
+                        <span><strong class="block text-slate-900">Require Approval: Emergency & Family</strong><span class="text-slate-500">Hold emergency contact & dependent changes until approved.</span></span>
+                    </label>
+                    <label class="flex items-start gap-2 rounded-lg border p-2.5 bg-slate-50 cursor-pointer">
+                        <input type="checkbox" class="mt-0.5" :checked="smtpForm.ess_require_approval_profile === '1'" @change="smtpForm.ess_require_approval_profile = ($event.target as HTMLInputElement).checked ? '1' : '0'" />
+                        <span><strong class="block text-slate-900">Require Approval: Personal Contact & Address</strong><span class="text-slate-500">Hold phone, email, and address updates until approved.</span></span>
+                    </label>
+                    <label class="flex items-start gap-2 rounded-lg border p-2.5 bg-slate-50 cursor-pointer">
+                        <input type="checkbox" class="mt-0.5" :checked="smtpForm.ess_notify_manager_on_change === '1'" @change="smtpForm.ess_notify_manager_on_change = ($event.target as HTMLInputElement).checked ? '1' : '0'" />
+                        <span><strong class="block text-slate-900">Also Email Employee's Manager</strong><span class="text-slate-500">Notify the reporting manager alongside Admin/HR recipients.</span></span>
+                    </label>
                 </CardContent>
             </Card>
 
