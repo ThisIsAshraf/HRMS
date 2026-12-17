@@ -409,15 +409,17 @@ class EmployeeController extends Controller
                         }
                     }
                     if (! empty($bank->country_routing_details)) {
-                        $details = json_decode((string) $bank->country_routing_details, true);
-                        $info = (string) ($details['info'] ?? '');
-                        if (str_contains($info, 'Routing:')) {
-                            preg_match('/Routing:\s*([^|]+)/', $info, $m);
-                            $routingCode = trim($m[1] ?? '');
-                        }
-                        if (str_contains($info, 'Branch:')) {
-                            preg_match('/Branch:\s*(.+)$/', $info, $m);
-                            $branchAddr = trim($m[1] ?? '');
+                        $details = json_decode((string) $bank->country_routing_details, true) ?: [];
+                        $routingCode = trim((string) ($details['routing_code'] ?? ''));
+                        $branchAddr = trim((string) ($details['bank_street_address'] ?? ''));
+                        if ($routingCode === '' && ! empty($details['info'])) {
+                            $info = (string) $details['info'];
+                            if (preg_match('/Routing:\s*([^|]+)/', $info, $m)) {
+                                $routingCode = trim($m[1]);
+                            }
+                            if ($branchAddr === '' && preg_match('/Branch:\s*(.+)$/', $info, $m)) {
+                                $branchAddr = trim($m[1]);
+                            }
                         }
                     }
                 }
@@ -456,7 +458,7 @@ class EmployeeController extends Controller
                     $comp ? (string) ($comp->gross_salary_amount ?? '') : '',
                     $addr ? (string) ($addr->address_line_1 ?? '') : '',
                     $addr ? (string) ($addr->postal_code ?? '') : '',
-                    '',
+                    (string) (DB::table('person_identifiers')->where('person_id', $personId)->value('masked_value') ?? ''),
                     $bank ? (string) ($bank->bank_name ?? '') : '',
                     $bankAccNum,
                     $bank ? (string) ($bank->swift_bic ?? '') : '',
