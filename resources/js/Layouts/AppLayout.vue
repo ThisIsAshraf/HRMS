@@ -468,7 +468,7 @@ const logout = (): void => {
         class="min-h-screen w-full overflow-x-hidden flex bg-slate-50 text-slate-900"
     >
         <aside
-            class="w-56 lg:w-60 xl:w-64 2xl:w-72 flex flex-col shrink-0 transition-all duration-200"
+            class="w-56 lg:w-60 xl:w-64 2xl:w-72 flex flex-col shrink-0 transition-all duration-200 sticky top-0 h-screen overflow-hidden"
             :style="{
                 backgroundColor: cfg.sidebar_color || '#7d1c2f',
                 color: cfg.sidebar_text_color || '#e2e8f0',
@@ -563,7 +563,7 @@ const logout = (): void => {
                 </div>
             </div>
 
-            <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
+            <nav class="flex-1 p-3 space-y-1 overflow-y-auto flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
                 <Link
                     v-for="item in navItems"
                     :key="item.label"
