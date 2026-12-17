@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { Link, useForm } from "@inertiajs/vue3";
+import SearchableSelect from "@/components/SearchableSelect.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -52,6 +53,31 @@ const props = defineProps<{
         occurred_at: string;
     }>;
 }>();
+
+const selectedEmployeeId = ref<string | number>(
+    props.preselectedEmploymentId && props.preselectedEmploymentId > 0
+        ? props.preselectedEmploymentId
+        : "",
+);
+const selectedCandidateId = ref<string | number>("");
+
+const employeeOptions = computed(() =>
+    (props.employments ?? []).map((emp) => ({
+        value: emp.id,
+        label: `${emp.employee_number} · ${emp.first_name} ${emp.last_name ?? ""} (${emp.personal_email || emp.work_email || "No email"})`
+            .replace(/\s+/g, " ")
+            .trim(),
+    })),
+);
+
+const candidateOptions = computed(() =>
+    props.candidates.map((c) => ({
+        value: c.id,
+        label: `${c.first_name} ${c.last_name ?? ""} (${c.primary_email})`
+            .replace(/\s+/g, " ")
+            .trim(),
+    })),
+);
 
 const offerDocForm = useForm<{
     candidate_name: string;
@@ -112,6 +138,20 @@ const prefillFromEmployee = (empId: string): void => {
         offerDocForm.monthly_rate = `${emp.currency_code || "USD"} ${Number(emp.gross_salary_amount).toFixed(2)}/month`;
     }
 };
+
+watch(selectedEmployeeId, (val) => {
+    if (val !== "" && val !== null && val !== undefined) {
+        prefillFromEmployee(String(val));
+        selectedCandidateId.value = "";
+    }
+});
+
+watch(selectedCandidateId, (val) => {
+    if (val !== "" && val !== null && val !== undefined) {
+        prefillFromCandidate(String(val));
+        selectedEmployeeId.value = "";
+    }
+});
 
 onMounted(() => {
     if (props.preselectedEmploymentId && props.preselectedEmploymentId > 0) {
@@ -230,55 +270,25 @@ const submitEmailDrawer = (): void => {
                             >Quick-Fill from Registered Employee (Uses Personal
                             Email)</Label
                         >
-                        <select
-                            :value="preselectedEmploymentId || ''"
-                            class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2"
-                            @change="
-                                prefillFromEmployee(
-                                    ($event.target as HTMLSelectElement).value,
-                                )
-                            "
-                        >
-                            <option value="">
-                                -- Select Onboarded Employee --
-                            </option>
-                            <option
-                                v-for="emp in employments ?? []"
-                                :key="emp.id"
-                                :value="emp.id"
-                            >
-                                {{ emp.employee_number }} · {{ emp.first_name }}
-                                {{ emp.last_name }} ({{
-                                    emp.personal_email ||
-                                    emp.work_email ||
-                                    "No email"
-                                }})
-                            </option>
-                        </select>
+                        <div class="mt-1">
+                            <SearchableSelect
+                                v-model="selectedEmployeeId"
+                                :options="employeeOptions"
+                                placeholder="Search employee #, name, or email..."
+                            />
+                        </div>
                     </div>
                     <div>
                         <Label class="font-semibold"
                             >Or Quick-Fill from ATS Candidate</Label
                         >
-                        <select
-                            class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2"
-                            @change="
-                                prefillFromCandidate(
-                                    ($event.target as HTMLSelectElement).value,
-                                )
-                            "
-                        >
-                            <option value="">-- Select ATS Candidate --</option>
-                            <option
-                                v-for="c in candidates"
-                                :key="c.id"
-                                :value="c.id"
-                            >
-                                {{ c.first_name }} {{ c.last_name }} ({{
-                                    c.primary_email
-                                }})
-                            </option>
-                        </select>
+                        <div class="mt-1">
+                            <SearchableSelect
+                                v-model="selectedCandidateId"
+                                :options="candidateOptions"
+                                placeholder="Search ATS candidate name or email..."
+                            />
+                        </div>
                     </div>
                 </div>
 
