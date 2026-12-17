@@ -144,7 +144,6 @@ class OfferLetterDocumentService
             'action' => 'offer_letter.generated',
             'auditable_type' => 'OfferLetter',
             'auditable_id' => $existingCount,
-            'new_values' => (string) json_encode($record),
             'occurred_at' => now('UTC'),
         ]);
 
