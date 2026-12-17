@@ -377,7 +377,7 @@ class EmployeeController extends Controller
                 $comp = DB::table('employee_compensations')
                     ->where('employment_id', $empId)
                     ->orderByDesc('effective_from')
-                    ->first(['base_salary_amount', 'gross_salary_amount']);
+                    ->first(['basic_salary_amount', 'gross_salary_amount']);
 
                 $addr = DB::table('person_addresses')
                     ->where('person_id', $personId)
@@ -403,7 +403,7 @@ class EmployeeController extends Controller
                 if ($bank !== null) {
                     if (! empty($bank->encrypted_account_number)) {
                         try {
-                            $bankAccNum = (string) decrypt((string) $bank->encrypted_account_number);
+                            $bankAccNum = (string) \Illuminate\Support\Facades\Crypt::decryptString((string) $bank->encrypted_account_number);
                         } catch (\Throwable) {
                             $bankAccNum = (string) ($bank->masked_account_number ?? '');
                         }
@@ -452,7 +452,7 @@ class EmployeeController extends Controller
                     (string) ($row->position_title ?? ''),
                     (string) ($row->manager_employee_number ?? ''),
                     (string) ($row->hire_date ?? ''),
-                    $comp ? (string) ($comp->base_salary_amount ?? '') : '',
+                    $comp ? (string) ($comp->basic_salary_amount ?? '') : '',
                     $comp ? (string) ($comp->gross_salary_amount ?? '') : '',
                     $addr ? (string) ($addr->address_line_1 ?? '') : '',
                     $addr ? (string) ($addr->postal_code ?? '') : '',
