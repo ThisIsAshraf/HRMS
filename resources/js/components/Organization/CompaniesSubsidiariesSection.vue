@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { Link, router, useForm } from "@inertiajs/vue3";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,6 +38,8 @@ const props = defineProps<{
         legal_entities_count: number;
     }>;
 }>();
+
+const hasCountries = computed(() => (props.countries ?? []).length > 0);
 
 const createForm = useForm({
     code: "",
@@ -104,6 +106,49 @@ const editData = ref({
             </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4 text-xs">
+            <!-- Guided Setup Prerequisite Banner -->
+            <div
+                v-if="!hasCountries"
+                class="rounded-lg border border-amber-300 bg-amber-50 p-4 space-y-2"
+            >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="font-bold text-amber-900">
+                        Setup Prerequisite Required: Start with Countries &amp;
+                        Currencies
+                    </p>
+                    <Link
+                        href="/organization?tab=geo"
+                        class="inline-flex items-center rounded-md bg-amber-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
+                    >
+                        Go to Countries &amp; Currencies →
+                    </Link>
+                </div>
+                <p class="text-amber-800">
+                    Before creating your Head Office or Subsidiaries, follow
+                    this setup order:
+                </p>
+                <ol
+                    class="list-decimal list-inside space-y-0.5 text-amber-900 font-medium"
+                >
+                    <li>
+                        <strong>Countries &amp; Currencies:</strong> Add your
+                        currencies (e.g., USD, BDT) and countries (e.g., US, BD).
+                    </li>
+                    <li>
+                        <strong>HQ &amp; Subsidiaries:</strong> Create your
+                        parent Head Office first, then add subsidiary brands.
+                    </li>
+                    <li>
+                        <strong>Legal Entities &amp; Branches:</strong> Link
+                        country entities and branch offices under each company.
+                    </li>
+                    <li>
+                        <strong>Departments:</strong> Create departments (e.g.,
+                        HR, Payroll, Backoffice, IT, Legal, Accounts).
+                    </li>
+                </ol>
+            </div>
+
             <form
                 class="space-y-3 border-b pb-4"
                 @submit.prevent="
@@ -149,7 +194,9 @@ const editData = ref({
                         placeholder="Company / Brand Name *"
                         required
                     />
-                    <Button type="submit" :disabled="createForm.processing"
+                    <Button
+                        type="submit"
+                        :disabled="createForm.processing || !hasCountries"
                         >Add &amp; Setup</Button
                     >
                 </div>
@@ -161,11 +208,11 @@ const editData = ref({
                         >Auto-Create Entities in:</span
                     >
                     <span
-                        v-if="(countries ?? []).length === 0"
-                        class="text-slate-500"
+                        v-if="!hasCountries"
+                        class="text-amber-700 font-medium"
                     >
-                        No countries configured yet — add them in the
-                        <strong>Countries &amp; Currencies</strong> tab first.
+                        No countries configured yet — complete Step 1 in
+                        <strong>Countries &amp; Currencies</strong> first.
                     </span>
                     <label
                         v-for="c in countries ?? []"
@@ -383,9 +430,7 @@ const editData = ref({
                                             >Setup {{ c.name }}:</span
                                         >
                                         <span
-                                            v-if="
-                                                (countries ?? []).length === 0
-                                            "
+                                            v-if="!hasCountries"
                                             class="text-slate-500"
                                         >
                                             Configure countries in Countries

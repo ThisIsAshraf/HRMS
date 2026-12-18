@@ -39,12 +39,21 @@ class CompanyHierarchyController extends Controller
 
         $groupId = (int) DB::table('organization_groups')->value('id');
         if ($groupId === 0) {
-            $usdId = (int) (DB::table('currencies')->where('code', 'USD')->value('id') ?? DB::table('currencies')->value('id'));
+            $usdId = DB::table('currencies')->where('code', 'USD')->value('id')
+                ?? DB::table('currencies')->value('id');
+
+            if ($usdId === null) {
+                return redirect()->back()->with(
+                    'error',
+                    'Setup Prerequisite Required: Please add at least one Currency (e.g., USD) and Country in the "Countries & Currencies" tab before creating your Head Office or Subsidiaries.'
+                );
+            }
+
             $groupId = DB::table('organization_groups')->insertGetId([
                 'uuid' => (string) Str::uuid(),
                 'code' => 'NOOR-GRP',
                 'name' => 'Noor Staffing Group',
-                'default_currency_id' => $usdId,
+                'default_currency_id' => (int) $usdId,
                 'status' => 'active',
                 'created_at' => now('UTC'),
                 'updated_at' => now('UTC'),
