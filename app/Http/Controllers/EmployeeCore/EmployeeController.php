@@ -257,6 +257,7 @@ class EmployeeController extends Controller
             ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
             ->leftJoin('assignment_managers as am', static function ($join): void {
                 $join->on('am.employee_assignment_id', '=', 'ea.id')
+                    ->where('am.reporting_type', '=', 'primary')
                     ->whereNull('am.effective_to');
             })
             ->leftJoin('employments as mgr', 'mgr.id', '=', 'am.manager_employment_id')
