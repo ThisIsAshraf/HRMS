@@ -259,7 +259,7 @@ const contractForm = useForm({
     notice_period_days: 30,
 });
 const mgrForm = useForm({
-    manager_employment_id: props.availableManagers[0]?.id ?? "",
+    manager_employment_id: "",
     manager_type: "primary",
 });
 
