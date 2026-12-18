@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, computed } from "vue";
 import { Link, router, useForm } from "@inertiajs/vue3";
 import {
     Plus,
@@ -9,6 +9,9 @@ import {
     FileText,
     Eye,
     Trash2,
+    Users,
+    User as UserIcon,
+    X,
 } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import FileDropzone from "@/components/FileDropzone.vue";
@@ -34,6 +37,8 @@ const props = defineProps<{
             last_name: string | null;
             has_photo?: number | boolean;
             documents_count?: number;
+            direct_reports_count?: number;
+            is_manager?: number | boolean;
             company_name?: string;
             legal_entity_code: string;
             legal_entity_name: string;
@@ -43,6 +48,9 @@ const props = defineProps<{
             branch_name: string | null;
             department_name: string | null;
             position_title: string | null;
+            manager_employee_number?: string | null;
+            manager_first_name?: string | null;
+            manager_last_name?: string | null;
         }>;
         current_page: number;
         last_page: number;
@@ -51,11 +59,35 @@ const props = defineProps<{
     };
     perPage?: number;
     isManagerView?: boolean;
-    filters: { search: string };
+    filterOptions?: {
+        departments: Array<{ id: number; name: string }>;
+        entities: Array<{ id: number; code: string; legal_name: string }>;
+        statuses: Array<{ code: string; name: string }>;
+    };
+    filters: {
+        search: string;
+        role?: string;
+        department_id?: string;
+        legal_entity_id?: string;
+        status?: string;
+    };
 }>();
 
 const search = ref(props.filters.search ?? "");
+const roleFilter = ref(props.filters.role ?? "");
+const departmentId = ref(props.filters.department_id ?? "");
+const entityId = ref(props.filters.legal_entity_id ?? "");
+const statusFilter = ref(props.filters.status ?? "");
 const rowsPerPage = ref<number>(props.perPage ?? 15);
+
+const hasActiveFilters = computed(
+    () =>
+        search.value.trim() !== "" ||
+        roleFilter.value !== "" ||
+        departmentId.value !== "" ||
+        entityId.value !== "" ||
+        statusFilter.value !== "",
+);
 
 const bulkForm = useForm<{ file: File | null }>({
     file: null,
@@ -64,9 +96,25 @@ const bulkForm = useForm<{ file: File | null }>({
 const runSearch = (): void => {
     router.get(
         "/employees",
-        { search: search.value, per_page: rowsPerPage.value },
+        {
+            search: search.value,
+            role: roleFilter.value,
+            department_id: departmentId.value,
+            legal_entity_id: entityId.value,
+            status: statusFilter.value,
+            per_page: rowsPerPage.value,
+        },
         { preserveState: true, replace: true },
     );
+};
+
+const clearFilters = (): void => {
+    search.value = "";
+    roleFilter.value = "";
+    departmentId.value = "";
+    entityId.value = "";
+    statusFilter.value = "";
+    runSearch();
 };
 
 const submitBulk = (): void => {
@@ -92,7 +140,11 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                     <h1
                         class="text-2xl font-bold tracking-tight text-slate-900"
                     >
-                        {{ isManagerView ? 'My Direct & Reporting Team Directory' : 'Employee Directory & Bulk Onboarding' }}
+                        {{
+                            isManagerView
+                                ? "My Direct & Reporting Team Directory"
+                                : "Employee Directory & Bulk Onboarding"
+                        }}
                     </h1>
                     <p class="text-sm text-slate-500">
                         Scoped HQ/Subsidiary employments, auto dashboard login
@@ -100,9 +152,14 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                         document vault, and bulk CSV import.
                     </p>
                 </div>
-                <div v-if="!isManagerView" class="flex flex-wrap items-center gap-2">
+                <div
+                    v-if="!isManagerView"
+                    class="flex flex-wrap items-center gap-2"
+                >
                     <a href="/employees/export">
-                        <Button variant="outline" size="sm">Export Employees CSV</Button>
+                        <Button variant="outline" size="sm"
+                            >Export Employees CSV</Button
+                        >
                     </a>
                     <a href="/employees/bulk-template">
                         <Button variant="outline" size="sm">
@@ -164,55 +221,134 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                 </CardContent>
             </Card>
 
-            <!-- Paginated Employee Directory with Photos, Documents & Full CRUD -->
+            <!-- Paginated Employee Directory with Filters, Manager Badges & Full CRUD -->
             <Card>
-                <CardHeader
-                    class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-                >
-                    <div class="flex flex-wrap items-center gap-3">
-                        <div>
-                            <CardTitle class="text-base"
-                                >Employments ({{
-                                    employments.total
-                                }}
-                                total)</CardTitle
-                            >
-                            <p class="text-xs text-slate-500">
-                                Page {{ employments.current_page }} of
-                                {{ employments.last_page }}
-                            </p>
-                        </div>
-                        <div
-                            class="flex items-center gap-1.5 text-xs text-slate-600"
-                        >
-                            <span>Show:</span>
-                            <select
-                                v-model="rowsPerPage"
-                                class="rounded border border-slate-300 px-2 py-1 text-xs"
-                                @change="runSearch"
-                            >
-                                <option :value="10">10 rows</option>
-                                <option :value="15">15 rows</option>
-                                <option :value="25">25 rows</option>
-                                <option :value="50">50 rows</option>
-                                <option :value="100">100 rows</option>
-                            </select>
-                        </div>
-                    </div>
-                    <form
-                        class="flex items-center gap-2"
-                        @submit.prevent="runSearch"
+                <CardHeader class="space-y-4">
+                    <div
+                        class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                     >
-                        <Input
-                            v-model="search"
-                            placeholder="Search name, company, or emp #..."
-                            class="w-64"
-                        />
-                        <Button type="submit" variant="secondary" size="sm">
-                            <Search class="w-4 h-4" />
+                        <div class="flex flex-wrap items-center gap-3">
+                            <div>
+                                <CardTitle class="text-base"
+                                    >Employments ({{
+                                        employments.total
+                                    }}
+                                    total)</CardTitle
+                                >
+                                <p class="text-xs text-slate-500">
+                                    Page {{ employments.current_page }} of
+                                    {{ employments.last_page }}
+                                </p>
+                            </div>
+                            <div
+                                class="flex items-center gap-1.5 text-xs text-slate-600"
+                            >
+                                <span>Show:</span>
+                                <select
+                                    v-model="rowsPerPage"
+                                    class="rounded border border-slate-300 px-2 py-1 text-xs"
+                                    @change="runSearch"
+                                >
+                                    <option :value="10">10 rows</option>
+                                    <option :value="15">15 rows</option>
+                                    <option :value="25">25 rows</option>
+                                    <option :value="50">50 rows</option>
+                                    <option :value="100">100 rows</option>
+                                </select>
+                            </div>
+                        </div>
+                        <form
+                            class="flex items-center gap-2"
+                            @submit.prevent="runSearch"
+                        >
+                            <Input
+                                v-model="search"
+                                placeholder="Search name, title, or emp #..."
+                                class="w-64"
+                            />
+                            <Button
+                                type="submit"
+                                variant="secondary"
+                                size="sm"
+                            >
+                                <Search class="w-4 h-4" />
+                            </Button>
+                        </form>
+                    </div>
+
+                    <!-- Filter Bar: Manager/Employee Role, Department, Entity, Status -->
+                    <div
+                        class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100"
+                    >
+                        <select
+                            v-model="roleFilter"
+                            class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                            @change="runSearch"
+                        >
+                            <option value="">All Roles (Managers &amp; Staff)</option>
+                            <option value="manager">Managers Only</option>
+                            <option value="employee">Employees Only</option>
+                        </select>
+
+                        <select
+                            v-model="departmentId"
+                            class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                            @change="runSearch"
+                        >
+                            <option value="">All Departments</option>
+                            <option
+                                v-for="dept in filterOptions?.departments ?? []"
+                                :key="dept.id"
+                                :value="String(dept.id)"
+                            >
+                                {{ dept.name }}
+                            </option>
+                        </select>
+
+                        <select
+                            v-model="entityId"
+                            class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                            @change="runSearch"
+                        >
+                            <option value="">All Companies / Entities</option>
+                            <option
+                                v-for="ent in filterOptions?.entities ?? []"
+                                :key="ent.id"
+                                :value="String(ent.id)"
+                            >
+                                {{ ent.legal_name }} ({{ ent.code }})
+                            </option>
+                        </select>
+
+                        <select
+                            v-model="statusFilter"
+                            class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                            @change="runSearch"
+                        >
+                            <option value="">All Statuses</option>
+                            <option
+                                v-for="st in filterOptions?.statuses ?? []"
+                                :key="st.code"
+                                :value="st.code"
+                            >
+                                {{ st.name }}
+                            </option>
+                        </select>
+
+                        <Button
+                            v-if="hasActiveFilters"
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            class="text-xs text-slate-500 hover:text-slate-900"
+                            @click="clearFilters"
+                        >
+                            <X class="w-3.5 h-3.5 mr-1" />
+                            Clear Filters
                         </Button>
-                    </form>
+                    </div>
                 </CardHeader>
+
                 <CardContent class="space-y-4">
                     <div class="overflow-x-auto">
                         <table class="w-full text-sm text-left">
@@ -224,12 +360,14 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                                         Employee &amp; Photo
                                     </th>
                                     <th class="py-3 px-3">Emp #</th>
+                                    <th class="py-3 px-3">Type</th>
                                     <th class="py-3 px-3">
                                         Company &amp; Country Entity
                                     </th>
                                     <th class="py-3 px-3">
                                         Branch, Dept &amp; Role
                                     </th>
+                                    <th class="py-3 px-3">Reports To</th>
                                     <th class="py-3 px-3">Documents</th>
                                     <th class="py-3 px-3">Status</th>
                                     <th class="py-3 px-3 text-right">
@@ -281,6 +419,29 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                                     >
                                         {{ emp.employee_number }}
                                     </td>
+                                    <td class="py-3 px-3 whitespace-nowrap">
+                                        <span
+                                            v-if="
+                                                Number(
+                                                    emp.direct_reports_count ??
+                                                        0,
+                                                ) > 0
+                                            "
+                                            class="inline-flex items-center gap-1 rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700"
+                                        >
+                                            <Users class="w-3 h-3" />
+                                            Manager ({{
+                                                emp.direct_reports_count
+                                            }})
+                                        </span>
+                                        <span
+                                            v-else
+                                            class="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
+                                        >
+                                            <UserIcon class="w-3 h-3" />
+                                            Employee
+                                        </span>
+                                    </td>
                                     <td class="py-3 px-3 text-xs">
                                         <div
                                             class="font-semibold text-slate-900"
@@ -304,6 +465,26 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                                             {{ emp.branch_name ?? "—" }} ·
                                             {{ emp.department_name ?? "—" }}
                                         </div>
+                                    </td>
+                                    <td class="py-3 px-3 text-xs">
+                                        <template
+                                            v-if="emp.manager_first_name"
+                                        >
+                                            <div
+                                                class="font-medium text-slate-800"
+                                            >
+                                                {{ emp.manager_first_name }}
+                                                {{ emp.manager_last_name }}
+                                            </div>
+                                            <div
+                                                class="font-mono text-[11px] text-slate-500"
+                                            >
+                                                {{ emp.manager_employee_number }}
+                                            </div>
+                                        </template>
+                                        <span v-else class="text-slate-400"
+                                            >—</span
+                                        >
                                     </td>
                                     <td class="py-3 px-3">
                                         <Link
@@ -364,11 +545,11 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                                 </tr>
                                 <tr v-if="employments.data.length === 0">
                                     <td
-                                        colspan="7"
+                                        colspan="9"
                                         class="py-8 text-center text-slate-500"
                                     >
-                                        No employments found in your authorized
-                                        scope.
+                                        No employments found matching your
+                                        filters.
                                     </td>
                                 </tr>
                             </tbody>
