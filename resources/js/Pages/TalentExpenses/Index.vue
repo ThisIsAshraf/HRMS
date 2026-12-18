@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { Link, router, useForm } from "@inertiajs/vue3";
+import { computed, ref , watch } from "vue";
+import { Link, router, useForm , usePage } from "@inertiajs/vue3";
 import { Search } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import ModuleSectionSwitcher from "@/components/ModuleSectionSwitcher.vue";
@@ -129,7 +129,9 @@ const sessionOptions = computed(() =>
     })),
 );
 
-const sections = computed(() => [
+const _cfgPage = usePage<{ platformSettings?: Record<string, string> }>();
+const _cfg = computed(() => _cfgPage.props.platformSettings ?? {});
+const _rawSections = computed(() => [
     {
         key: "training",
         label: "Training Courses & Enrolments",
@@ -156,6 +158,16 @@ const sections = computed(() => [
         count: props.claims.total,
     },
 ]);
+const sections = computed(() => _rawSections.value.filter((item) => {
+    const req: string[] = [];
+    if (req.includes(item.key)) return true;
+    return (_cfg.value['talent_tab_' + item.key] ?? '1') === '1';
+}));
+watch(sections, (list) => {
+    if (list.length > 0 && !list.some((item) => item.key === activeSection.value)) {
+        activeSection.value = list[0].key;
+    }
+}, { immediate: true });
 
 // Search filters
 const courseSearch = ref("");

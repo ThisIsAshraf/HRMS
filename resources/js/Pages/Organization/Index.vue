@@ -275,7 +275,8 @@ const completedStepsCount = computed(
     () => setupSteps.value.filter((s) => s.done).length,
 );
 
-const sections = computed(() => [
+const _cfg = computed(() => page.props.platformSettings ?? {});
+const _rawSections = computed(() => [
     {
         key: "companies",
         label: "HQ & Subsidiaries",
@@ -313,6 +314,16 @@ const sections = computed(() => [
         count: props.paginatedCountries?.total ?? props.countries?.length ?? 0,
     },
 ]);
+const sections = computed(() => _rawSections.value.filter((item) => {
+    const req: string[] = ["companies","entities","branches","departments","geo"];
+    if (req.includes(item.key)) return true;
+    return (_cfg.value['org_tab_' + item.key] ?? '1') === '1';
+}));
+watch(sections, (list) => {
+    if (list.length > 0 && !list.some((item) => item.key === activeSection.value)) {
+        activeSection.value = list[0].key;
+    }
+}, { immediate: true });
 
 const editingEntityId = ref<number | null>(null);
 const editEntityCompanyId = ref<number | string>("");

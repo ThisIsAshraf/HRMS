@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { useForm } from '@inertiajs/vue3';
+import { computed, ref , watch } from "vue";
+import { useForm , usePage } from "@inertiajs/vue3";
 import AppLayout from '@/Layouts/AppLayout.vue';
 import ModuleSectionSwitcher from '@/components/ModuleSectionSwitcher.vue';
 import { Button } from '@/components/ui/button';
@@ -22,12 +22,24 @@ const props = defineProps<{
 
 const activeSection = ref('audit_trail');
 
-const sections = computed(() => [
+const _cfgPage = usePage<{ platformSettings?: Record<string, string> }>();
+const _cfg = computed(() => _cfgPage.props.platformSettings ?? {});
+const _rawSections = computed(() => [
     { key: 'audit_trail', label: 'Immutable Audit & PII Access Logs', count: props.auditLogs.length + props.dataAccessLogs.length },
     { key: 'login_security', label: 'Login History & Security Events', count: props.loginLogs.length + props.securityEvents.length },
     { key: 'privacy_retention', label: 'Data Retention & Country Privacy', count: props.retentionPolicies.length + props.privacyControls.length },
     { key: 'notifications_backups', label: 'Notification Rules & Snapshots', count: props.notificationRules.length + props.backupSnapshots.length },
 ]);
+const sections = computed(() => _rawSections.value.filter((item) => {
+    const req: string[] = [];
+    if (req.includes(item.key)) return true;
+    return (_cfg.value['audit_tab_' + item.key] ?? '1') === '1';
+}));
+watch(sections, (list) => {
+    if (list.length > 0 && !list.some((item) => item.key === activeSection.value)) {
+        activeSection.value = list[0].key;
+    }
+}, { immediate: true });
 
 const retentionForm = useForm({
     country_id: '',
