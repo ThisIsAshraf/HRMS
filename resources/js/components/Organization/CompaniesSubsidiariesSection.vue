@@ -39,6 +39,8 @@ const props = defineProps<{
     }>;
 }>();
 
+const emit = defineEmits<{ (e: "navigate", key: string): void }>();
+
 const hasCountries = computed(() => (props.countries ?? []).length > 0);
 
 const createForm = useForm({
@@ -116,12 +118,13 @@ const editData = ref({
                         Setup Prerequisite Required: Start with Countries &amp;
                         Currencies
                     </p>
-                    <Link
-                        href="/organization?tab=geo"
+                    <button
+                        type="button"
                         class="inline-flex items-center rounded-md bg-amber-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
+                        @click="emit('navigate', 'geo')"
                     >
                         Go to Countries &amp; Currencies →
-                    </Link>
+                    </button>
                 </div>
                 <p class="text-amber-800">
                     Before creating your Head Office or Subsidiaries, follow

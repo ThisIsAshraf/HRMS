@@ -192,7 +192,88 @@ const props = defineProps<{
     }>;
 }>();
 
-const activeSection = ref("companies");
+const VALID_TABS = [
+    "companies",
+    "entities",
+    "branches",
+    "departments",
+    "teams",
+    "positions",
+    "projects",
+    "geo",
+];
+
+const getInitialTab = (): string => {
+    if (typeof window !== "undefined") {
+        const param = new URLSearchParams(window.location.search).get("tab");
+        if (param && VALID_TABS.includes(param)) {
+            return param;
+        }
+    }
+    return "companies";
+};
+
+const activeSection = ref(getInitialTab());
+
+watch(activeSection, (tab) => {
+    if (typeof window !== "undefined") {
+        const url = new URL(window.location.href);
+        url.searchParams.set("tab", tab);
+        window.history.replaceState({}, "", url.toString());
+    }
+});
+
+const goToSection = (key: string): void => {
+    if (VALID_TABS.includes(key)) {
+        activeSection.value = key;
+    }
+};
+
+// Guided Setup Checklist (auto-tracks progress across the 5 core steps)
+const setupSteps = computed(() => [
+    {
+        step: 1,
+        key: "geo",
+        label: "Countries & Currencies",
+        done:
+            (props.paginatedCurrencies?.total ?? props.currencies?.length ?? 0) >
+                0 &&
+            (props.paginatedCountries?.total ?? props.countries?.length ?? 0) >
+                0,
+    },
+    {
+        step: 2,
+        key: "companies",
+        label: "HQ & Subsidiaries",
+        done: (props.companies?.total ?? props.allCompanies?.length ?? 0) > 0,
+    },
+    {
+        step: 3,
+        key: "entities",
+        label: "Legal Entities",
+        done: props.legalEntities.total > 0,
+    },
+    {
+        step: 4,
+        key: "branches",
+        label: "Branches & Locations",
+        done: props.branches.total > 0,
+    },
+    {
+        step: 5,
+        key: "departments",
+        label: "Departments",
+        done: props.departments.total > 0,
+    },
+]);
+
+const nextIncompleteStep = computed(
+    () => setupSteps.value.find((s) => !s.done) ?? null,
+);
+
+const completedStepsCount = computed(
+    () => setupSteps.value.filter((s) => s.done).length,
+);
 
 const sections = computed(() => [
     {
@@ -344,6 +425,57 @@ const posForm = useForm({
                 </p>
             </div>
 
+            <!-- Guided Setup Wizard Bar (auto-hides once all 5 core steps are complete) -->
+            <div
+                v-if="nextIncompleteStep"
+                class="rounded-lg border border-sky-200 bg-sky-50/70 p-4 space-y-3 text-xs"
+            >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <p class="font-bold text-slate-900">
+                            Organization Setup Guide ({{ completedStepsCount }}
+                            of 5 completed)
+                        </p>
+                        <p class="text-slate-600">
+                            Follow the steps in order for a smooth setup. Next
+                            up:
+                            <strong>Step {{ nextIncompleteStep.step }}:
+                                {{ nextIncompleteStep.label }}</strong
+                            >.
+                        </p>
+                    </div>
+                    <button
+                        v-if="activeSection !== nextIncompleteStep.key"
+                        type="button"
+                        class="inline-flex items-center rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                        @click="goToSection(nextIncompleteStep.key)"
+                    >
+                        Go to Step {{ nextIncompleteStep.step }}:
+                        {{ nextIncompleteStep.label }} →
+                    </button>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button
+                        v-for="s in setupSteps"
+                        :key="s.key"
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium border transition"
+                        :class="
+                            s.done
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                : activeSection === s.key
+                                  ? 'bg-slate-900 border-slate-900 text-white'
+                                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                        "
+                        @click="goToSection(s.key)"
+                    >
+                        <span v-if="s.done">✓</span>
+                        <span v-else>{{ s.step }}.</span>
+                        <span>{{ s.label }}</span>
+                    </button>
+                </div>
+            </div>
+
             <ModuleSectionSwitcher
                 v-model="activeSection"
                 title="Select Organization Tier"
@@ -356,6 +488,7 @@ const posForm = useForm({
                 :all-companies="allCompanies ?? []"
                 :countries="countries ?? []"
                 :companies="companies"
+                @navigate="goToSection"
             />
 
             <!-- 1. LEGAL ENTITIES -->
