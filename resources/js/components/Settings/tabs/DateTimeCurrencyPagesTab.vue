@@ -184,6 +184,10 @@ const modulesForm = useForm({
     module_reports: props.settings.module_reports ?? "1",
     module_ess: props.settings.module_ess ?? "1",
     module_workflows: props.settings.module_workflows ?? "1",
+    payroll_tab_payslips: props.settings.payroll_tab_payslips ?? "1",
+    payroll_tab_runs: props.settings.payroll_tab_runs ?? "1",
+    payroll_tab_compensations: props.settings.payroll_tab_compensations ?? "1",
+    payroll_tab_components_adj: props.settings.payroll_tab_components_adj ?? "1",
     label_organization:
         props.settings.label_organization ?? "Organization & Entities",
     label_employees:
@@ -796,6 +800,52 @@ const modulesForm = useForm({
                         ><span class="text-slate-400">Portal module</span>
                     </div>
                 </div>
+                <!-- Granular Payroll Sub-Tab Visibility -->
+                <div class="border-t pt-4 space-y-2.5">
+                    <div>
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-700">
+                            Payroll &amp; Compensation Sub-Tabs (Granular Demo Control)
+                        </p>
+                        <p class="text-[11px] text-slate-500">
+                            Keep <strong>Compensation &amp; Payroll</strong> visible while hiding individual sub-tabs you aren't demoing yet.
+                        </p>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                        <label class="p-2.5 rounded border bg-white flex items-center gap-2 font-medium cursor-pointer">
+                            <input
+                                type="checkbox"
+                                :checked="modulesForm.payroll_tab_payslips === '1'"
+                                @change="modulesForm.payroll_tab_payslips = ($event.target as HTMLInputElement).checked ? '1' : '0'"
+                            />
+                            1. Monthly Payslips (Generate, PDF &amp; Email)
+                        </label>
+                        <label class="p-2.5 rounded border bg-white flex items-center gap-2 font-medium cursor-pointer">
+                            <input
+                                type="checkbox"
+                                :checked="modulesForm.payroll_tab_runs === '1'"
+                                @change="modulesForm.payroll_tab_runs = ($event.target as HTMLInputElement).checked ? '1' : '0'"
+                            />
+                            2. Payroll Runs, CSV Exports &amp; Payment Batches
+                        </label>
+                        <label class="p-2.5 rounded border bg-white flex items-center gap-2 font-medium cursor-pointer">
+                            <input
+                                type="checkbox"
+                                :checked="modulesForm.payroll_tab_compensations === '1'"
+                                @change="modulesForm.payroll_tab_compensations = ($event.target as HTMLInputElement).checked ? '1' : '0'"
+                            />
+                            3. Salary Packages &amp; Revision History
+                        </label>
+                        <label class="p-2.5 rounded border bg-white flex items-center gap-2 font-medium cursor-pointer">
+                            <input
+                                type="checkbox"
+                                :checked="modulesForm.payroll_tab_components_adj === '1'"
+                                @change="modulesForm.payroll_tab_components_adj = ($event.target as HTMLInputElement).checked ? '1' : '0'"
+                            />
+                            4. Recurring Allowances, Deductions &amp; Bonuses
+                        </label>
+                    </div>
+                </div>
+
                 <Button type="submit"
                     >Save Page &amp; Pagination Settings</Button
                 >

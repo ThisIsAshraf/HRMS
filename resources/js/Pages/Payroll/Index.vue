@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Link, router, useForm } from "@inertiajs/vue3";
+import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import { CheckSquare, Mail, Search, Square, Trash2, Users } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import ModuleSectionSwitcher from "@/components/ModuleSectionSwitcher.vue";
@@ -127,30 +127,51 @@ const employmentOptions = computed(() =>
     })),
 );
 
-const sections = computed(() => [
-    {
-        key: "payslips",
-        label: "Monthly Payslips (Generate, PDF & Email Dispatch)",
-        count: props.payslips.total,
+const page = usePage<{ platformSettings?: Record<string, string> }>();
+const cfg = computed(() => page.props.platformSettings ?? {});
+
+const sections = computed(() => {
+    const s = cfg.value;
+    const all = [
+        {
+            key: "payslips",
+            label: "Monthly Payslips (Generate, PDF & Email Dispatch)",
+            count: props.payslips.total,
+            enabled: (s.payroll_tab_payslips ?? "1") === "1",
+        },
+        {
+            key: "runs",
+            label: "Payroll Runs, CSV Exports & Payment Batches",
+            count: props.runs.length,
+            enabled: (s.payroll_tab_runs ?? "1") === "1",
+        },
+        {
+            key: "compensations",
+            label: "Salary Packages & Revision History",
+            count: props.compensations.total,
+            enabled: (s.payroll_tab_compensations ?? "1") === "1",
+        },
+        {
+            key: "components_adj",
+            label: "Recurring Allowances, Deductions & Bonuses",
+            count:
+                (props.compensationComponents?.length ?? 0) +
+                props.adjustments.length,
+            enabled: (s.payroll_tab_components_adj ?? "1") === "1",
+        },
+    ];
+    return all.filter((item) => item.enabled);
+});
+
+watch(
+    sections,
+    (list) => {
+        if (list.length > 0 && !list.some((item) => item.key === activeSection.value)) {
+            activeSection.value = list[0].key;
+        }
     },
-    {
-        key: "runs",
-        label: "Payroll Runs, CSV Exports & Payment Batches",
-        count: props.runs.length,
-    },
-    {
-        key: "compensations",
-        label: "Salary Packages & Revision History",
-        count: props.compensations.total,
-    },
-    {
-        key: "components_adj",
-        label: "Recurring Allowances, Deductions & Bonuses",
-        count:
-            (props.compensationComponents?.length ?? 0) +
-            props.adjustments.length,
-    },
-]);
+    { immediate: true },
+);
 
 // Server-side paginated search for Payslips
 const payslipSearch = ref(props.filters?.payslip_q ?? "");
