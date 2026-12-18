@@ -185,12 +185,14 @@ const _rawSections = computed(() => [
         count: props.applications.total,
     },
     {
+        key: "offer_letters",
+        label: "Offer Letters (4-Page PDF + E-Sign)",
+        count: props.offerLetters?.total ?? 0,
+    },
+    {
         key: "interviews_offers",
-        label: "Offer Letters (4-Page PDF + E-Sign), Interviews & Offers",
-        count:
-            (props.offerLetters?.total ?? 0) +
-            props.interviews.length +
-            props.offers.length,
+        label: "Interview Scheduling & Pipeline Job Offers",
+        count: props.interviews.length + props.offers.length,
     },
     {
         key: "onboarding",
@@ -654,14 +656,16 @@ const hireOffer = (offerUuid: string): void => {
             </Card>
 
             <!-- 3. 4-PAGE OFFER LETTER PDF + E-SIGN + CC/BCC/ATTACHMENTS, INTERVIEWS & JOB OFFERS -->
-            <div v-if="activeSection === 'interviews_offers'" class="space-y-5">
+            <div v-if="activeSection === 'offer_letters'" class="space-y-5">
                 <OfferLetterGeneratorSection
                     :candidates="candidates"
                     :employments="employments"
                     :preselected-employment-id="preselectedEmploymentId"
                     :offer-letters="offerLetters"
                 />
+            </div>
 
+            <div v-if="activeSection === 'interviews_offers'" class="space-y-5">
                 <Card>
                     <CardHeader
                         ><CardTitle class="text-base"

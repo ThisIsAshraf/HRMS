@@ -279,6 +279,7 @@ class SystemSettingsController extends Controller
             'leave_tab_shifts' => ['nullable', 'in:0,1'],
             'recruit_tab_openings' => ['nullable', 'in:0,1'],
             'recruit_tab_candidates' => ['nullable', 'in:0,1'],
+            'recruit_tab_offer_letters' => ['nullable', 'in:0,1'],
             'recruit_tab_interviews_offers' => ['nullable', 'in:0,1'],
             'recruit_tab_onboarding' => ['nullable', 'in:0,1'],
             'recruit_tab_separation' => ['nullable', 'in:0,1'],

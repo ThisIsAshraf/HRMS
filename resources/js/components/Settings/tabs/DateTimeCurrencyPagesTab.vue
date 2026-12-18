@@ -194,6 +194,7 @@ const modulesForm = useForm({
     leave_tab_shifts: props.settings.leave_tab_shifts ?? "1",
     recruit_tab_openings: props.settings.recruit_tab_openings ?? "1",
     recruit_tab_candidates: props.settings.recruit_tab_candidates ?? "1",
+    recruit_tab_offer_letters: props.settings.recruit_tab_offer_letters ?? "1",
     recruit_tab_interviews_offers: props.settings.recruit_tab_interviews_offers ?? "1",
     recruit_tab_onboarding: props.settings.recruit_tab_onboarding ?? "1",
     recruit_tab_separation: props.settings.recruit_tab_separation ?? "1",
@@ -926,8 +927,12 @@ const modulesForm = useForm({
                                 2. Candidate Pipeline &amp; CV Vault
                             </label>
                             <label class="p-2 rounded border bg-white flex items-center gap-2 font-medium cursor-pointer">
+                                <input type="checkbox" :checked="modulesForm.recruit_tab_offer_letters === '1'" @change="modulesForm.recruit_tab_offer_letters = ($event.target as HTMLInputElement).checked ? '1' : '0'" />
+                                3. Offer Letters (4-Page PDF + E-Sign)
+                            </label>
+                            <label class="p-2 rounded border bg-white flex items-center gap-2 font-medium cursor-pointer">
                                 <input type="checkbox" :checked="modulesForm.recruit_tab_interviews_offers === '1'" @change="modulesForm.recruit_tab_interviews_offers = ($event.target as HTMLInputElement).checked ? '1' : '0'" />
-                                3. Offer Letters (PDF + E-Sign), Interviews &amp; Offers
+                                4. Interview Scheduling &amp; Pipeline Job Offers
                             </label>
                             <label class="p-2 rounded border bg-white flex items-center gap-2 font-medium cursor-pointer">
                                 <input type="checkbox" :checked="modulesForm.recruit_tab_onboarding === '1'" @change="modulesForm.recruit_tab_onboarding = ($event.target as HTMLInputElement).checked ? '1' : '0'" />
