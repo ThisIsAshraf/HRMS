@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed,  ref  } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import FileDropzone from "@/components/FileDropzone.vue";
@@ -14,6 +14,7 @@ import {
     CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import SearchableSelect from '@/components/SearchableSelect.vue';
 
 const props = defineProps<{
     employment: {
@@ -362,6 +363,13 @@ const saveCustomFields = (): void => {
         values: cfValues.value as Record<string, string>,
     });
 };
+
+const managerSelectOptions = computed(() =>
+    (props.availableManagers || []).map((m: any) => ({
+        value: m.id,
+        label: `${m.employee_number} - ${m.first_name} ${m.last_name}`,
+    }))
+);
 </script>
 
 <template>
@@ -1126,20 +1134,12 @@ const saveCustomFields = (): void => {
                             "
                         >
                             <div class="grid grid-cols-2 gap-2">
-                                <select
+                                <SearchableSelect
                                     v-model="mgrForm.manager_employment_id"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-                                    required
-                                >
-                                    <option
-                                        v-for="m in availableManagers"
-                                        :key="m.id"
-                                        :value="m.id"
-                                    >
-                                        {{ m.employee_number }} -
-                                        {{ m.first_name }} {{ m.last_name }}
-                                    </option>
-                                </select>
+                                    :options="managerSelectOptions"
+                                    placeholder="Select reporting manager..."
+                                    search-placeholder="Search name or emp #..."
+                                />
                                 <select
                                     v-model="mgrForm.manager_type"
                                     class="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
