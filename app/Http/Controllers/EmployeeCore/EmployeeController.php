@@ -56,8 +56,21 @@ class EmployeeController extends Controller
         $isManagerOnly = $this->scopeService->isManagerOnly($user);
         $managedIds = $isManagerOnly ? $this->scopeService->managedEmploymentIds($user) : [];
         $allowedEntityIds = $isManagerOnly ? null : $this->scopeService->allowedLegalEntityIds($user);
+
         $search = trim((string) $request->query('search', ''));
+        $roleFilter = trim((string) $request->query('role', ''));
+        $departmentId = (string) $request->query('department_id', '');
+        $entityId = (string) $request->query('legal_entity_id', '');
+        $statusCode = trim((string) $request->query('status', ''));
         $perPage = max(5, min(100, (int) $request->query('per_page', $this->settingsService->perPage())));
+
+        $directReportsSub = DB::table('assignment_managers')
+            ->whereNull('effective_to')
+            ->select([
+                'manager_employment_id',
+                DB::raw('COUNT(DISTINCT employee_assignment_id) as direct_reports_count'),
+            ])
+            ->groupBy('manager_employment_id');
 
         $employees = DB::table('employments')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
@@ -74,6 +87,16 @@ class EmployeeController extends Controller
             ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
             ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
             ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
+            ->leftJoinSub($directReportsSub, 'dr', static function ($join): void {
+                $join->on('dr.manager_employment_id', '=', 'employments.id');
+            })
+            ->leftJoin('assignment_managers as am', static function ($join): void {
+                $join->on('am.employee_assignment_id', '=', 'ea.id')
+                    ->where('am.reporting_type', '=', 'primary')
+                    ->whereNull('am.effective_to');
+            })
+            ->leftJoin('employments as mgr', 'mgr.id', '=', 'am.manager_employment_id')
+            ->leftJoin('persons as mgr_person', 'mgr_person.id', '=', 'mgr.person_id')
             ->when($isManagerOnly, fn($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
             ->when(! $isManagerOnly && $allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->when($search !== '', static function ($q) use ($search): void {
@@ -81,8 +104,24 @@ class EmployeeController extends Controller
                     $sub->where('employments.employee_number', 'like', "%{$search}%")
                         ->orWhere('persons.first_name', 'like', "%{$search}%")
                         ->orWhere('persons.last_name', 'like', "%{$search}%")
-                        ->orWhere('companies.name', 'like', "%{$search}%");
+                        ->orWhere('companies.name', 'like', "%{$search}%")
+                        ->orWhere('job_positions.title', 'like', "%{$search}%");
                 });
+            })
+            ->when($roleFilter === 'manager', static function ($q): void {
+                $q->whereRaw('COALESCE(dr.direct_reports_count, 0) > 0');
+            })
+            ->when($roleFilter === 'employee', static function ($q): void {
+                $q->whereRaw('COALESCE(dr.direct_reports_count, 0) = 0');
+            })
+            ->when($departmentId !== '' && ctype_digit($departmentId), static function ($q) use ($departmentId): void {
+                $q->where('ea.department_id', '=', (int) $departmentId);
+            })
+            ->when($entityId !== '' && ctype_digit($entityId), static function ($q) use ($entityId): void {
+                $q->where('employments.legal_entity_id', '=', (int) $entityId);
+            })
+            ->when($statusCode !== '', static function ($q) use ($statusCode): void {
+                $q->where('employment_statuses.code', '=', $statusCode);
             })
             ->whereNull('employments.deleted_at')
             ->select([
@@ -95,6 +134,8 @@ class EmployeeController extends Controller
                 'persons.preferred_name',
                 DB::raw('CASE WHEN persons.profile_photo_path IS NOT NULL AND persons.profile_photo_path != "" THEN 1 ELSE 0 END as has_photo'),
                 DB::raw('(SELECT COUNT(*) FROM employee_documents WHERE employee_documents.employment_id = employments.id AND employee_documents.deleted_at IS NULL) as documents_count'),
+                DB::raw('COALESCE(dr.direct_reports_count, 0) as direct_reports_count'),
+                DB::raw('CASE WHEN COALESCE(dr.direct_reports_count, 0) > 0 THEN 1 ELSE 0 END as is_manager'),
                 'companies.name as company_name',
                 'legal_entities.code as legal_entity_code',
                 'legal_entities.legal_name as legal_entity_name',
@@ -106,17 +147,45 @@ class EmployeeController extends Controller
                 'branches.name as branch_name',
                 'departments.name as department_name',
                 'job_positions.title as position_title',
+                'mgr.employee_number as manager_employee_number',
+                'mgr_person.first_name as manager_first_name',
+                'mgr_person.last_name as manager_last_name',
             ])
             ->orderByDesc('employments.id')
             ->paginate($perPage)
             ->withQueryString();
 
+        $departments = DB::table('departments')
+            ->whereNull('deleted_at')
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $entities = DB::table('legal_entities')
+            ->whereNull('deleted_at')
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn($q) => $q->whereIn('id', $allowedEntityIds))
+            ->orderBy('legal_name')
+            ->get(['id', 'code', 'legal_name']);
+
+        $statuses = DB::table('employment_statuses')
+            ->orderBy('name')
+            ->get(['code', 'name']);
+
         return Inertia::render('Employees/Index', [
             'employments' => $employees,
             'perPage' => $perPage,
             'isManagerView' => $isManagerOnly,
+            'filterOptions' => [
+                'departments' => $departments,
+                'entities' => $entities,
+                'statuses' => $statuses,
+            ],
             'filters' => [
                 'search' => $search,
+                'role' => $roleFilter,
+                'department_id' => $departmentId,
+                'legal_entity_id' => $entityId,
+                'status' => $statusCode,
             ],
         ]);
     }
