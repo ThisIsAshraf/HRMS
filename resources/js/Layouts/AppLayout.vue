@@ -431,10 +431,12 @@ const navItems = computed(() => {
             enabled: hasPermission("rbac.manage"),
         },
         {
-            label: "Workflows, Delegations & Fields",
+            label: s.label_workflows ?? "Workflows, Delegations & Fields",
             href: "/administration/config",
             icon: Sliders,
-            enabled: hasPermission(["workflows.manage", "forms.manage"]),
+            enabled:
+                (s.module_workflows ?? "1") === "1" &&
+                hasPermission(["workflows.manage", "forms.manage"]),
         },
         {
             label: "Immutable Security & Audit",

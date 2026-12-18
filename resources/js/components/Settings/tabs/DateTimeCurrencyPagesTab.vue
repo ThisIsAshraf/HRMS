@@ -183,6 +183,7 @@ const modulesForm = useForm({
     module_talent_expenses: props.settings.module_talent_expenses ?? "1",
     module_reports: props.settings.module_reports ?? "1",
     module_ess: props.settings.module_ess ?? "1",
+    module_workflows: props.settings.module_workflows ?? "1",
     label_organization:
         props.settings.label_organization ?? "Organization & Entities",
     label_employees:
@@ -196,6 +197,8 @@ const modulesForm = useForm({
         props.settings.label_talent_expenses ??
         "Performance, Training & Expenses",
     label_reports: props.settings.label_reports ?? "Reports & Analytics",
+    label_workflows:
+        props.settings.label_workflows ?? "Workflows, Delegations & Fields",
 });
 </script>
 
@@ -731,6 +734,66 @@ const modulesForm = useForm({
                             class="w-56 h-8 text-xs"
                             v-model="modulesForm.label_talent_expenses"
                         />
+                    </div>
+                    <div
+                        class="p-3 rounded border bg-slate-50 flex items-center justify-between gap-2"
+                    >
+                        <label class="flex items-center gap-2 font-semibold"
+                            ><input
+                                type="checkbox"
+                                :checked="modulesForm.module_reports === '1'"
+                                @change="
+                                    modulesForm.module_reports = (
+                                        $event.target as HTMLInputElement
+                                    ).checked
+                                        ? '1'
+                                        : '0'
+                                "
+                            />
+                            Reports &amp; Analytics</label
+                        ><Input
+                            class="w-56 h-8 text-xs"
+                            v-model="modulesForm.label_reports"
+                        />
+                    </div>
+                    <div
+                        class="p-3 rounded border bg-slate-50 flex items-center justify-between gap-2"
+                    >
+                        <label class="flex items-center gap-2 font-semibold"
+                            ><input
+                                type="checkbox"
+                                :checked="modulesForm.module_workflows === '1'"
+                                @change="
+                                    modulesForm.module_workflows = (
+                                        $event.target as HTMLInputElement
+                                    ).checked
+                                        ? '1'
+                                        : '0'
+                                "
+                            />
+                            Workflows &amp; Fields</label
+                        ><Input
+                            class="w-56 h-8 text-xs"
+                            v-model="modulesForm.label_workflows"
+                        />
+                    </div>
+                    <div
+                        class="p-3 rounded border bg-slate-50 flex items-center justify-between gap-2"
+                    >
+                        <label class="flex items-center gap-2 font-semibold"
+                            ><input
+                                type="checkbox"
+                                :checked="modulesForm.module_ess === '1'"
+                                @change="
+                                    modulesForm.module_ess = (
+                                        $event.target as HTMLInputElement
+                                    ).checked
+                                        ? '1'
+                                        : '0'
+                                "
+                            />
+                            Employee Self-Service (ESS)</label
+                        ><span class="text-slate-400">Portal module</span>
                     </div>
                 </div>
                 <Button type="submit"

@@ -268,6 +268,7 @@ class SystemSettingsController extends Controller
             'module_talent_expenses' => ['required', 'in:0,1'],
             'module_reports' => ['required', 'in:0,1'],
             'module_ess' => ['required', 'in:0,1'],
+            'module_workflows' => ['required', 'in:0,1'],
             'label_organization' => ['required', 'string', 'max:80'],
             'label_employees' => ['required', 'string', 'max:80'],
             'label_leave_attendance' => ['required', 'string', 'max:80'],
@@ -275,6 +276,7 @@ class SystemSettingsController extends Controller
             'label_recruitment' => ['required', 'string', 'max:80'],
             'label_talent_expenses' => ['required', 'string', 'max:80'],
             'label_reports' => ['required', 'string', 'max:80'],
+            'label_workflows' => ['required', 'string', 'max:80'],
             'emp_seq_company_rules' => ['nullable', 'array'],
         ]);
 
