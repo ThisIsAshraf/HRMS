@@ -90,28 +90,35 @@ const livePreviewTime = computed(() => {
 });
 
 const parsedRates = (): Record<string, string> => {
-    try {
-        const obj = JSON.parse(props.settings.exchange_rates || "{}") as Record<
-            string,
-            number | string
-        >;
-        return Object.fromEntries(
-            Object.entries(obj).map(([k, v]) => [k, String(v)]),
-        );
-    } catch {
-        return {
-            USD: "1",
-            BDT: "119.5",
-            PHP: "58.2",
-            INR: "84.1",
-            PEN: "3.75",
-            COP: "4250",
-        };
+    const activeCodes = (props.currencies ?? []).map((c) => c.code.toUpperCase());
+    if (activeCodes.length === 0) {
+        return {};
     }
+
+    let saved: Record<string, number | string> = {};
+    try {
+        const parsed = JSON.parse(props.settings.exchange_rates || "{}");
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            saved = parsed as Record<string, number | string>;
+        }
+    } catch {
+        saved = {};
+    }
+
+    const out: Record<string, string> = {};
+    for (const code of activeCodes) {
+        out[code] = saved[code] !== undefined ? String(saved[code]) : "1";
+    }
+    return out;
 };
 
 const currencyForm = useForm({
-    base_reporting_currency: props.settings.base_reporting_currency ?? "USD",
+    base_reporting_currency:
+        (props.currencies ?? []).length > 0
+            ? (props.settings.base_reporting_currency ||
+              props.currencies?.[0]?.code ||
+              "")
+            : "",
     exchange_rates: parsedRates(),
 });
 
@@ -350,7 +357,18 @@ const modulesForm = useForm({
                         </option>
                     </select>
                 </div>
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div
+                    v-if="(currencies ?? []).length === 0"
+                    class="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-xs text-slate-600"
+                >
+                    No currencies configured yet. Create your currencies first in
+                    <strong>Organization &amp; Entities</strong>, then return here
+                    to set your base reporting currency and exchange rates.
+                </div>
+                <div
+                    v-else
+                    class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"
+                >
                     <div
                         v-for="(rate, code) in currencyForm.exchange_rates"
                         :key="code"
