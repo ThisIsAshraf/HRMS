@@ -236,10 +236,16 @@ class OfferOnboardingIntakeService
             $intakeUrl = url("/offer/intake/{$intake->intake_token}");
             try {
                 app(RuntimeMailerService::class)->configureFromSettings();
+                $tpl = app(\App\Domains\Administration\Services\EmailTemplateService::class)->render('intake_changes_requested', [
+                    'candidate_name' => (string) ($payload['full_legal_name'] ?? ''),
+                    'offer_number' => (string) ($offer['offer_number'] ?? ''),
+                    'hr_remarks' => trim($remarks),
+                    'intake_url' => $intakeUrl,
+                ]);
                 Mail::raw(
-                    "Hello {$payload['full_legal_name']},\n\nHR/Admin reviewed your onboarding submission for Offer {$offer['offer_number']} and requested corrections:\n\n{$remarks}\n\nPlease update your details and re-upload required documents here:\n{$intakeUrl}",
-                    static function ($m) use ($candidateEmail, $offer): void {
-                        $m->to($candidateEmail)->subject("Action Required: Onboarding Corrections ({$offer['offer_number']})");
+                    $tpl['body'],
+                    static function ($m) use ($candidateEmail, $tpl): void {
+                        $m->to($candidateEmail)->subject($tpl['subject']);
                     }
                 );
                 DB::table('offer_onboarding_intakes')->where('id', $intake->id)->update(['reviewed_notified_at' => now('UTC')]);
@@ -527,10 +533,16 @@ class OfferOnboardingIntakeService
             $empNo = (string) DB::table('employments')->where('id', $result['employment_id'])->value('employee_number');
             try {
                 app(RuntimeMailerService::class)->configureFromSettings();
+                $tpl = app(\App\Domains\Administration\Services\EmailTemplateService::class)->render('intake_approved', [
+                    'candidate_name' => $fullName,
+                    'offer_number' => (string) ($offer['offer_number'] ?? ''),
+                    'employee_number' => $empNo,
+                    'login_url' => $loginUrl,
+                ]);
                 Mail::raw(
-                    "Hello {$fullName},\n\nYour pre-employment onboarding details, ID/checkbook documents, and banking information for Offer {$offer['offer_number']} have been approved by HR.\n\nEmployee ID: {$empNo}\nHRMS Portal Login: {$loginUrl}\n\nWelcome aboard!",
-                    static function ($m) use ($candidateEmail, $offer): void {
-                        $m->to($candidateEmail)->subject("Onboarding Approved — Welcome to the Team ({$offer['offer_number']})");
+                    $tpl['body'],
+                    static function ($m) use ($candidateEmail, $tpl): void {
+                        $m->to($candidateEmail)->subject($tpl['subject']);
                     }
                 );
             } catch (Throwable $e) {
@@ -722,14 +734,19 @@ class OfferOnboardingIntakeService
             app(RuntimeMailerService::class)->configureFromSettings();
             $intakeUuid = (string) DB::table('offer_onboarding_intakes')->where('id', $intakeId)->value('uuid');
             $reviewUrl = $intakeUuid !== '' ? url('/recruitment?intake=' . $intakeUuid) : url('/recruitment');
+            $tpl = app(\App\Domains\Administration\Services\EmailTemplateService::class)->render('intake_ready_for_review', [
+                'candidate_name' => (string) ($payload['full_legal_name'] ?? ''),
+                'offer_number' => (string) ($offer['offer_number'] ?? ''),
+                'review_url' => $reviewUrl,
+            ]);
             Mail::raw(
-                "Candidate {$payload['full_legal_name']} submitted onboarding details, ID/checkbook uploads, and banking info for Offer {$offer['offer_number']}.\n\nReview in HRMS: {$reviewUrl}",
-                static function ($m) use ($emails, $offer): void {
+                $tpl['body'],
+                static function ($m) use ($emails, $tpl): void {
                     $m->to($emails[0]);
                     if (count($emails) > 1) {
                         $m->cc(array_slice($emails, 1));
                     }
-                    $m->subject("Onboarding Intake Ready for Review: {$offer['offer_number']}");
+                    $m->subject($tpl['subject']);
                 }
             );
             DB::table('offer_onboarding_intakes')->where('id', $intakeId)->update(['submitted_notified_at' => now('UTC')]);

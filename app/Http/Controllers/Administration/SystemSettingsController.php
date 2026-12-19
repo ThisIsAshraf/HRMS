@@ -43,6 +43,7 @@ class SystemSettingsController extends Controller
         return Inertia::render('Administration/Settings', [
             'initialTab' => (string) $request->query('tab', 'branding'),
             'settings' => $settings,
+            'emailTemplates' => app(\App\Domains\Administration\Services\EmailTemplateService::class)->allTemplates(),
             'legalEntities' => DB::table('legal_entities')
                 ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
                 ->join('currencies', 'currencies.id', '=', 'legal_entities.base_currency_id')
@@ -648,5 +649,23 @@ class SystemSettingsController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Onboarding packet settings saved.');
+    }
+
+    public function updateEmailTemplates(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $validated = $request->validate([
+            'templates' => ['required', 'array'],
+            'templates.*.subject' => ['required', 'string', 'max:250'],
+            'templates.*.body' => ['required', 'string', 'max:10000'],
+        ]);
+
+        app(\App\Domains\Administration\Services\EmailTemplateService::class)
+            ->saveTemplates($validated['templates'], (int) $user->id);
+
+        return redirect()->back()->with('success', 'Email notification templates saved.');
     }
 }

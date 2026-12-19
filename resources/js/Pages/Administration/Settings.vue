@@ -6,12 +6,14 @@ import OrgChartTab from "@/components/Settings/tabs/OrgChartTab.vue";
 import DateTimeCurrencyPagesTab from "@/components/Settings/tabs/DateTimeCurrencyPagesTab.vue";
 import FormsAndCertificatesTab from "@/components/Settings/FormsAndCertificatesTab.vue";
 import OnboardingPacketSettingsTab from "@/components/Settings/tabs/OnboardingPacketSettingsTab.vue";
+import EmailTemplatesSettingsTab from "@/components/Settings/tabs/EmailTemplatesSettingsTab.vue";
 import SmtpSsoTab from "@/components/Settings/tabs/SmtpSsoTab.vue";
 import ApiBackupTab from "@/components/Settings/tabs/ApiBackupTab.vue";
 
 const props = defineProps<{
     initialTab?: string;
     settings: Record<string, string>;
+    emailTemplates?: any[];
     companies?: Array<{
         id: number;
         code: string;
@@ -101,6 +103,7 @@ const tabTitles: Record<string, string> = {
     currency: "Settings: Currency & Exchange Rates",
     forms: "Settings: Forms & Certificates",
     "onboarding-packet": "Settings: Onboarding Packet & Checkbook",
+    "email-templates": "Settings: Email Notification Templates",
     pages: "Settings: Pages, Sequences & Pagination Manager",
     smtp: "Settings: Outgoing SMTP & Corporate Signature",
     sso: "Settings: Google & Microsoft SSO",
@@ -145,6 +148,10 @@ const tabTitles: Record<string, string> = {
             <OnboardingPacketSettingsTab
                 v-else-if="activeTab === 'onboarding-packet'"
                 :settings="settings"
+            />
+            <EmailTemplatesSettingsTab
+                v-else-if="activeTab === 'email-templates'"
+                :email-templates="emailTemplates"
             />
             <SmtpSsoTab
                 v-else-if="activeTab === 'smtp' || activeTab === 'sso'"
