@@ -11,7 +11,8 @@ import {
     GraduationCap,
     BarChart3,
     ShieldCheck,
-    LogOut, ArrowUp,
+    LogOut,
+    ArrowUp,
     Globe,
     UserCheck,
     LayoutDashboard,
@@ -32,7 +33,13 @@ import {
 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+    useSessionHistoryLock,
+    markSessionLoggingOut,
+} from "@/composables/useSessionHistoryLock";
 import type { PageProps } from "@/types";
+
+useSessionHistoryLock();
 
 const page = usePage<
     PageProps & { platformSettings?: Record<string, string> }
@@ -159,7 +166,7 @@ watch(
         if (isEssOnlyUser.value) {
             activePortal.value = "ess";
             if (!isEssAllowedUrl(url)) {
-                router.visit("/ess");
+                router.visit("/ess", { replace: true });
             }
             return;
         }
@@ -462,16 +469,19 @@ const onWindowScroll = (): void => {
 const scrollToTop = (): void => {
     window.scrollTo({ top: 0, behavior: "smooth" });
 };
-onMounted(() => window.addEventListener("scroll", onWindowScroll, { passive: true }));
+onMounted(() =>
+    window.addEventListener("scroll", onWindowScroll, { passive: true }),
+);
 onUnmounted(() => window.removeEventListener("scroll", onWindowScroll));
 
 const logout = (): void => {
+    markSessionLoggingOut();
     try {
         window.sessionStorage.removeItem("hrms_active_portal");
     } catch {
         // Ignore storage restrictions
     }
-    router.post("/logout");
+    router.post("/logout", {}, { replace: true });
 };
 </script>
 
@@ -575,7 +585,9 @@ const logout = (): void => {
                 </div>
             </div>
 
-            <nav class="flex-1 p-3 space-y-1 overflow-y-auto flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
+            <nav
+                class="flex-1 p-3 space-y-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin"
+            >
                 <Link
                     v-for="item in navItems"
                     :key="item.label"
@@ -751,7 +763,9 @@ const logout = (): void => {
                 {{ cfg.ess_banner_text }}
             </div>
 
-            <main class="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 2xl:p-6 overflow-x-hidden">
+            <main
+                class="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 2xl:p-6 overflow-x-hidden"
+            >
                 <div
                     v-if="page.props.flash.success"
                     class="mb-4 rounded-md bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800"
