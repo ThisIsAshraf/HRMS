@@ -100,6 +100,7 @@ const tabTitles: Record<string, string> = {
     datetime: "Settings: Date & Multi-Timezone",
     currency: "Settings: Currency & Exchange Rates",
     forms: "Settings: Forms & Certificates",
+    "onboarding-packet": "Settings: Onboarding Packet & Checkbook",
     pages: "Settings: Pages, Sequences & Pagination Manager",
     smtp: "Settings: Outgoing SMTP & Corporate Signature",
     sso: "Settings: Google & Microsoft SSO",
@@ -139,6 +140,10 @@ const tabTitles: Record<string, string> = {
             />
             <FormsAndCertificatesTab
                 v-else-if="activeTab === 'forms'"
+                :settings="settings"
+            />
+            <OnboardingPacketSettingsTab
+                v-else-if="activeTab === 'onboarding-packet'"
                 :settings="settings"
             />
             <SmtpSsoTab
