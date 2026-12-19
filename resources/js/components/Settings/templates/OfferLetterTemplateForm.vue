@@ -162,6 +162,11 @@ const form = useForm({
         "Your signature below confirms that your remote office setup, computer and internet access are in adherence with the NSG IT policy for remote employees.",
     offer_default_cc: props.settings.offer_default_cc ?? "",
     offer_default_bcc: props.settings.offer_default_bcc ?? "",
+    intake_enabled: props.settings.intake_enabled ?? "1",
+    intake_max_upload_kb: props.settings.intake_max_upload_kb ?? "2048",
+    intake_require_checkbook: props.settings.intake_require_checkbook ?? "1",
+    intake_reviewer_emails: props.settings.intake_reviewer_emails ?? "",
+    intake_custom_fields_json: props.settings.intake_custom_fields_json ?? "[]",
     offer_email_subject:
         props.settings.offer_email_subject ??
         "Offer Letter ({{offer_number}}) - {{position}} | {{company_name}}",
