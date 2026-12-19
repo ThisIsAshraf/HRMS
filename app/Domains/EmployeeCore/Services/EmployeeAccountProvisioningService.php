@@ -9,6 +9,8 @@ use App\Domains\Identity\Models\User;
 use App\Domains\Organization\Models\LegalEntity;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class EmployeeAccountProvisioningService
 {
@@ -19,14 +21,15 @@ class EmployeeAccountProvisioningService
     private const PROTECTED_ADMIN_ROLE_CODES = [
         'global_super_admin',
         'global_hr_admin',
+        'regional_hr_manager',
+        'country_hr_manager',
+        'branch_hr_manager',
+        'payroll_admin',
+        'finance_officer',
+        'it_admin',
+        'auditor',
     ];
 
-    /**
-     * Provision or update an employee login account:
-     * - Username / login email: work email (falls back to personal email if work email is empty)
-     * - Password: `123456` for employees, `654321` for managers (unless explicitly overridden)
-     * - Role & scope: `employee` (plus `department_manager` if manager), scoped to `legal_entity`.
-     */
     public function provisionAccount(
         Person $person,
         LegalEntity $legalEntity,
@@ -41,62 +44,117 @@ class EmployeeAccountProvisioningService
         $rawPassword = trim((string) ($customPassword ?? ''));
         $finalPassword = $rawPassword !== '' ? $rawPassword : $defaultPassword;
 
-        /** @var User $user */
-        $user = User::firstOrCreate(
-            ['email' => $normalizedEmail],
-            [
+        /** @var User|null $userByEmail */
+        $userByEmail = User::withTrashed()
+            ->whereRaw('LOWER(TRIM(email)) = ?', [$normalizedEmail])
+            ->first();
+
+        /** @var User|null $userByPerson */
+        $userByPerson = User::withTrashed()
+            ->where('person_id', $person->id)
+            ->first();
+
+        $user = $userByEmail ?? $userByPerson;
+        $fullName = trim((string) ($person->full_name ?? '')) !== ''
+            ? trim((string) $person->full_name)
+            : trim(((string) $person->first_name) . ' ' . ((string) ($person->last_name ?? '')));
+        if ($fullName === '') {
+            $fullName = $normalizedEmail;
+        }
+
+        if ($user === null) {
+            $user = User::create([
+                'uuid' => (string) Str::uuid(),
                 'person_id' => $person->id,
-                'name' => $person->full_name,
+                'name' => $fullName,
+                'email' => $normalizedEmail,
+                'email_verified_at' => now('UTC'),
                 'password' => Hash::make($finalPassword),
-                'timezone' => $timezone,
+                'timezone' => $timezone !== '' ? $timezone : 'UTC',
                 'is_active' => true,
-            ]
-        );
+            ]);
+        } else {
+            if ($user->trashed()) {
+                $user->restore();
+            }
 
-        $updates = [];
-        if ((int) ($user->person_id ?? 0) !== (int) $person->id) {
-            $updates['person_id'] = $person->id;
-        }
-        if ($person->full_name !== '' && $user->name !== $person->full_name) {
-            $updates['name'] = $person->full_name;
-        }
-        if (! $user->is_active) {
-            $updates['is_active'] = true;
-        }
-        if ($resetExistingPassword) {
-            $updates['password'] = Hash::make($finalPassword);
-        }
-        if ($updates !== []) {
-            $user->update($updates);
+            if ($this->isProtectedAdminUser($user)) {
+                if ((int) ($user->person_id ?? 0) === 0) {
+                    $user->update(['person_id' => $person->id, 'is_active' => true]);
+                }
+
+                return $user;
+            }
+
+            $updates = [];
+
+            if ((int) ($user->person_id ?? 0) !== (int) $person->id) {
+                $updates['person_id'] = $person->id;
+            }
+            if ($user->email !== $normalizedEmail && $userByEmail === null) {
+                $updates['email'] = $normalizedEmail;
+            }
+            if ($fullName !== '' && $user->name !== $fullName) {
+                $updates['name'] = $fullName;
+            }
+            if (! $user->is_active) {
+                $updates['is_active'] = true;
+            }
+            if ($timezone !== '' && empty($user->timezone)) {
+                $updates['timezone'] = $timezone;
+            }
+
+            $storedHash = (string) $user->getAuthPassword();
+            $hashInfo = password_get_info($storedHash);
+            $isCorruptedOrEmptyHash = $storedHash === '' || ($hashInfo['algo'] ?? null) === null || ($hashInfo['algo'] ?? 0) === 0;
+
+            if ($resetExistingPassword || $rawPassword !== '' || $isCorruptedOrEmptyHash) {
+                $updates['password'] = Hash::make($finalPassword);
+            } else {
+                $matchesEmpDefault = password_verify(self::DEFAULT_EMPLOYEE_PASSWORD, $storedHash);
+                $matchesMgrDefault = password_verify(self::DEFAULT_MANAGER_PASSWORD, $storedHash);
+
+                if ($isManager && $matchesEmpDefault && ! $matchesMgrDefault) {
+                    $updates['password'] = Hash::make(self::DEFAULT_MANAGER_PASSWORD);
+                } elseif (! $isManager && $matchesMgrDefault && ! $matchesEmpDefault) {
+                    $updates['password'] = Hash::make(self::DEFAULT_EMPLOYEE_PASSWORD);
+                }
+            }
+
+            if ($updates !== []) {
+                $user->update($updates);
+            }
         }
 
+        $this->ensureLocalIdentity($user);
         $this->syncEmployeeOrManagerRolesAndScope($user, (int) $legalEntity->id, $isManager);
 
         return $user;
     }
 
-    /**
-     * Assign `employee` (and `department_manager` when applicable) and bind `legal_entity` scope,
-     * while never granting `global_super_admin` or `global` scope to imported employees.
-     */
     public function syncEmployeeOrManagerRolesAndScope(User $user, int $legalEntityId, bool $isManager): void
     {
+        if ($this->isProtectedAdminUser($user)) {
+            return;
+        }
+
         $now = now('UTC');
         $roleIds = [];
 
         $employeeRoleId = (int) DB::table('roles')->where('code', 'employee')->value('id');
+        if ($employeeRoleId === 0) {
+            $employeeRoleId = (int) DB::table('roles')->where('code', 'employee_ess')->value('id');
+        }
         if ($employeeRoleId > 0) {
             $roleIds[] = $employeeRoleId;
         }
 
         $primaryRoleId = $employeeRoleId;
+        $deptMgrRoleId = (int) DB::table('roles')->where('code', 'department_manager')->value('id');
 
-        if ($isManager) {
-            $deptMgrRoleId = (int) DB::table('roles')->where('code', 'department_manager')->value('id');
-            if ($deptMgrRoleId > 0) {
-                $roleIds[] = $deptMgrRoleId;
-                $primaryRoleId = $deptMgrRoleId;
-            }
+        if ($isManager && $deptMgrRoleId > 0) {
+            $roleIds[] = $deptMgrRoleId;
+            $primaryRoleId = $deptMgrRoleId;
         }
 
         $superAdminRoleId = (int) DB::table('roles')->where('code', 'global_super_admin')->value('id');
@@ -142,7 +200,7 @@ class EmployeeAccountProvisioningService
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
-            } elseif ((int) ($existingScope->role_id ?? 0) === 0 && $primaryRoleId > 0) {
+            } elseif ($primaryRoleId > 0 && (int) ($existingScope->role_id ?? 0) !== $primaryRoleId) {
                 DB::table('user_scope_assignments')
                     ->where('id', $existingScope->id)
                     ->update([
@@ -154,97 +212,121 @@ class EmployeeAccountProvisioningService
     }
 
     /**
-     * Repair already-provisioned employee/manager accounts while skipping protected admin accounts.
-     *
-     * @return array{updated:int,managers:int,employees:int,skipped_admins:int}
+     * @return array{updated:int,created:int,managers:int,employees:int,skipped_admins:int}
      */
-    public function repairExistingEmployeeAccounts(): array
+    public function repairExistingEmployeeAccounts(bool $forceResetNonCustomOnly = false): array
     {
-        $protectedRoleIds = DB::table('roles')
-            ->whereIn('code', self::PROTECTED_ADMIN_ROLE_CODES)
-            ->pluck('id')
-            ->map(static fn($id): int => (int) $id)
-            ->all();
+        if (! Schema::hasTable('employments') || ! Schema::hasTable('persons') || ! Schema::hasTable('users')) {
+            return ['updated' => 0, 'created' => 0, 'managers' => 0, 'employees' => 0, 'skipped_admins' => 0];
+        }
 
+        $workEmailTypeId = (int) (DB::table('contact_types')->where('code', 'work_email')->value('id') ?? 0);
+        $personalEmailTypeId = (int) (DB::table('contact_types')->where('code', 'personal_email')->value('id') ?? 0);
         $managerRoleIds = DB::table('roles')
             ->whereIn('code', ['department_manager', 'reporting_manager'])
             ->pluck('id')
-            ->map(static fn($id): int => (int) $id)
+            ->map(static fn ($id): int => (int) $id)
             ->all();
 
-        $rows = DB::table('employments')
-            ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->join('users', 'users.person_id', '=', 'persons.id')
-            ->leftJoin('employee_assignments as ea', static function ($join): void {
-                $join->on('ea.employment_id', '=', 'employments.id')
-                    ->whereNull('ea.effective_to');
-            })
-            ->leftJoin('job_positions as jp', 'jp.id', '=', 'ea.job_position_id')
-            ->whereNull('employments.deleted_at')
-            ->whereNull('users.deleted_at')
-            ->select([
-                'users.id as user_id',
-                'users.email',
-                'employments.id as employment_id',
-                'employments.legal_entity_id',
-                'jp.title as position_title',
-            ])
+        $inactiveStatuses = DB::table('employment_statuses')
+            ->whereIn('code', ['terminated', 'resigned', 'deceased', 'retired'])
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        $employments = DB::table('employments')
+            ->whereNull('deleted_at')
+            ->when($inactiveStatuses !== [], fn ($q) => $q->whereNotIn('employment_status_id', $inactiveStatuses))
+            ->orderBy('id')
             ->get();
 
         $updated = 0;
+        $created = 0;
         $managers = 0;
         $employees = 0;
         $skippedAdmins = 0;
 
-        foreach ($rows as $row) {
-            $user = User::find((int) $row->user_id);
-            if ($user === null) {
+        foreach ($employments as $empRow) {
+            $person = Person::find((int) $empRow->person_id);
+            $legalEntity = LegalEntity::find((int) $empRow->legal_entity_id);
+            if ($person === null || $legalEntity === null) {
                 continue;
             }
 
-            $isProtectedAdmin = strtolower((string) $user->email) === 'admin@noorstaffing.com'
-                || ($protectedRoleIds !== [] && DB::table('user_roles')
-                    ->where('user_id', $user->id)
-                    ->whereIn('role_id', $protectedRoleIds)
-                    ->exists())
-                || DB::table('user_scope_assignments')
-                ->where('user_id', $user->id)
-                ->where('scope_type', 'global')
-                ->exists();
+            $workEmail = '';
+            if ($workEmailTypeId > 0) {
+                $workEmail = strtolower(trim((string) (DB::table('person_contact_details')
+                    ->where('person_id', $person->id)
+                    ->where('contact_type_id', $workEmailTypeId)
+                    ->orderByDesc('is_primary')
+                    ->orderByDesc('id')
+                    ->value('value') ?? '')));
+            }
 
-            if ($isProtectedAdmin) {
+            $personalEmail = '';
+            if ($personalEmailTypeId > 0) {
+                $personalEmail = strtolower(trim((string) (DB::table('person_contact_details')
+                    ->where('person_id', $person->id)
+                    ->where('contact_type_id', $personalEmailTypeId)
+                    ->orderByDesc('is_primary')
+                    ->orderByDesc('id')
+                    ->value('value') ?? '')));
+            }
+
+            $existingUser = User::withTrashed()
+                ->where('person_id', $person->id)
+                ->when($workEmail !== '', static function ($q) use ($workEmail): void {
+                    $q->orWhereRaw('LOWER(TRIM(email)) = ?', [$workEmail]);
+                })
+                ->first();
+
+            if ($existingUser !== null && $this->isProtectedAdminUser($existingUser)) {
                 $skippedAdmins++;
+
                 continue;
             }
 
-            $hasManagerRole = $managerRoleIds !== [] && DB::table('user_roles')
-                ->where('user_id', $user->id)
-                ->whereIn('role_id', $managerRoleIds)
+            $loginEmail = $workEmail !== ''
+                ? $workEmail
+                : ($existingUser !== null && trim((string) $existingUser->email) !== ''
+                    ? strtolower(trim((string) $existingUser->email))
+                    : $personalEmail);
+
+            if ($loginEmail === '') {
+                continue;
+            }
+
+            $hasDirectReports = DB::table('assignment_managers')
+                ->where('manager_employment_id', (int) $empRow->id)
+                ->whereNull('effective_to')
                 ->exists();
 
-            $isSubordinateManager = DB::table('assignment_managers as am')
-                ->join('employee_assignments as sub_ea', 'sub_ea.id', '=', 'am.employee_assignment_id')
-                ->where('am.manager_employment_id', (int) $row->employment_id)
-                ->whereNull('am.effective_to')
-                ->exists();
+            $hasManagerRole = $existingUser !== null
+                && $managerRoleIds !== []
+                && DB::table('user_roles')
+                    ->where('user_id', $existingUser->id)
+                    ->whereIn('role_id', $managerRoleIds)
+                    ->exists();
 
-            $titleLower = strtolower((string) ($row->position_title ?? ''));
-            $isManager = $hasManagerRole
-                || $isSubordinateManager
-                || str_contains($titleLower, 'manager')
-                || str_contains($titleLower, 'head')
-                || str_contains($titleLower, 'director');
+            $isManager = $hasDirectReports || $hasManagerRole;
+            $wasMissing = $existingUser === null;
 
-            $password = $isManager ? self::DEFAULT_MANAGER_PASSWORD : self::DEFAULT_EMPLOYEE_PASSWORD;
+            $this->provisionAccount(
+                person: $person,
+                legalEntity: $legalEntity,
+                loginEmail: $loginEmail,
+                isManager: $isManager,
+                timezone: (string) ($empRow->work_timezone ?: $legalEntity->timezone ?: 'UTC'),
+                customPassword: null,
+                resetExistingPassword: $forceResetNonCustomOnly && $wasMissing,
+            );
 
-            $user->update([
-                'password' => Hash::make($password),
-                'is_active' => true,
-            ]);
+            if ($wasMissing) {
+                $created++;
+            } else {
+                $updated++;
+            }
 
-            $this->syncEmployeeOrManagerRolesAndScope($user, (int) $row->legal_entity_id, $isManager);
-
-            $updated++;
             if ($isManager) {
                 $managers++;
             } else {
@@ -254,9 +336,121 @@ class EmployeeAccountProvisioningService
 
         return [
             'updated' => $updated,
+            'created' => $created,
             'managers' => $managers,
             'employees' => $employees,
             'skipped_admins' => $skippedAdmins,
         ];
+    }
+
+    public function provisionByLoginEmailIfMissing(string $rawEmail): ?User
+    {
+        $email = strtolower(trim($rawEmail));
+        if ($email === '') {
+            return null;
+        }
+
+        /** @var User|null $existing */
+        $existing = User::withTrashed()
+            ->whereRaw('LOWER(TRIM(email)) = ?', [$email])
+            ->first();
+
+        if ($existing !== null && ! $existing->trashed()) {
+            if ($existing->email !== $email) {
+                $existing->update(['email' => $email]);
+            }
+
+            return $existing;
+        }
+
+        $contact = DB::table('person_contact_details')
+            ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
+            ->whereIn('contact_types.code', ['work_email', 'personal_email'])
+            ->whereRaw('LOWER(TRIM(person_contact_details.value)) = ?', [$email])
+            ->orderByRaw("CASE WHEN contact_types.code = 'work_email' THEN 0 ELSE 1 END")
+            ->select(['person_contact_details.person_id'])
+            ->first();
+
+        if ($contact === null) {
+            return null;
+        }
+
+        $inactiveStatuses = DB::table('employment_statuses')
+            ->whereIn('code', ['terminated', 'resigned', 'deceased', 'retired'])
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        $empRow = DB::table('employments')
+            ->where('person_id', (int) $contact->person_id)
+            ->whereNull('deleted_at')
+            ->when($inactiveStatuses !== [], fn ($q) => $q->whereNotIn('employment_status_id', $inactiveStatuses))
+            ->orderByDesc('id')
+            ->first();
+
+        if ($empRow === null) {
+            return null;
+        }
+
+        $person = Person::find((int) $empRow->person_id);
+        $legalEntity = LegalEntity::find((int) $empRow->legal_entity_id);
+        if ($person === null || $legalEntity === null) {
+            return null;
+        }
+
+        $isManager = DB::table('assignment_managers')
+            ->where('manager_employment_id', (int) $empRow->id)
+            ->whereNull('effective_to')
+            ->exists();
+
+        return $this->provisionAccount(
+            person: $person,
+            legalEntity: $legalEntity,
+            loginEmail: $email,
+            isManager: $isManager,
+            timezone: (string) ($empRow->work_timezone ?: $legalEntity->timezone ?: 'UTC'),
+        );
+    }
+
+    private function isProtectedAdminUser(User $user): bool
+    {
+        if (strtolower(trim((string) $user->email)) === 'admin@noorstaffing.com') {
+            return true;
+        }
+
+        $protectedRoleIds = DB::table('roles')
+            ->whereIn('code', self::PROTECTED_ADMIN_ROLE_CODES)
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        if ($protectedRoleIds !== [] && DB::table('user_roles')
+            ->where('user_id', $user->id)
+            ->whereIn('role_id', $protectedRoleIds)
+            ->exists()) {
+            return true;
+        }
+
+        return DB::table('user_scope_assignments')
+            ->where('user_id', $user->id)
+            ->where('scope_type', 'global')
+            ->exists();
+    }
+
+    private function ensureLocalIdentity(User $user): void
+    {
+        if (! Schema::hasTable('user_identities')) {
+            return;
+        }
+
+        DB::table('user_identities')->updateOrInsert(
+            ['user_id' => $user->id, 'provider' => 'local'],
+            [
+                'provider_subject_id' => (string) ($user->uuid ?: Str::uuid()),
+                'provider_email' => strtolower(trim((string) $user->email)),
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]
+        );
     }
 }

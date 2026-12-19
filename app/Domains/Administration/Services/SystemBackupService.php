@@ -342,6 +342,12 @@ class SystemBackupService
 
         $this->reconcileRestoredStorageAndPhotos();
 
+        try {
+            app(\App\Domains\EmployeeCore\Services\EmployeeAccountProvisioningService::class)->repairExistingEmployeeAccounts();
+        } catch (Throwable) {
+            // Never block restore completion
+        }
+
         // Flush cached system settings & permissions so restored branding logo, prefix, and theme appear immediately
         Cache::flush();
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Auth;
 
 use App\Domains\Administration\Services\SecurityAuditService;
+use App\Domains\EmployeeCore\Services\EmployeeAccountProvisioningService;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -21,6 +22,7 @@ class LoginController extends Controller
 {
     public function __construct(
         private readonly SecurityAuditService $securityAudit,
+        private readonly EmployeeAccountProvisioningService $accountProvisioning,
     ) {}
 
     public function create(): Response
@@ -54,7 +56,11 @@ class LoginController extends Controller
         }
 
         /** @var User|null $user */
-        $user = User::where('email', $email)->first();
+        $user = User::whereRaw('LOWER(TRIM(email)) = ?', [$email])->first();
+
+        if ($user === null) {
+            $user = $this->accountProvisioning->provisionByLoginEmailIfMissing($email);
+        }
 
         if (! $user || ! $user->is_active) {
             RateLimiter::hit($throttleKey);
@@ -67,9 +73,15 @@ class LoginController extends Controller
 
         $plainPassword = (string) $credentials['password'];
         $storedHash = (string) $user->getAuthPassword();
-        $passwordValid = $storedHash !== '' && (
-            password_verify($plainPassword, $storedHash) || Hash::check($plainPassword, $storedHash)
-        );
+        $passwordValid = $storedHash !== '' && password_verify($plainPassword, $storedHash);
+
+        if (! $passwordValid) {
+            try {
+                $passwordValid = $storedHash !== '' && Hash::check($plainPassword, $storedHash);
+            } catch (\RuntimeException) {
+                $passwordValid = false;
+            }
+        }
 
         if (! $passwordValid) {
             RateLimiter::hit($throttleKey);
@@ -101,7 +113,6 @@ class LoginController extends Controller
                 return redirect()->route('mfa.challenge');
             }
 
-            // Auto-heal orphaned mfa_enabled flag when mfa_methods row is missing
             $user->update(['mfa_enabled' => false]);
         }
 

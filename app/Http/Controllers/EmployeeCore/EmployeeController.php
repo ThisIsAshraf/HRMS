@@ -1035,6 +1035,8 @@ class EmployeeController extends Controller
             }
         });
 
+        app(\App\Domains\EmployeeCore\Services\EmployeeAccountProvisioningService::class)->repairExistingEmployeeAccounts();
+
         return redirect()->back()->with('success', "Bulk import completed without duplicates: {$imported} new employee(s) onboarded, {$updated} existing employee(s) updated with exact job titles.");
     }
 
@@ -2314,15 +2316,23 @@ class EmployeeController extends Controller
             ]);
         }
 
-        DB::table('person_contact_details')->insert([
-            'person_id' => $personId,
-            'contact_type_id' => $typeId,
-            'value' => trim($value),
-            'is_primary' => $isPrimary,
-            'is_verified' => true,
-            'created_at' => now('UTC'),
-            'updated_at' => now('UTC'),
-        ]);
+        $normalizedVal = in_array($code, ['work_email', 'personal_email'], true)
+            ? strtolower(trim($value))
+            : trim($value);
+
+        DB::table('person_contact_details')->updateOrInsert(
+            [
+                'person_id' => $personId,
+                'contact_type_id' => $typeId,
+            ],
+            [
+                'value' => $normalizedVal,
+                'is_primary' => $isPrimary,
+                'is_verified' => true,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]
+        );
     }
 
     private function resolveRelationshipId(string $label): int

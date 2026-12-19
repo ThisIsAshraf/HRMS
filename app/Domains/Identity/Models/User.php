@@ -48,7 +48,6 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
-            'password' => 'hashed',
             'is_active' => 'boolean',
             'mfa_enabled' => 'boolean',
         ];
@@ -59,6 +58,15 @@ class User extends Authenticatable
         static::creating(function (self $user): void {
             if (empty($user->uuid)) {
                 $user->uuid = (string) Str::uuid();
+            }
+            if (! empty($user->email)) {
+                $user->email = strtolower(trim((string) $user->email));
+            }
+        });
+
+        static::saving(function (self $user): void {
+            if (! empty($user->email)) {
+                $user->email = strtolower(trim((string) $user->email));
             }
         });
     }
