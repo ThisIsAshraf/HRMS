@@ -607,14 +607,19 @@ const submitOfferForm = (): void => {
                     </div>
                     <div>
                         <Label>Offer Letter Issue Date *</Label>
-                        <Input
-                            v-model="offerDocForm.offer_date"
-                            type="date"
-                            class="mt-1"
-                            required
-                        />
-                        <p v-if="offerDocForm.offer_date" class="mt-1 text-[11px] text-slate-500">Configured format: {{ formatDate(offerDocForm.offer_date) }}</p>
-                    </div>
+                        <div class="mt-1 flex items-center gap-2">
+                            <Input
+                                :model-value="formatDate(offerDocForm.offer_date) || offerDocForm.offer_date"
+                                readonly
+                                class="bg-slate-50 font-mono text-xs"
+                            />
+                            <input
+                                v-model="offerDocForm.offer_date"
+                                type="date"
+                                aria-label="Pick Offer Letter Issue Date"
+                                class="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700"
+                            />
+                        </div></div>
                 </div>
 
                 <div
