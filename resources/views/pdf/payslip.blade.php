@@ -208,5 +208,6 @@
 
     <div class="footer-note">{{ $tpl['footer_note'] }}</div>
     <div class="ref-line">Document Reference: {{ $payslip->payslip_number }}</div>
+    <div style="margin-top: 10px; font-size: 8pt; color: #64748b; text-align: right;">Generated: {{ $template['generated_timestamp'] ?? '' }}</div>
 </body>
 </html>

@@ -70,24 +70,14 @@ const dtForm = useForm({
     branch_timezones: branchTzMap.value,
 });
 
-const livePreviewTime = computed(() => {
-    try {
-        return (
-            new Intl.DateTimeFormat("en-CA", {
-                timeZone: dtForm.default_timezone || "UTC",
-                year: "numeric",
-                month: "2-digit",
-                day: "2-digit",
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit",
-                hour12: dtForm.time_format.includes("A"),
-            }).format(new Date()) + ` (${dtForm.default_timezone})`
-        );
-    } catch {
-        return new Date().toISOString();
-    }
-});
+const livePreviewTime = computed(() =>
+    formatDateTimeWithConfig(
+        new Date(),
+        dtForm.date_format || "Y-m-d",
+        dtForm.time_format || "h:i:s A",
+        dtForm.default_timezone || "UTC",
+    ),
+);
 
 const parsedRates = (): Record<string, string> => {
     const activeCodes = (props.currencies ?? []).map((c) => c.code.toUpperCase());

@@ -362,5 +362,6 @@
             </tr>
         </table>
     </div>
+    <div style="margin-top: 12px; font-size: 7.5pt; color: #64748b; text-align: right;">Document Timestamp: {{ !empty($record['signed_at']) ? 'Signed ' . $record['signed_at'] : 'Generated ' . ($tpl['generated_timestamp'] ?? ($record['generated_at'] ?? '')) }}</div>
 </body>
 </html>

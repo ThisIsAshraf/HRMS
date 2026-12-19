@@ -353,10 +353,11 @@ class PayslipDocumentService
             'disclaimer_code' => $cfg['payslip_disclaimer_code'] ?? '[E&OE]',
             'footer_note' => $cfg['payslip_footer_note'] ?? 'This is an auto generated slip and does not require any signature',
             'month_label' => $monthLabel,
-            'check_date' => $checkDate,
+            'check_date' => $checkDate !== '' ? $this->settingsService->formatDate($checkDate, (int) ($payslip->legal_entity_id ?? 0) ?: null) : '',
             'check_number' => $checkNumber,
             'hours_worked' => (string) ($trace['hours_worked'] ?? ''),
             'ytd_pay_amount' => $ytdPay,
+            'generated_timestamp' => $this->settingsService->formatDateTime(now('UTC')->toDateTimeString(), (int) ($payslip->legal_entity_id ?? 0) ?: null),
         ];
 
         $pdf = Pdf::loadView('pdf.payslip', [

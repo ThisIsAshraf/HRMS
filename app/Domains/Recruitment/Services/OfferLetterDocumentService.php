@@ -128,11 +128,11 @@ class OfferLetterDocumentService
             'start_date' => trim($payload['start_date']),
             'reporting_to' => trim($payload['reporting_to']),
             'monthly_rate' => trim($payload['monthly_rate']),
-            'offer_date' => CarbonImmutable::parse($payload['offer_date'])->format('m/d/Y'),
+            'offer_date' => $this->settingsService->formatDate((string) $payload['offer_date']),
             'signed_status' => 'pending',
             'signed_at' => '',
             'signed_print_name' => '',
-            'signed_date_label' => CarbonImmutable::parse($payload['offer_date'])->format('M-d-Y'),
+            'signed_date_label' => $this->settingsService->formatDate((string) $payload['offer_date']),
             'signature_type' => '',
             'signature_data' => '',
             'signature_ip' => '',
@@ -204,9 +204,9 @@ class OfferLetterDocumentService
         $hash = hash('sha256', ($record['offer_number'] ?? '') . '|' . $printName . '|' . $signedAtUtc->toIso8601String() . '|' . $ipAddress);
 
         $record['signed_status'] = 'signed';
-        $record['signed_at'] = $signedAtUtc->format('Y-m-d H:i:s') . ' UTC';
+        $record['signed_at'] = $this->settingsService->formatDateTime($signedAtUtc->toDateTimeString());
         $record['signed_print_name'] = trim($printName);
-        $record['signed_date_label'] = $signedAtUtc->format('M-d-Y');
+        $record['signed_date_label'] = $this->settingsService->formatDate($signedAtUtc->toDateTimeString());
         $record['signature_type'] = $signatureType;
         $record['signature_data'] = $signatureData;
         $record['signature_ip'] = $ipAddress;

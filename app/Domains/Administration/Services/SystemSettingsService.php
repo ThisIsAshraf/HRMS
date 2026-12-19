@@ -120,6 +120,24 @@ class SystemSettingsService
         return max(5, min(100, $val));
     }
 
+    public function formatDate(string $dateValue, ?int $legalEntityId = null): string
+    {
+        $cfg = $this->allSettings();
+        $tz = (string) ($cfg['default_timezone'] ?? 'UTC');
+
+        if ($legalEntityId !== null) {
+            $decoded = json_decode((string) ($cfg['entity_timezones'] ?? '{}'), true);
+            $entityKey = (string) $legalEntityId;
+            if (is_array($decoded) && isset($decoded[$entityKey]) && is_string($decoded[$entityKey]) && $decoded[$entityKey] !== '') {
+                $tz = $decoded[$entityKey];
+            }
+        }
+
+        $dateFormat = trim((string) ($cfg['date_format'] ?? 'Y-m-d')) ?: 'Y-m-d';
+
+        return CarbonImmutable::parse($dateValue, 'UTC')->setTimezone($tz)->format($dateFormat);
+    }
+
     public function formatDateTime(string $utcDateTime, ?int $legalEntityId = null): string
     {
         $cfg = $this->allSettings();
