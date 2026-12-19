@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Recruitment\Services;
 
+use App\Domains\Administration\Services\RuntimeMailerService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Mail\OfferLetterMail;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -11,8 +12,10 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Throwable;
 
 class OfferLetterDocumentService
 {
@@ -116,6 +119,7 @@ class OfferLetterDocumentService
             'uuid' => $uuid,
             'sign_token' => $signToken,
             'offer_number' => $offerNumber,
+            'actor_user_id' => (string) $actorUserId,
             'candidate_name' => trim($payload['candidate_name']),
             'candidate_address' => trim($payload['candidate_address']),
             'candidate_email' => trim($payload['candidate_email']),
@@ -133,6 +137,8 @@ class OfferLetterDocumentService
             'signature_data' => '',
             'signature_ip' => '',
             'signature_hash' => '',
+            'signed_notified_at' => '',
+            'signed_notify_error' => '',
             'cc_emails' => trim((string) ($payload['cc_emails'] ?? '')),
             'bcc_emails' => trim((string) ($payload['bcc_emails'] ?? '')),
             'generated_at' => now('UTC')->toDateTimeString(),
@@ -156,7 +162,7 @@ class OfferLetterDocumentService
     }
 
     /**
-     * @return array<string, string>
+     * @return array<string, mixed>
      */
     public function findRecordByUuidOrToken(string $idOrToken): array
     {
@@ -170,14 +176,17 @@ class OfferLetterDocumentService
 
         abort_if($row === null, 404);
 
-        /** @var array<string, string> $record */
+        /** @var array<string, mixed> $record */
         $record = is_string($row->new_values) ? (json_decode($row->new_values, true) ?? []) : [];
+        if (empty($record['actor_user_id']) && ! empty($row->actor_user_id)) {
+            $record['actor_user_id'] = (string) $row->actor_user_id;
+        }
 
         return $record;
     }
 
     /**
-     * @return array<string, string>
+     * @return array{record:array<string,mixed>,already_signed:bool}
      */
     public function recordCandidateSignature(
         string $token,
@@ -188,7 +197,7 @@ class OfferLetterDocumentService
     ): array {
         $record = $this->findRecordByUuidOrToken($token);
         if (($record['signed_status'] ?? 'pending') === 'signed') {
-            return $record;
+            return ['record' => $record, 'already_signed' => true];
         }
 
         $signedAtUtc = now('UTC');
@@ -210,11 +219,30 @@ class OfferLetterDocumentService
                 'new_values' => (string) json_encode($record),
             ]);
 
-        return $record;
+        return ['record' => $record, 'already_signed' => false];
+    }
+
+    public function markSignedNotificationResult(string $uuid, ?string $errorMessage = null): void
+    {
+        $record = $this->findRecordByUuidOrToken($uuid);
+
+        if ($errorMessage === null) {
+            $record['signed_notified_at'] = now('UTC')->toDateTimeString() . ' UTC';
+            $record['signed_notify_error'] = '';
+        } else {
+            $record['signed_notify_error'] = mb_substr($errorMessage, 0, 500);
+        }
+
+        DB::table('audit_logs')
+            ->where('uuid', $record['uuid'])
+            ->where('action', 'offer_letter.generated')
+            ->update([
+                'new_values' => (string) json_encode($record),
+            ]);
     }
 
     /**
-     * @return array{record:array<string,string>,tpl:array<string,mixed>,pdf:\Barryvdh\DomPDF\PDF,filename:string,sign_url:string}
+     * @return array{record:array<string,mixed>,tpl:array<string,mixed>,pdf:\Barryvdh\DomPDF\PDF,filename:string,sign_url:string}
      */
     public function buildPdfBundle(string $uuidOrToken): array
     {
@@ -233,16 +261,16 @@ class OfferLetterDocumentService
         $signUrl = url('/offer/sign/' . ($record['sign_token'] ?? $record['uuid']));
 
         $replacements = [
-            '{{candidate_name}}' => $record['candidate_name'] ?? '',
-            '{{address}}' => $record['candidate_address'] ?? '',
-            '{{email}}' => $record['candidate_email'] ?? '',
-            '{{phone}}' => $record['candidate_phone'] ?? '',
-            '{{position}}' => $record['position'] ?? '',
-            '{{start_date}}' => $record['start_date'] ?? '',
-            '{{reporting_to}}' => $record['reporting_to'] ?? '',
-            '{{monthly_rate}}' => $record['monthly_rate'] ?? '',
-            '{{offer_date}}' => $record['offer_date'] ?? '',
-            '{{offer_number}}' => $record['offer_number'] ?? '',
+            '{{candidate_name}}' => (string) ($record['candidate_name'] ?? ''),
+            '{{address}}' => (string) ($record['candidate_address'] ?? ''),
+            '{{email}}' => (string) ($record['candidate_email'] ?? ''),
+            '{{phone}}' => (string) ($record['candidate_phone'] ?? ''),
+            '{{position}}' => (string) ($record['position'] ?? ''),
+            '{{start_date}}' => (string) ($record['start_date'] ?? ''),
+            '{{reporting_to}}' => (string) ($record['reporting_to'] ?? ''),
+            '{{monthly_rate}}' => (string) ($record['monthly_rate'] ?? ''),
+            '{{offer_date}}' => (string) ($record['offer_date'] ?? ''),
+            '{{offer_number}}' => (string) ($record['offer_number'] ?? ''),
             '{{company_name}}' => (string) ($cfg['site_title'] ?? 'Noor Staffing Group'),
             '{{sign_url}}' => $signUrl,
         ];
@@ -293,7 +321,7 @@ class OfferLetterDocumentService
             'signature_font_size' => (string) ($cfg['offer_signature_font_size'] ?? '10.5'),
             'confidential_label' => $render('offer_confidential_label'),
             'salutation_prefix' => 'Dear ',
-            'salutation_name' => $record['candidate_name'] ?? '',
+            'salutation_name' => (string) ($record['candidate_name'] ?? ''),
             'intro_p1' => $render('offer_intro_p1'),
             'intro_p2' => $render('offer_intro_p2'),
             'clause_a_label' => $render('offer_clause_a_label'),
@@ -377,7 +405,7 @@ class OfferLetterDocumentService
 
         $cfg = array_merge(
             $this->defaultTemplateSettings(),
-            app(\App\Domains\Administration\Services\RuntimeMailerService::class)->configureFromSettings(),
+            app(RuntimeMailerService::class)->configureFromSettings(),
         );
 
         $parseEmails = static function (?string $raw): array {
@@ -386,58 +414,83 @@ class OfferLetterDocumentService
             }
             $parts = preg_split('/[,;\s]+/', trim($raw)) ?: [];
 
-            return array_values(array_filter($parts, static fn(string $e): bool => (bool) filter_var($e, FILTER_VALIDATE_EMAIL)));
+            return array_values(array_unique(array_filter(
+                array_map(static fn(string $e): string => strtolower(trim($e)), $parts),
+                static fn(string $e): bool => (bool) filter_var($e, FILTER_VALIDATE_EMAIL),
+            )));
         };
 
         if ($isSignedConfirmation) {
-            $signedTo = $parseEmails($cfg['offer_signed_to_emails'] ?? '');
+            $signedTo = $parseEmails((string) ($cfg['offer_signed_to_emails'] ?? ''));
             if ($signedTo === []) {
-                $signedTo = $parseEmails($cfg['admin_notification_emails'] ?? '');
+                $signedTo = $parseEmails((string) ($cfg['admin_notification_emails'] ?? ''));
             }
-            $recipient = $signedTo[0] ?? '';
-            if ($recipient === '') {
-                throw new \RuntimeException('No Admin/HR Signed Offer Letter recipient email is configured in Site Settings.');
+            if ($signedTo === [] && ! empty($record['actor_user_id'])) {
+                $actorEmail = DB::table('users')->where('id', (int) $record['actor_user_id'])->value('email');
+                $signedTo = $parseEmails(is_string($actorEmail) ? $actorEmail : null);
             }
-            $extraToAsCc = array_slice($signedTo, 1);
-            $ccList = array_values(array_unique(array_merge(
-                $extraToAsCc,
-                $parseEmails($cfg['offer_signed_cc_emails'] ?? ''),
-                $parseEmails($record['cc_emails'] ?? ''),
-                $parseEmails($ccRaw),
-            )));
-            $bccList = array_values(array_unique(array_merge(
-                $parseEmails($cfg['offer_signed_bcc_emails'] ?? ''),
-                $parseEmails($record['bcc_emails'] ?? ''),
-                $parseEmails($bccRaw),
-            )));
+            if ($signedTo === []) {
+                $signedTo = $parseEmails((string) ($cfg['smtp_from_address'] ?? config('mail.from.address')));
+            }
+
+            $recipient = $signedTo[0] ?? 'admin@noorstaffing.com';
+            $candidateEmail = $parseEmails((string) ($record['candidate_email'] ?? ''));
+
+            $ccList = array_values(array_diff(
+                array_unique(array_merge(
+                    array_slice($signedTo, 1),
+                    $candidateEmail,
+                    $parseEmails((string) ($cfg['offer_signed_cc_emails'] ?? '')),
+                    $parseEmails((string) ($record['cc_emails'] ?? '')),
+                    $parseEmails($ccRaw),
+                )),
+                [$recipient],
+            ));
+
+            $bccList = array_values(array_diff(
+                array_unique(array_merge(
+                    $parseEmails((string) ($cfg['offer_signed_bcc_emails'] ?? '')),
+                    $parseEmails((string) ($record['bcc_emails'] ?? '')),
+                    $parseEmails($bccRaw),
+                )),
+                array_merge([$recipient], $ccList),
+            ));
         } else {
-            $recipient = trim((string) ($overrideTo ?: ($record['candidate_email'] ?? '')));
+            $recipient = strtolower(trim((string) ($overrideTo ?: ($record['candidate_email'] ?? ''))));
             if ($recipient === '' || ! filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
                 throw new \RuntimeException('A valid recipient email address is required.');
             }
-            $ccList = array_values(array_unique(array_merge(
-                $parseEmails($cfg['offer_default_cc'] ?? ''),
-                $parseEmails($record['cc_emails'] ?? ''),
-                $parseEmails($ccRaw),
-            )));
-            $bccList = array_values(array_unique(array_merge(
-                $parseEmails($cfg['offer_default_bcc'] ?? ''),
-                $parseEmails($record['bcc_emails'] ?? ''),
-                $parseEmails($bccRaw),
-            )));
+
+            $ccList = array_values(array_diff(
+                array_unique(array_merge(
+                    $parseEmails((string) ($cfg['offer_default_cc'] ?? '')),
+                    $parseEmails((string) ($record['cc_emails'] ?? '')),
+                    $parseEmails($ccRaw),
+                )),
+                [$recipient],
+            ));
+
+            $bccList = array_values(array_diff(
+                array_unique(array_merge(
+                    $parseEmails((string) ($cfg['offer_default_bcc'] ?? '')),
+                    $parseEmails((string) ($record['bcc_emails'] ?? '')),
+                    $parseEmails($bccRaw),
+                )),
+                array_merge([$recipient], $ccList),
+            ));
         }
 
         $replacements = [
-            '{{candidate_name}}' => $record['candidate_name'] ?? '',
-            '{{position}}' => $record['position'] ?? '',
-            '{{start_date}}' => $record['start_date'] ?? '',
-            '{{offer_number}}' => $record['offer_number'] ?? '',
-            '{{monthly_rate}}' => $record['monthly_rate'] ?? '',
+            '{{candidate_name}}' => (string) ($record['candidate_name'] ?? ''),
+            '{{position}}' => (string) ($record['position'] ?? ''),
+            '{{start_date}}' => (string) ($record['start_date'] ?? ''),
+            '{{offer_number}}' => (string) ($record['offer_number'] ?? ''),
+            '{{monthly_rate}}' => (string) ($record['monthly_rate'] ?? ''),
             '{{company_name}}' => (string) ($cfg['site_title'] ?? 'Noor Staffing Group'),
             '{{sign_url}}' => $bundle['sign_url'],
-            '{{signed_at}}' => $record['signed_at'] ?? '',
-            '{{print_name}}' => $record['signed_print_name'] ?? '',
-            '{{signature_hash}}' => $record['signature_hash'] ?? '',
+            '{{signed_at}}' => (string) ($record['signed_at'] ?? ''),
+            '{{print_name}}' => (string) ($record['signed_print_name'] ?? ''),
+            '{{signature_hash}}' => (string) ($record['signature_hash'] ?? ''),
         ];
 
         $subjectTpl = $customSubject ?: ($isSignedConfirmation ? $cfg['offer_signed_email_subject'] : $cfg['offer_email_subject']);

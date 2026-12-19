@@ -12,6 +12,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
@@ -73,6 +74,11 @@ class OfferLetterController extends Controller
 
                 return redirect()->back()->with('success', "Offer Letter {$created['offer_number']} emailed to {$sentTo} | E-Sign Link: {$signUrl}");
             } catch (Throwable $e) {
+                Log::warning('Offer letter initial email failed', [
+                    'uuid' => $created['uuid'],
+                    'error' => $e->getMessage(),
+                ]);
+
                 return redirect()->back()->with('error', "Offer Letter generated (Sign Link: {$signUrl}), but SMTP failed: {$e->getMessage()}");
             }
         }
@@ -144,7 +150,7 @@ class OfferLetterController extends Controller
             'signature_data' => ['required', 'string', 'max:250000'],
         ]);
 
-        $record = $this->offerService->recordCandidateSignature(
+        $result = $this->offerService->recordCandidateSignature(
             token: $token,
             printName: $validated['print_name'],
             signatureType: $validated['signature_type'],
@@ -152,13 +158,31 @@ class OfferLetterController extends Controller
             ipAddress: (string) $request->ip(),
         );
 
-        try {
-            $this->offerService->emailOfferLetter(
-                uuid: $record['uuid'],
-                isSignedConfirmation: true,
-            );
-        } catch (Throwable) {
-            // Signature is saved even if SMTP is unconfigured
+        $record = $result['record'];
+        $uuid = (string) ($record['uuid'] ?? '');
+
+        if ($result['already_signed'] && ! empty($record['signed_notified_at'])) {
+            return redirect()->back()->with('success', 'This Offer Letter was already digitally signed and recorded.');
+        }
+
+        if ($uuid !== '') {
+            try {
+                $this->offerService->emailOfferLetter(
+                    uuid: $uuid,
+                    isSignedConfirmation: true,
+                );
+                $this->offerService->markSignedNotificationResult($uuid);
+            } catch (Throwable $e) {
+                Log::warning('Signed offer letter confirmation email failed', [
+                    'uuid' => $uuid,
+                    'error' => $e->getMessage(),
+                ]);
+                try {
+                    $this->offerService->markSignedNotificationResult($uuid, $e->getMessage());
+                } catch (Throwable) {
+                    // Never block candidate signature response
+                }
+            }
         }
 
         return redirect()->back()->with('success', 'Thank you! Your Offer Letter and Remote IT Policy have been digitally signed and recorded.');
