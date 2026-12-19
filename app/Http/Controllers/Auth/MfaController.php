@@ -193,7 +193,7 @@ class MfaController extends Controller
         $user->update(['mfa_enabled' => false]);
         $request->session()->forget('mfa_setup_secret');
 
-        $this->securityAudit->recordLoginAttempt($user->id, $user->email, 'mfa', 'disabled', 'self_disabled');
+        $this->securityAudit->recordLoginAttempt($user->id, $user->email, 'mfa', 'success', 'self_disabled');
 
         return redirect()->route('mfa.setup')->with('success', 'Two-factor authentication (TOTP MFA) has been disabled.');
     }
