@@ -397,20 +397,70 @@ class OfferOnboardingIntakeService
             return ['person_id' => (int) $person->id, 'employment_id' => (int) $employment->id];
         });
 
+        $candidateEmail = strtolower(trim((string) ($payload['personal_email'] ?? $offer['candidate_email'] ?? '')));
+        if ($candidateEmail !== '' && filter_var($candidateEmail, FILTER_VALIDATE_EMAIL)) {
+            $loginUrl = url('/login');
+            $empNo = (string) DB::table('employments')->where('id', $result['employment_id'])->value('employee_number');
+            try {
+                app(RuntimeMailerService::class)->configureFromSettings();
+                Mail::raw(
+                    "Hello {$fullName},\n\nYour pre-employment onboarding details, ID/checkbook documents, and banking information for Offer {$offer['offer_number']} have been approved by HR.\n\nEmployee ID: {$empNo}\nHRMS Portal Login: {$loginUrl}\n\nWelcome aboard!",
+                    static function ($m) use ($candidateEmail, $offer): void {
+                        $m->to($candidateEmail)->subject("Onboarding Approved — Welcome to the Team ({$offer['offer_number']})");
+                    }
+                );
+            } catch (Throwable $e) {
+                Log::warning('Intake approval email failed', ['intake_uuid' => $intakeUuid, 'error' => $e->getMessage()]);
+            }
+        }
+
         return $result;
     }
 
-    public function paginateForAdmin(): LengthAwarePaginator
+    public function paginateForAdmin(string $search = '', string $status = '', string $highlightUuid = ''): LengthAwarePaginator
     {
         $perPage = $this->settingsService->perPage();
 
-        return DB::table('offer_onboarding_intakes')
+        $query = DB::table('offer_onboarding_intakes');
+
+        if ($status !== '') {
+            $query->where('status', $status);
+        }
+
+        if ($search !== '') {
+            $like = '%' . $search . '%';
+            $query->where(static function ($q) use ($like): void {
+                $q->where('payload_json', 'like', $like)
+                    ->orWhere('offer_uuid', 'like', $like)
+                    ->orWhere('uuid', 'like', $like)
+                    ->orWhere('status', 'like', $like);
+            });
+        }
+
+        if ($highlightUuid !== '') {
+            $query->orderByRaw('CASE WHEN uuid = ? THEN 0 ELSE 1 END', [$highlightUuid]);
+        }
+
+        return $query
             ->orderByDesc('id')
             ->paginate($perPage, ['*'], 'intakes_page')
             ->withQueryString()
             ->through(function ($row): array {
                 $payload = is_string($row->payload_json) ? (json_decode($row->payload_json, true) ?? []) : [];
-                $fileCount = DB::table('offer_onboarding_intake_files')->where('intake_id', $row->id)->count();
+                $files = DB::table('offer_onboarding_intake_files')
+                    ->where('intake_id', $row->id)
+                    ->orderBy('id')
+                    ->get()
+                    ->map(static fn($f): array => [
+                        'uuid' => $f->uuid,
+                        'file_category' => $f->file_category,
+                        'original_name' => $f->original_name,
+                        'mime_type' => $f->mime_type,
+                        'size_bytes' => (int) $f->size_bytes,
+                        'preview_url' => url("/recruitment/onboarding-intakes/files/{$f->uuid}/preview"),
+                        'download_url' => url("/recruitment/onboarding-intakes/files/{$f->uuid}/download"),
+                    ])
+                    ->all();
 
                 return [
                     'id' => $row->id,
@@ -425,9 +475,16 @@ class OfferOnboardingIntakeService
                     'reviewed_at' => $row->reviewed_at,
                     'full_legal_name' => (string) ($payload['full_legal_name'] ?? ''),
                     'personal_email' => (string) ($payload['personal_email'] ?? ''),
+                    'phone' => (string) ($payload['phone'] ?? ''),
+                    'address' => (string) ($payload['address'] ?? ''),
                     'id_type' => (string) ($payload['id_type'] ?? ''),
+                    'id_number' => (string) ($payload['id_number'] ?? ''),
                     'bank_name' => (string) ($payload['bank_name'] ?? ''),
-                    'file_count' => $fileCount,
+                    'account_holder_name' => (string) ($payload['account_holder_name'] ?? ''),
+                    'account_number' => (string) ($payload['account_number'] ?? ''),
+                    'routing_swift' => (string) ($payload['routing_swift'] ?? ''),
+                    'file_count' => count($files),
+                    'files' => $files,
                     'employment_id' => $row->employment_id,
                 ];
             });
@@ -539,7 +596,8 @@ class OfferOnboardingIntakeService
 
         try {
             app(RuntimeMailerService::class)->configureFromSettings();
-            $reviewUrl = url('/recruitment');
+            $intakeUuid = (string) DB::table('offer_onboarding_intakes')->where('id', $intakeId)->value('uuid');
+            $reviewUrl = $intakeUuid !== '' ? url('/recruitment?intake=' . $intakeUuid) : url('/recruitment');
             Mail::raw(
                 "Candidate {$payload['full_legal_name']} submitted onboarding details, ID/checkbook uploads, and banking info for Offer {$offer['offer_number']}.\n\nReview in HRMS: {$reviewUrl}",
                 static function ($m) use ($emails, $offer): void {

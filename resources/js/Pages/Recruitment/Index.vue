@@ -5,6 +5,7 @@ import { Search } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import ModuleSectionSwitcher from "@/components/ModuleSectionSwitcher.vue";
 import OfferLetterGeneratorSection from "@/components/Recruitment/OfferLetterGeneratorSection.vue";
+import OnboardingIntakeReviewSection from "@/components/Recruitment/OnboardingIntakeReviewSection.vue";
 import SearchableSelect from "@/components/SearchableSelect.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -681,23 +682,7 @@ const hireOffer = (offerUuid: string): void => {
                     :preselected-employment-id="preselectedEmploymentId"
                     :offer-letters="offerLetters" :onboarding-intakes="onboardingIntakes"
                 />
-<Card class="mt-4">
-  <CardHeader><CardTitle class="text-base">Onboarding Intake Submissions & HR Review ({{ onboardingIntakes?.total ?? 0 }})</CardTitle></CardHeader>
-  <CardContent class="space-y-3 text-xs">
-    <div v-for="row in (onboardingIntakes?.data ?? [])" :key="row.uuid" class="border rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <p class="font-semibold text-sm">{{ row.full_legal_name || 'Pending Candidate' }} — <span class="uppercase">{{ row.status }}</span></p>
-        <p class="text-slate-500">{{ row.personal_email }} · ID: {{ row.id_type }} · Bank: {{ row.bank_name || '—' }} · Files: {{ row.file_count }}</p>
-        <p v-if="row.hr_remarks" class="text-amber-700 mt-1">Remarks: {{ row.hr_remarks }}</p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <a :href="row.intake_url" target="_blank" class="underline text-sky-700">Open Intake</a>
-        <button type="button" class="px-2.5 py-1 rounded bg-emerald-600 text-white" @click="router.post(`/recruitment/onboarding-intakes/${row.uuid}/approve`, {}, { preserveScroll: true })">Approve</button>
-        <button type="button" class="px-2.5 py-1 rounded bg-amber-600 text-white" @click="(() => { const r = window.prompt('Correction remarks for candidate:'); if (r && r.trim()) router.post(`/recruitment/onboarding-intakes/${row.uuid}/request-changes`, { hr_remarks: r.trim() }, { preserveScroll: true }); })()">Request Changes</button>
-      </div>
-    </div>
-  </CardContent>
-</Card>
+<OnboardingIntakeReviewSection :onboarding-intakes="onboardingIntakes" />
 
             </div>
 

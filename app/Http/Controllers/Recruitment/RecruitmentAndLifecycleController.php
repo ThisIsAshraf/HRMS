@@ -115,7 +115,11 @@ class RecruitmentAndLifecycleController extends Controller
                 ])
                 ->orderByDesc('job_offers.id')
                 ->get(),
-            'onboardingIntakes' => app(\App\Domains\Recruitment\Services\OfferOnboardingIntakeService::class)->paginateForAdmin(),
+            'onboardingIntakes' => app(\App\Domains\Recruitment\Services\OfferOnboardingIntakeService::class)->paginateForAdmin(
+                trim((string) $request->query('intake_search', '')),
+                trim((string) $request->query('intake_status', '')),
+                trim((string) $request->query('intake', ''))
+            ),
             'offerLetters' => DB::table('audit_logs')
                 ->where('action', 'offer_letter.generated')
                 ->orderByDesc('id')

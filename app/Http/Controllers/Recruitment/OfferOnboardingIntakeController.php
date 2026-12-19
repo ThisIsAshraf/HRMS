@@ -119,4 +119,22 @@ public function downloadFile(Request $request, string $fileUuid): BinaryFileResp
         (string) $file->original_name
     );
 }
+
+public function previewFile(Request $request, string $fileUuid): BinaryFileResponse
+{
+    /** @var User $user */
+    $user = $request->user();
+    $this->scopeService->authorizePermission($user, 'recruitment.manage');
+
+    $file = DB::table('offer_onboarding_intake_files')->where('uuid', $fileUuid)->firstOrFail();
+    abort_unless(Storage::disk((string) $file->storage_disk)->exists((string) $file->storage_path), 404);
+
+    return response()->file(
+        Storage::disk((string) $file->storage_disk)->path((string) $file->storage_path),
+        [
+            'Content-Type' => (string) ($file->mime_type ?: 'application/octet-stream'),
+            'Content-Disposition' => 'inline; filename="' . addslashes((string) $file->original_name) . '"',
+        ]
+    );
+}
 }

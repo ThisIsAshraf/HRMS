@@ -270,6 +270,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/recruitment/onboarding-intakes/{uuid}/approve', [OfferOnboardingIntakeController::class, 'approve'])->name('recruitment.onboarding-intakes.approve');
     Route::post('/recruitment/onboarding-intakes/{uuid}/request-changes', [OfferOnboardingIntakeController::class, 'requestChanges'])->name('recruitment.onboarding-intakes.request-changes');
     Route::get('/recruitment/onboarding-intakes/files/{fileUuid}/download', [OfferOnboardingIntakeController::class, 'downloadFile'])->name('recruitment.onboarding-intakes.files.download');
+    Route::get('/recruitment/onboarding-intakes/files/{fileUuid}/preview', [OfferOnboardingIntakeController::class, 'previewFile'])->name('recruitment.onboarding-intakes.files.preview');
     Route::post('/recruitment/onboarding-tasks/{taskAssignmentId}/complete', [RecruitmentAndLifecycleController::class, 'completeOnboardingTask'])->name('recruitment.onboarding.complete');
     Route::post('/recruitment/exit-clearances/{clearanceId}/clear', [RecruitmentAndLifecycleController::class, 'clearExitItem'])->name('recruitment.clearances.clear');
     Route::post('/recruitment/offboardings/{offboardingUuid}/settlement', [RecruitmentAndLifecycleController::class, 'calculateSettlement'])->name('recruitment.settlements.store');
