@@ -260,14 +260,15 @@ class OfferLetterDocumentService
 
         $signUrl = url('/offer/sign/' . ($record['sign_token'] ?? $record['uuid']));
 
+        $offerUuid = (string) ($record['uuid'] ?? $record['sign_token'] ?? '');
         $intakeUrl = '';
-        if (($cfg['intake_enabled'] ?? '1') === '1') {
+        if ($offerUuid !== '' && ($cfg['intake_enabled'] ?? '1') === '1') {
             try {
-                $intakeRow = app(OfferOnboardingIntakeService::class)->ensureIntakeForOfferUuid($uuid);
+                $intakeRow = app(OfferOnboardingIntakeService::class)->ensureIntakeForOfferUuid($offerUuid);
                 $intakeUrl = url('/offer/intake/' . $intakeRow->intake_token);
             } catch (Throwable $e) {
                 Log::warning('Failed to ensure onboarding intake link for offer email', [
-                    'uuid' => $uuid,
+                    'uuid' => $offerUuid,
                     'error' => $e->getMessage(),
                 ]);
             }
@@ -492,14 +493,15 @@ class OfferLetterDocumentService
             ));
         }
 
+        $offerUuid = (string) ($record['uuid'] ?? $record['sign_token'] ?? '');
         $intakeUrl = '';
-        if (($cfg['intake_enabled'] ?? '1') === '1') {
+        if ($offerUuid !== '' && ($cfg['intake_enabled'] ?? '1') === '1') {
             try {
-                $intakeRow = app(OfferOnboardingIntakeService::class)->ensureIntakeForOfferUuid($uuid);
+                $intakeRow = app(OfferOnboardingIntakeService::class)->ensureIntakeForOfferUuid($offerUuid);
                 $intakeUrl = url('/offer/intake/' . $intakeRow->intake_token);
             } catch (Throwable $e) {
                 Log::warning('Failed to ensure onboarding intake link for offer email', [
-                    'uuid' => $uuid,
+                    'uuid' => $offerUuid,
                     'error' => $e->getMessage(),
                 ]);
             }
