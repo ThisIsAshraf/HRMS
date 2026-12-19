@@ -35,6 +35,7 @@ interface EmployeeQuickFill {
     work_email?: string | null;
     mobile_phone?: string | null;
     residential_address?: string | null;
+    reporting_managers?: string | null;
 }
 
 const props = defineProps<{
@@ -252,6 +253,12 @@ const prefillFromEmployee = (empId: string): void => {
     if (emp.gross_salary_amount) {
         offerDocForm.monthly_rate = `${emp.currency_code || "USD"} ${Number(emp.gross_salary_amount).toFixed(2)}/month`;
     }
+    const mgrNames = (emp.reporting_managers || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s !== "");
+    reportingSelected.value = Array.from(new Set(mgrNames));
+    syncReportingToForm();
 };
 
 watch(selectedEmployeeId, (val) => {

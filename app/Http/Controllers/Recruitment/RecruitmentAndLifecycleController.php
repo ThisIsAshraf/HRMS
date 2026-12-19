@@ -185,8 +185,9 @@ class RecruitmentAndLifecycleController extends Controller
                     'currencies.code as currency_code',
                     DB::raw("(SELECT pcd.value FROM person_contact_details pcd JOIN contact_types ct ON ct.id = pcd.contact_type_id WHERE pcd.person_id = persons.id AND ct.code = 'personal_email' ORDER BY pcd.id DESC LIMIT 1) as personal_email"),
                     DB::raw("(SELECT pcd.value FROM person_contact_details pcd JOIN contact_types ct ON ct.id = pcd.contact_type_id WHERE pcd.person_id = persons.id AND ct.code = 'work_email' ORDER BY pcd.id DESC LIMIT 1) as work_email"),
-                    DB::raw("(SELECT pcd.value FROM person_contact_details pcd JOIN contact_types ct ON ct.id = pcd.contact_type_id WHERE pcd.person_id = persons.id AND ct.code IN ('mobile','mobile_phone') ORDER BY pcd.id DESC LIMIT 1) as mobile_phone"),
+                    DB::raw("(SELECT pcd.value FROM person_contact_details pcd JOIN contact_types ct ON ct.id = pcd.contact_type_id WHERE pcd.person_id = persons.id AND ct.code IN ('mobile','mobile_phone','personal_mobile','phone') ORDER BY pcd.id DESC LIMIT 1) as mobile_phone"),
                     DB::raw('(SELECT CONCAT_WS(", ", NULLIF(pa.address_line_1, ""), NULLIF(pa.postal_code, "")) FROM person_addresses pa WHERE pa.person_id = persons.id ORDER BY pa.id DESC LIMIT 1) as residential_address'),
+                    DB::raw("(SELECT GROUP_CONCAT(DISTINCT TRIM(CONCAT(mp.first_name, ' ', COALESCE(mp.last_name, ''))) SEPARATOR ', ') FROM assignment_managers am JOIN employments me ON me.id = am.manager_employment_id JOIN persons mp ON mp.id = me.person_id WHERE am.employee_assignment_id = ea.id AND am.effective_to IS NULL AND me.deleted_at IS NULL) as reporting_managers"),
                 ])
                 ->orderByDesc('employments.id')
                 ->get(),
