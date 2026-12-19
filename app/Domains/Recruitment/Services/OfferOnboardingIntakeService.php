@@ -167,6 +167,9 @@ class OfferOnboardingIntakeService
         if ($intakeRow->status === 'approved') {
             throw new RuntimeException('This onboarding submission has already been approved and locked.');
         }
+        if ($intakeRow->status === 'submitted_for_review') {
+            throw new RuntimeException('This onboarding submission is locked while under HR review. HR will reopen this link if any corrections are required.');
+        }
 
         $policy = $this->policyConfig();
         $maxBytes = ((int) $policy['max_upload_kb']) * 1024;

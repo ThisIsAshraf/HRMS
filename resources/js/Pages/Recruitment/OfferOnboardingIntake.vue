@@ -40,6 +40,10 @@ const props = defineProps<{
 const page = usePage();
 const clientError = ref<string | null>(null);
 
+const isUnderReview = computed(() => props.intake.status === "submitted_for_review");
+const isApproved = computed(() => props.intake.status === "approved");
+const isLocked = computed(() => isUnderReview.value || isApproved.value);
+
 const form = useForm({
     full_legal_name:
         props.intake.payload?.full_legal_name ||
@@ -122,7 +126,7 @@ const onCheckbookChange = (e: Event): void => {
 };
 
 const submit = (): void => {
-    if (clientError.value) return;
+    if (isLocked.value || clientError.value) return;
     form.post(`/offer/intake/${props.intake.intake_token}`, {
         forceFormData: true,
         preserveScroll: true,
@@ -141,14 +145,10 @@ const submit = (): void => {
                         Offer Ref: {{ offer.offer_number }}
                     </p>
                     <h1 class="text-lg font-bold text-slate-900">
-                        Pre-Employment Onboarding & Banking Verification
+                        Pre-Employment Onboarding &amp; Banking Verification
                     </h1>
                 </div>
-                <Badge
-                    :variant="
-                        intake.status === 'approved' ? 'default' : 'secondary'
-                    "
-                >
+                <Badge :variant="isApproved ? 'default' : 'secondary'">
                     {{ intake.status.replaceAll("_", " ") }}
                 </Badge>
             </div>
@@ -175,8 +175,9 @@ const submit = (): void => {
                 <p class="whitespace-pre-line mt-1">{{ intake.hr_remarks }}</p>
             </div>
 
+            <!-- Editable Form (only when pending_candidate or changes_requested) -->
             <form
-                v-if="intake.status !== 'approved'"
+                v-if="!isLocked"
                 class="bg-white rounded-xl border p-6 space-y-5"
                 @submit.prevent="submit"
             >
@@ -356,6 +357,80 @@ const submit = (): void => {
                 </Button>
             </form>
 
+            <!-- Locked Under HR Review View -->
+            <div
+                v-else-if="isUnderReview"
+                class="bg-white rounded-xl border p-6 space-y-4 text-sm text-slate-700"
+            >
+                <div
+                    class="rounded-lg bg-sky-50 border border-sky-200 px-4 py-3 text-sky-950"
+                >
+                    <p class="font-semibold">
+                        Submission Locked — Pending HR Review
+                    </p>
+                    <p class="mt-1 text-xs">
+                        Your onboarding details and uploaded documents have been
+                        received and locked for HR verification. If any
+                        corrections are needed, HR will reopen this link and
+                        notify you by email.
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <div>
+                        <span class="text-slate-500">Full Legal Name:</span>
+                        <p class="font-medium text-slate-900">
+                            {{ form.full_legal_name }}
+                        </p>
+                    </div>
+                    <div>
+                        <span class="text-slate-500">Phone:</span>
+                        <p class="font-medium text-slate-900">
+                            {{ form.phone }}
+                        </p>
+                    </div>
+                    <div>
+                        <span class="text-slate-500">Personal Email:</span>
+                        <p class="font-medium text-slate-900">
+                            {{ form.personal_email }}
+                        </p>
+                    </div>
+                    <div>
+                        <span class="text-slate-500">Identification:</span>
+                        <p class="font-medium text-slate-900 uppercase">
+                            {{ form.id_type }} · {{ form.id_number }}
+                        </p>
+                    </div>
+                    <div>
+                        <span class="text-slate-500">Bank:</span>
+                        <p class="font-medium text-slate-900">
+                            {{ form.bank_name }} ({{ form.account_holder_name }})
+                        </p>
+                    </div>
+                    <div>
+                        <span class="text-slate-500">Address:</span>
+                        <p class="font-medium text-slate-900">
+                            {{ form.address }}
+                        </p>
+                    </div>
+                </div>
+
+                <div v-if="files.length" class="border-t pt-3">
+                    <p class="text-xs font-semibold text-slate-900 mb-1">
+                        Uploaded Documents ({{ files.length }})
+                    </p>
+                    <ul class="text-xs text-slate-600 list-disc pl-5">
+                        <li v-for="f in files" :key="f.uuid">
+                            {{ f.file_category }}: {{ f.original_name }} ({{
+                                Math.ceil(f.size_bytes / 1024)
+                            }}
+                            KB)
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Approved View -->
             <div
                 v-else
                 class="bg-emerald-50 border border-emerald-300 rounded-xl p-5 text-sm text-emerald-950"
