@@ -87,6 +87,8 @@ const defaultIdTypeId =
     defaultResumeTypeId;
 
 const manualEmpNumberEdited = ref(false);
+const managerDropdownOpen = ref(false);
+const positionSearch = ref("");
 const useCustomPosition = ref(false);
 const managerSearch = ref("");
 const initialEntityId = props.legalEntities[0]?.id ?? "";
@@ -126,6 +128,7 @@ const form = useForm<{
     job_position_id: number | string;
     custom_position_title: string;
     manager_employment_id: number | string;
+    manager_employment_ids: number[];
     hire_date: string;
     probation_days: number;
     create_user_account: boolean;
@@ -173,6 +176,7 @@ const form = useForm<{
     job_position_id: "",
     custom_position_title: "",
     manager_employment_id: "",
+    manager_employment_ids: [],
     hire_date: new Date().toISOString().slice(0, 10),
     probation_days: 90,
     create_user_account: true,
@@ -268,18 +272,52 @@ const filteredDepts = computed(() => {
 const filteredPositions = computed(() => {
     const entityId = Number(form.legal_entity_id);
     const scoped = props.jobPositions.filter(
-        (p) => p.legal_entity_id === entityId,
+        (pos) => pos.legal_entity_id === entityId,
     );
-    return scoped.length > 0 ? scoped : props.jobPositions;
+    const source = scoped.length > 0 ? scoped : props.jobPositions;
+    const q = positionSearch.value.trim().toLowerCase();
+    const seen = new Set<string>();
+    return source.filter((pos) => {
+        const title = (pos.title || "").trim();
+        const key = title.toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return !q || key.includes(q);
+    });
 });
 
 const filteredManagers = computed(() => {
     const q = managerSearch.value.trim().toLowerCase();
-    if (!q) return props.availableManagers;
-    return props.availableManagers.filter((m) => {
-        const full = `${m.employee_number} ${m.first_name} ${m.last_name ?? ""}`.toLowerCase();
-        return full.includes(q);
+    const base = props.availableManagers || [];
+    if (!q) return base;
+    return base.filter((m) => {
+        const text = `${m.employee_number} ${m.first_name} ${m.last_name ?? ""}`.toLowerCase();
+        return text.includes(q);
     });
+});
+
+const selectedManagers = computed(() =>
+    (props.availableManagers || []).filter((m) =>
+        form.manager_employment_ids.includes(Number(m.id)),
+    ),
+);
+
+const toggleManagerSelection = (id: number): void => {
+    const numId = Number(id);
+    const idx = form.manager_employment_ids.indexOf(numId);
+    if (idx >= 0) {
+        form.manager_employment_ids.splice(idx, 1);
+    } else {
+        form.manager_employment_ids.push(numId);
+    }
+    form.manager_employment_id = form.manager_employment_ids[0] ?? "";
+};
+
+const selectedManagerLabel = computed(() => {
+    if (!form.manager_employment_ids.length) return "Select managers (None)";
+    return selectedManagers.value
+        .map((m) => `${m.employee_number} - ${m.first_name}`)
+        .join(", ");
 });
 
 const submit = (): void => {
