@@ -286,27 +286,85 @@ class OfferOnboardingIntakeService
             $firstName,
             $lastName
         ): array {
-            $hireDate = now('UTC')->toDateString();
-            $empNumber = 'EMP-' . strtoupper(Str::random(6));
+            $candidateEmails = array_values(array_unique(array_filter([
+                strtolower(trim((string) ($payload['personal_email'] ?? ''))),
+                strtolower(trim((string) ($offer['candidate_email'] ?? ''))),
+            ])));
 
-            $employment = $this->lifecycleService->hireEmployee([
-                'first_name' => $firstName,
-                'last_name' => $lastName,
-                'personal_email' => $payload['personal_email'] ?? null,
-                'work_email' => $offer['candidate_email'] ?? null,
-                'create_user_account' => true,
-                'is_manager' => false,
-                'legal_entity_id' => (int) $legalEntity->id,
-                'employee_number' => $empNumber,
-                'employment_type_id' => $employmentTypeId,
-                'hire_date' => $hireDate,
-                'branch_id' => $branchId,
-                'department_id' => $departmentId,
-                'job_position_id' => $positionId,
-            ], $reviewerUserId);
+            $existingEmpId = null;
+            if ($candidateEmails !== []) {
+                $existingPersonId = DB::table('person_contact_details')
+                    ->whereIn(DB::raw('LOWER(value)'), $candidateEmails)
+                    ->value('person_id')
+                    ?? DB::table('users')
+                        ->whereIn(DB::raw('LOWER(email)'), $candidateEmails)
+                        ->whereNull('deleted_at')
+                        ->value('person_id');
+
+                if ($existingPersonId !== null) {
+                    $existingEmpId = DB::table('employments')
+                        ->where('person_id', (int) $existingPersonId)
+                        ->whereNull('deleted_at')
+                        ->orderByDesc('id')
+                        ->value('id');
+                }
+            }
+
+            if ($existingEmpId !== null) {
+                $employment = \App\Domains\EmployeeCore\Models\Employment::findOrFail((int) $existingEmpId);
+                $legalEntity = LegalEntity::findOrFail((int) $employment->legal_entity_id);
+            } else {
+                $hireDate = now('UTC')->toDateString();
+                $empNumber = 'EMP-' . strtoupper(Str::random(6));
+
+                $employment = $this->lifecycleService->hireEmployee([
+                    'first_name' => $firstName,
+                    'last_name' => $lastName,
+                    'personal_email' => $payload['personal_email'] ?? null,
+                    'work_email' => $offer['candidate_email'] ?? null,
+                    'create_user_account' => true,
+                    'is_manager' => false,
+                    'legal_entity_id' => (int) $legalEntity->id,
+                    'employee_number' => $empNumber,
+                    'employment_type_id' => $employmentTypeId,
+                    'hire_date' => $hireDate,
+                    'branch_id' => $branchId,
+                    'department_id' => $departmentId,
+                    'job_position_id' => $positionId,
+                ], $reviewerUserId);
+            }
 
             /** @var Person $person */
             $person = Person::findOrFail((int) $employment->person_id);
+
+            // Sync phone & address so ESS Personal & Address tab shows approved intake data
+            $phoneVal = trim((string) ($payload['phone'] ?? ''));
+            if ($phoneVal !== '') {
+                $phoneTypeId = DB::table('contact_types')->whereIn('code', ['personal_mobile', 'mobile', 'phone'])->value('id');
+                if ($phoneTypeId !== null) {
+                    DB::table('person_contact_details')->updateOrInsert(
+                        ['person_id' => $person->id, 'contact_type_id' => (int) $phoneTypeId],
+                        ['value' => $phoneVal, 'is_primary' => true, 'updated_at' => now('UTC'), 'created_at' => now('UTC')]
+                    );
+                }
+            }
+
+            $addrVal = trim((string) ($payload['address'] ?? ''));
+            if ($addrVal !== '') {
+                $addrTypeId = DB::table('address_types')->whereIn('code', ['present', 'residential', 'home'])->value('id')
+                    ?? DB::table('address_types')->value('id');
+                if ($addrTypeId !== null) {
+                    DB::table('person_addresses')->updateOrInsert(
+                        ['person_id' => $person->id, 'address_type_id' => (int) $addrTypeId],
+                        [
+                            'country_id' => (int) $legalEntity->country_id,
+                            'address_line_1' => $addrVal,
+                            'updated_at' => now('UTC'),
+                            'created_at' => now('UTC'),
+                        ]
+                    );
+                }
+            }
 
             $idValue = trim((string) ($payload['id_number'] ?? ''));
             if ($idValue !== '') {
@@ -379,6 +437,69 @@ class OfferOnboardingIntakeService
                 $avatarKey = 'avatars/' . $employment->uuid . '.' . $ext;
                 Storage::disk('local')->put($avatarKey, (string) Storage::disk('local')->get((string) $photoFile->storage_path));
                 DB::table('persons')->where('id', $person->id)->update(['profile_photo_path' => $avatarKey]);
+            }
+
+            // Sync approved intake files (gov_id, checkbook_page) into employee_documents for ESS My Documents
+            $intakeFiles = DB::table('offer_onboarding_intake_files')
+                ->where('intake_id', $intake->id)
+                ->whereIn('file_category', ['gov_id', 'checkbook_page'])
+                ->get();
+
+            $defaultDocTypeId = DB::table('document_types')->orderBy('id')->value('id');
+            $verifiedStatusId = \Illuminate\Support\Facades\Schema::hasTable('document_verification_statuses')
+                ? (DB::table('document_verification_statuses')->where('code', 'verified')->value('id')
+                    ?? DB::table('document_verification_statuses')->orderBy('id')->value('id'))
+                : null;
+
+            foreach ($intakeFiles as $iFile) {
+                $title = $iFile->file_category === 'gov_id'
+                    ? 'Government ID (' . strtoupper((string) ($payload['id_type'] ?? 'NID')) . ')'
+                    : 'Blank Checkbook Page Copy';
+
+                $existsDoc = DB::table('employee_documents')
+                    ->where('employment_id', (int) $employment->id)
+                    ->where('title', $title)
+                    ->whereNull('deleted_at')
+                    ->first();
+
+                if ($existsDoc === null && $defaultDocTypeId !== null) {
+                    $docUuid = (string) Str::uuid();
+                    $docId = DB::table('employee_documents')->insertGetId([
+                        'uuid' => $docUuid,
+                        'employment_id' => (int) $employment->id,
+                        'document_type_id' => (int) $defaultDocTypeId,
+                        'verification_status_id' => $verifiedStatusId !== null ? (int) $verifiedStatusId : 1,
+                        'title' => $title,
+                        'issuing_country_id' => (int) $legalEntity->country_id,
+                        'current_version_number' => 1,
+                        'notes' => 'Synced from approved Onboarding Intake (' . (string) $iFile->original_name . ')',
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+
+                    if (\Illuminate\Support\Facades\Schema::hasTable('employee_document_versions')) {
+                        $verCols = \Illuminate\Support\Facades\Schema::getColumnListing('employee_document_versions');
+                        $verRow = [
+                            'employee_document_id' => $docId,
+                            'version_number' => 1,
+                            'original_filename' => (string) $iFile->original_name,
+                            'original_name' => (string) $iFile->original_name,
+                            'storage_disk' => (string) ($iFile->storage_disk ?: 'local'),
+                            'storage_path' => (string) $iFile->storage_path,
+                            'mime_type' => (string) $iFile->mime_type,
+                            'size_bytes' => (int) $iFile->size_bytes,
+                            'file_size' => (int) $iFile->size_bytes,
+                            'sha256' => (string) $iFile->sha256,
+                            'checksum_sha256' => (string) $iFile->sha256,
+                            'uploaded_by_user_id' => $reviewerUserId,
+                            'created_at' => now('UTC'),
+                            'updated_at' => now('UTC'),
+                        ];
+                        DB::table('employee_document_versions')->insert(
+                            array_intersect_key($verRow, array_flip($verCols))
+                        );
+                    }
+                }
             }
 
             DB::table('offer_onboarding_intakes')

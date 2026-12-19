@@ -209,6 +209,27 @@ class OfferLetterController extends Controller
 
         abort_if($deleted === 0, 404, 'Offer Letter record not found.');
 
-        return redirect()->back()->with('success', 'Offer Letter permanently deleted.');
+        $intakeIds = DB::table('offer_onboarding_intakes')
+            ->where('offer_uuid', $uuid)
+            ->pluck('id');
+
+        if ($intakeIds->isNotEmpty()) {
+            $files = DB::table('offer_onboarding_intake_files')
+                ->whereIn('intake_id', $intakeIds)
+                ->get();
+
+            foreach ($files as $f) {
+                $disk = (string) ($f->storage_disk ?: 'local');
+                $path = (string) ($f->storage_path ?? '');
+                if ($path !== '' && \Illuminate\Support\Facades\Storage::disk($disk)->exists($path)) {
+                    \Illuminate\Support\Facades\Storage::disk($disk)->delete($path);
+                }
+            }
+
+            DB::table('offer_onboarding_intake_files')->whereIn('intake_id', $intakeIds)->delete();
+            DB::table('offer_onboarding_intakes')->whereIn('id', $intakeIds)->delete();
+        }
+
+        return redirect()->back()->with('success', 'Offer Letter and linked onboarding intake permanently deleted.');
     }
 }
