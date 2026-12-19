@@ -867,6 +867,38 @@ const placeholderHint =
                             ></textarea>
                         </div>
                     </div>
+
+                    <div class="border-t pt-3 space-y-3">
+                        <p class="font-bold uppercase tracking-wider text-[11px] text-slate-600">
+                            Candidate Onboarding Intake & Checkbook Settings
+                        </p>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <label class="flex items-center gap-2 text-xs font-medium">
+                                <input type="checkbox" true-value="1" false-value="0" v-model="form.intake_enabled" />
+                                Enable Onboarding Intake Link
+                            </label>
+                            <label class="flex items-center gap-2 text-xs font-medium">
+                                <input type="checkbox" true-value="1" false-value="0" v-model="form.intake_require_checkbook" />
+                                Require Blank Checkbook Copy
+                            </label>
+                            <div>
+                                <Label>Max Upload Size (KB, max 2048)</Label>
+                                <Input type="number" min="256" max="2048" v-model="form.intake_max_upload_kb" class="mt-1" />
+                            </div>
+                        </div>
+                        <div>
+                            <Label>Reviewer Notification Emails (comma-separated)</Label>
+                            <Input v-model="form.intake_reviewer_emails" placeholder="hr@noorstaffing.com, payroll@noorstaffing.com" class="mt-1" />
+                        </div>
+                        <div>
+                            <Label>Custom Intake Fields (JSON array)</Label>
+                            <textarea
+                                v-model="form.intake_custom_fields_json"
+                                rows="4"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs font-mono"
+                            ></textarea>
+                        </div>
+                    </div>
                 </CardContent>
             </Card>
         </form>
