@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import SearchableSelect from "@/components/SearchableSelect.vue";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,7 @@ const props = defineProps<{
 }>();
 
 const page = usePage();
+const { formatDate } = useDateTimeFormat();
 const isGlobalAdmin = computed(() => {
     const authUser = (page.props as Record<string, any>)?.auth?.user;
     const roles: Array<{ code?: string } | string> = authUser?.roles ?? [];
@@ -611,6 +613,7 @@ const submitOfferForm = (): void => {
                             class="mt-1"
                             required
                         />
+                        <p v-if="offerDocForm.offer_date" class="mt-1 text-[11px] text-slate-500">Configured format: {{ formatDate(offerDocForm.offer_date) }}</p>
                     </div>
                 </div>
 
