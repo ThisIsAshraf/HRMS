@@ -69,6 +69,24 @@ const props = defineProps<{
         proposed_joining_date: string;
         status: string;
     }>;
+    onboardingIntakes?: Paginated<{
+        id: number;
+        uuid: string;
+        offer_uuid: string;
+        intake_token: string;
+        intake_url: string;
+        status: string;
+        revision_count: number;
+        hr_remarks: string | null;
+        submitted_at: string | null;
+        reviewed_at: string | null;
+        full_legal_name: string;
+        personal_email: string;
+        id_type: string;
+        bank_name: string;
+        file_count: number;
+        employment_id: number | null;
+    }>;
     offerLetters?: Paginated<{
         id: number;
         uuid: string;
