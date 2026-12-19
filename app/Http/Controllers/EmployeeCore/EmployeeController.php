@@ -1182,15 +1182,64 @@ class EmployeeController extends Controller
             'employmentTypes' => DB::table('employment_types')->select(['id', 'code', 'name'])->get(),
             'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name', 'has_expiry'])->orderBy('id')->get(),
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->get(),
-            'availableManagers' => DB::table('employments')
-                ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->whereNull('employments.deleted_at')
-                ->select(['employments.id', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
-                ->get(),
+            'availableManagers' => $this->resolveAvailableManagers(),
             'existingPersons' => Person::select(['id', 'uuid', 'first_name', 'last_name'])->orderByDesc('id')->limit(50)->get(),
         ]);
     }
 
+    private function resolveAvailableManagers(?int $excludeEmploymentId = null)
+    {
+        $managerRoleCodes = [
+            'country_hr_manager',
+            'branch_hr_manager',
+            'department_manager',
+            'reporting_manager',
+        ];
+
+        $roleManagerPersonIds = DB::table('user_roles')
+            ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+            ->join('users', 'users.id', '=', 'user_roles.user_id')
+            ->whereIn('roles.code', $managerRoleCodes)
+            ->whereNull('user_roles.effective_to')
+            ->whereNull('users.deleted_at')
+            ->whereNotNull('users.person_id')
+            ->distinct()
+            ->pluck('users.person_id');
+
+        $assignedManagerEmpIds = DB::table('assignment_managers')
+            ->whereNull('effective_to')
+            ->distinct()
+            ->pluck('manager_employment_id');
+
+        $query = DB::table('employments')
+            ->join('persons', 'persons.id', '=', 'employments.person_id')
+            ->whereNull('employments.deleted_at')
+            ->when($excludeEmploymentId !== null, static function ($q) use ($excludeEmploymentId): void {
+                $q->where('employments.id', '!=', $excludeEmploymentId);
+            });
+
+        if ($roleManagerPersonIds->isNotEmpty() || $assignedManagerEmpIds->isNotEmpty()) {
+            $query->where(static function ($q) use ($roleManagerPersonIds, $assignedManagerEmpIds): void {
+                if ($roleManagerPersonIds->isNotEmpty()) {
+                    $q->whereIn('employments.person_id', $roleManagerPersonIds);
+                }
+                if ($assignedManagerEmpIds->isNotEmpty()) {
+                    $method = $roleManagerPersonIds->isNotEmpty() ? 'orWhereIn' : 'whereIn';
+                    $q->{$method}('employments.id', $assignedManagerEmpIds);
+                }
+            });
+        }
+
+        return $query
+            ->select([
+                'employments.id',
+                'employments.employee_number',
+                'persons.first_name',
+                'persons.last_name',
+            ])
+            ->orderBy('employments.employee_number')
+            ->get();
+    }
     public function store(Request $request): RedirectResponse
     {
         /** @var User $user */
@@ -1234,6 +1283,8 @@ class EmployeeController extends Controller
             'department_id' => ['required', 'integer', 'exists:departments,id'],
             'job_position_id' => ['required', 'integer', 'exists:job_positions,id'],
             'manager_employment_id' => ['nullable', 'integer', 'exists:employments,id'],
+            'manager_employment_ids' => ['nullable', 'array'],
+            'manager_employment_ids.*' => ['integer', 'exists:employments,id'],
             'create_user_account' => ['nullable', 'boolean'],
             'is_manager' => ['nullable', 'boolean'],
             'redirect_to_offer_letter' => ['nullable', 'boolean'],
@@ -1711,12 +1762,7 @@ class EmployeeController extends Controller
                 ->orderByDesc('employment_contracts.id')
                 ->get(),
             'customFields' => $customFields,
-            'availableManagers' => DB::table('employments')
-                ->join('persons', 'persons.id', '=', 'employments.person_id')
-                ->where('employments.id', '!=', $employment->id)
-                ->whereNull('employments.deleted_at')
-                ->select(['employments.id', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
-                ->get(),
+            'availableManagers' => $this->resolveAvailableManagers((int) $employment->id),
             'employmentStatuses' => DB::table('employment_statuses')->select(['id', 'code', 'name'])->get(),
             'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name', 'has_expiry'])->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code'])->get(),
