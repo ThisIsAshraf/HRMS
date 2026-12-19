@@ -32,7 +32,25 @@ class HandleInertiaRequests extends Middleware
 
         return [
             ...parent::share($request),
-            'auth' => [
+            
+            'siteSettings' => static function (): array {
+                if (!class_exists(\App\Domains\Administration\Services\SystemSettingsService::class)) {
+                    return [];
+                }
+                try {
+                    $all = app(\App\Domains\Administration\Services\SystemSettingsService::class)->allSettings();
+                    return [
+                        'date_format' => (string) ($all['date_format'] ?? 'Y-m-d'),
+                        'time_format' => (string) ($all['time_format'] ?? 'h:i:s A'),
+                        'default_timezone' => (string) ($all['default_timezone'] ?? 'UTC'),
+                        'org_prefix' => (string) ($all['org_prefix'] ?? 'NSG'),
+                        'site_title' => (string) ($all['site_title'] ?? 'Enterprise HRMS'),
+                    ];
+                } catch (\Throwable) {
+                    return [];
+                }
+            },
+'auth' => [
                 'user' => $user ? [
                     'id' => $user->id,
                     'uuid' => $user->uuid,
