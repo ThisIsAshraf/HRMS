@@ -674,8 +674,8 @@ const hireOffer = (offerUuid: string): void => {
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <a :href="row.intake_url" target="_blank" class="underline text-sky-700">Open Intake</a>
-        <button type="button" class="px-2.5 py-1 rounded bg-emerald-600 text-white" @click="$inertia.post('/recruitment/onboarding-intakes/' + row.uuid + '/approve')">Approve</button>
-        <button type="button" class="px-2.5 py-1 rounded bg-amber-600 text-white" @click="const r = prompt('Correction remarks for candidate:'); if (r) $inertia.post('/recruitment/onboarding-intakes/' + row.uuid + '/request-changes', { hr_remarks: r })">Request Changes</button>
+        <button type="button" class="px-2.5 py-1 rounded bg-emerald-600 text-white" @click="router.post(`/recruitment/onboarding-intakes/${row.uuid}/approve`, {}, { preserveScroll: true })">Approve</button>
+        <button type="button" class="px-2.5 py-1 rounded bg-amber-600 text-white" @click="(() => { const r = window.prompt('Correction remarks for candidate:'); if (r && r.trim()) router.post(`/recruitment/onboarding-intakes/${row.uuid}/request-changes`, { hr_remarks: r.trim() }, { preserveScroll: true }); })()">Request Changes</button>
       </div>
     </div>
   </CardContent>
