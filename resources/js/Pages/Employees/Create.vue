@@ -87,6 +87,8 @@ const defaultIdTypeId =
     defaultResumeTypeId;
 
 const manualEmpNumberEdited = ref(false);
+const useCustomPosition = ref(false);
+const managerSearch = ref("");
 const initialEntityId = props.legalEntities[0]?.id ?? "";
 
 const form = useForm<{
@@ -122,6 +124,7 @@ const form = useForm<{
     branch_id: number | string;
     department_id: number | string;
     job_position_id: number | string;
+    custom_position_title: string;
     manager_employment_id: number | string;
     hire_date: string;
     probation_days: number;
@@ -168,6 +171,7 @@ const form = useForm<{
     branch_id: "",
     department_id: "",
     job_position_id: "",
+    custom_position_title: "",
     manager_employment_id: "",
     hire_date: new Date().toISOString().slice(0, 10),
     probation_days: 90,
@@ -261,11 +265,22 @@ const filteredDepts = computed(() => {
     });
 });
 
-const filteredPositions = computed(() =>
-    props.jobPositions.filter(
-        (p) => p.legal_entity_id === Number(form.legal_entity_id),
-    ),
-);
+const filteredPositions = computed(() => {
+    const entityId = Number(form.legal_entity_id);
+    const scoped = props.jobPositions.filter(
+        (p) => p.legal_entity_id === entityId,
+    );
+    return scoped.length > 0 ? scoped : props.jobPositions;
+});
+
+const filteredManagers = computed(() => {
+    const q = managerSearch.value.trim().toLowerCase();
+    if (!q) return props.availableManagers;
+    return props.availableManagers.filter((m) => {
+        const full = `${m.employee_number} ${m.first_name} ${m.last_name ?? ""}`.toLowerCase();
+        return full.includes(q);
+    });
+});
 
 const submit = (): void => {
     form.post("/employees", { forceFormData: true });
@@ -550,13 +565,33 @@ const submit = (): void => {
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <Label>Job Position *</Label>
+                                <div class="flex items-center justify-between gap-2">
+                                    <Label>Job Position *</Label>
+                                    <label class="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            v-model="useCustomPosition"
+                                            @change="if (useCustomPosition) form.job_position_id = ''; else form.custom_position_title = '';"
+                                        />
+                                        Custom Position
+                                    </label>
+                                </div>
+                                <Input
+                                    v-if="useCustomPosition"
+                                    v-model="form.custom_position_title"
+                                    placeholder="Enter custom job title"
+                                    class="mt-1"
+                                    required
+                                />
                                 <select
+                                    v-else
                                     v-model="form.job_position_id"
                                     class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                                     required
                                 >
-                                    <option value="">Select Position</option>
+                                    <option value="">
+                                        {{ filteredPositions.length ? 'Select Position' : 'No positions in DB — check Custom Position' }}
+                                    </option>
                                     <option
                                         v-for="p in filteredPositions"
                                         :key="p.id"
@@ -603,18 +638,23 @@ const submit = (): void => {
                             </div>
                             <div>
                                 <Label>Reports To (Manager)</Label>
+                                <Input
+                                    v-model="managerSearch"
+                                    placeholder="Search manager by ID or name..."
+                                    class="mt-1 mb-1.5 h-8 text-xs"
+                                />
                                 <select
                                     v-model="form.manager_employment_id"
-                                    class="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"
+                                    class="w-full rounded-md border border-slate-300 px-2 py-2 text-xs"
                                 >
                                     <option value="">None</option>
                                     <option
-                                        v-for="m in availableManagers"
+                                        v-for="m in filteredManagers"
                                         :key="m.id"
                                         :value="m.id"
                                     >
                                         {{ m.employee_number }} -
-                                        {{ m.first_name }}
+                                        {{ m.first_name }} {{ m.last_name ?? '' }}
                                     </option>
                                 </select>
                             </div>
