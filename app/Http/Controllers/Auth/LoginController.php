@@ -10,7 +10,6 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -42,11 +41,12 @@ class LoginController extends Controller
             'remember' => ['boolean'],
         ]);
 
-        $throttleKey = Str::transliterate(Str::lower($credentials['email']) . '|' . $request->ip());
+        $email = Str::lower(trim($credentials['email']));
+        $throttleKey = Str::transliterate($email . '|' . $request->ip());
 
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             $seconds = RateLimiter::availableIn($throttleKey);
-            $this->securityAudit->recordLoginAttempt(null, $credentials['email'], 'password', 'blocked', 'rate_limited');
+            $this->securityAudit->recordLoginAttempt(null, $email, 'password', 'blocked', 'rate_limited');
 
             throw ValidationException::withMessages([
                 'email' => "Too many login attempts. Please try again in {$seconds} seconds.",
@@ -54,11 +54,11 @@ class LoginController extends Controller
         }
 
         /** @var User|null $user */
-        $user = User::where('email', $credentials['email'])->first();
+        $user = User::where('email', $email)->first();
 
         if (! $user || ! $user->is_active) {
             RateLimiter::hit($throttleKey);
-            $this->securityAudit->recordLoginAttempt($user?->id, $credentials['email'], 'password', 'failed', 'invalid_or_inactive');
+            $this->securityAudit->recordLoginAttempt($user?->id, $email, 'password', 'failed', 'invalid_or_inactive');
 
             throw ValidationException::withMessages([
                 'email' => 'These credentials do not match an active account.',
@@ -67,33 +67,17 @@ class LoginController extends Controller
 
         $plainPassword = (string) $credentials['password'];
         $storedHash = (string) $user->getAuthPassword();
-        $passwordValid = false;
-
-        if ($storedHash !== '') {
-            if (str_starts_with($storedHash, '$2y$') || str_starts_with($storedHash, '$2a$') || str_starts_with($storedHash, '$2b$')) {
-                $passwordValid = password_verify($plainPassword, $storedHash);
-            } else {
-                $passwordValid = Hash::check($plainPassword, $storedHash);
-            }
-        }
+        $passwordValid = $storedHash !== '' && (
+            password_verify($plainPassword, $storedHash) || Hash::check($plainPassword, $storedHash)
+        );
 
         if (! $passwordValid) {
             RateLimiter::hit($throttleKey);
-            $this->securityAudit->recordLoginAttempt($user->id, $credentials['email'], 'password', 'failed', 'invalid_password');
+            $this->securityAudit->recordLoginAttempt($user->id, $email, 'password', 'failed', 'invalid_password');
 
             throw ValidationException::withMessages([
                 'email' => 'These credentials do not match an active account.',
             ]);
-        }
-
-        // Transparently rehash legacy Bcrypt passwords to the configured default hash driver (e.g. argon2id)
-        if (Hash::needsRehash($storedHash)) {
-            DB::table('users')
-                ->where('id', $user->id)
-                ->update([
-                    'password' => Hash::make($plainPassword),
-                    'updated_at' => now('UTC'),
-                ]);
         }
 
         Auth::login($user, (bool) ($credentials['remember'] ?? false));
@@ -106,7 +90,7 @@ class LoginController extends Controller
                 ->where('method_type', 'totp')
                 ->whereNotNull('confirmed_at')
                 ->get()
-                ->contains(static fn($m): bool => strlen((string) $m->encrypted_secret) >= 16);
+                ->contains(static fn ($m): bool => strlen((string) $m->encrypted_secret) >= 16);
 
             if ($hasConfirmedTotp) {
                 Auth::logout();
