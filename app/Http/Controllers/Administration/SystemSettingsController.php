@@ -620,4 +620,33 @@ class SystemSettingsController extends Controller
 
         return redirect()->back()->with('success', 'SSO provider removed.');
     }
+
+    public function updateOnboardingPacket(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $validated = $request->validate([
+            'intake_enabled' => ['nullable', 'in:0,1'],
+            'intake_auto_send_on_offer' => ['nullable', 'in:0,1'],
+            'intake_require_checkbook' => ['nullable', 'in:0,1'],
+            'intake_max_upload_kb' => ['nullable', 'integer', 'min:256', 'max:2048'],
+            'intake_reviewer_emails' => ['nullable', 'string', 'max:500'],
+            'intake_field_flags_json' => ['nullable', 'string', 'max:8000'],
+            'intake_custom_fields_json' => ['nullable', 'string', 'max:8000'],
+        ]);
+
+        $this->settingsService->saveMany([
+            'intake_enabled' => (string) ($validated['intake_enabled'] ?? '1'),
+            'intake_auto_send_on_offer' => (string) ($validated['intake_auto_send_on_offer'] ?? '1'),
+            'intake_require_checkbook' => (string) ($validated['intake_require_checkbook'] ?? '1'),
+            'intake_max_upload_kb' => (string) ($validated['intake_max_upload_kb'] ?? 2048),
+            'intake_reviewer_emails' => trim((string) ($validated['intake_reviewer_emails'] ?? '')),
+            'intake_field_flags_json' => trim((string) ($validated['intake_field_flags_json'] ?? '{}')),
+            'intake_custom_fields_json' => trim((string) ($validated['intake_custom_fields_json'] ?? '[]')),
+        ], (int) $user->id);
+
+        return redirect()->back()->with('success', 'Onboarding packet settings saved.');
+    }
 }

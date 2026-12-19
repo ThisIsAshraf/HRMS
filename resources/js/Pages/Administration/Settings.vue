@@ -5,6 +5,7 @@ import BrandingTab from "@/components/Settings/tabs/BrandingTab.vue";
 import OrgChartTab from "@/components/Settings/tabs/OrgChartTab.vue";
 import DateTimeCurrencyPagesTab from "@/components/Settings/tabs/DateTimeCurrencyPagesTab.vue";
 import FormsAndCertificatesTab from "@/components/Settings/FormsAndCertificatesTab.vue";
+import OnboardingPacketSettingsTab from "@/components/Settings/tabs/OnboardingPacketSettingsTab.vue";
 import SmtpSsoTab from "@/components/Settings/tabs/SmtpSsoTab.vue";
 import ApiBackupTab from "@/components/Settings/tabs/ApiBackupTab.vue";
 
