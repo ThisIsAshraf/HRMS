@@ -11,6 +11,7 @@ import {
 } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import FileDropzone from "@/components/FileDropzone.vue";
+import SearchableSelect, { type SelectOption } from "@/components/SearchableSelect.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -286,6 +287,43 @@ const filteredPositions = computed(() => {
     });
 });
 
+const positionOptions = computed<SelectOption[]>(() => {
+    const entityId = Number(form.legal_entity_id);
+    const scoped = props.jobPositions.filter(
+        (p) => p.legal_entity_id === entityId,
+    );
+    const source = scoped.length > 0 ? scoped : props.jobPositions;
+    const seen = new Set<string>();
+    const options: SelectOption[] = [];
+
+    for (const pos of source) {
+        const title = (pos.title || "").trim();
+        const key = title.toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        options.push({
+            value: pos.id,
+            label: title,
+        });
+    }
+
+    return options;
+});
+
+const managerOptions = computed<SelectOption[]>(() =>
+    (props.availableManagers || []).map((m) => ({
+        value: m.id,
+        label: `${m.employee_number} - ${m.first_name} ${m.last_name ?? ""}`.trim(),
+    })),
+);
+
+watch(
+    () => form.manager_employment_ids,
+    (ids) => {
+        form.manager_employment_id = ids[0] ?? "";
+    },
+    { deep: true },
+);
 const filteredManagers = computed(() => {
     const q = managerSearch.value.trim().toLowerCase();
     const base = props.availableManagers || [];
@@ -621,23 +659,16 @@ const submit = (): void => {
                                     class="mt-1"
                                     required
                                 />
-                                <select
+                                <SearchableSelect
                                     v-else
-                                    v-model="form.job_position_id"
-                                    class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                                    required
-                                >
-                                    <option value="">
-                                        {{ filteredPositions.length ? 'Select Position' : 'No positions in DB — check Custom Position' }}
-                                    </option>
-                                    <option
-                                        v-for="p in filteredPositions"
-                                        :key="p.id"
-                                        :value="p.id"
-                                    >
-                                        {{ p.title }}
-                                    </option>
-                                </select>
+                                    class="mt-1"
+                                    :model-value="form.job_position_id"
+                                    :options="positionOptions"
+                                    placeholder="Select Position"
+                                    search-placeholder="Search job position..."
+                                    empty-text="No matching position"
+                                    @update:model-value="(val) => { form.job_position_id = Array.isArray(val) ? (val[0] ?? '') : val; }"
+                                />
                             </div>
                             <div>
                                 <Label>Employment Type *</Label>
@@ -675,26 +706,16 @@ const submit = (): void => {
                                 />
                             </div>
                             <div>
-                                <Label>Reports To (Manager)</Label>
-                                <Input
-                                    v-model="managerSearch"
-                                    placeholder="Search manager by ID or name..."
-                                    class="mt-1 mb-1.5 h-8 text-xs"
+                                <Label>Reports To (Managers)</Label>
+                                <SearchableSelect
+                                    class="mt-1"
+                                    multiple
+                                    v-model="form.manager_employment_ids"
+                                    :options="managerOptions"
+                                    placeholder="Select managers (None)..."
+                                    search-placeholder="Search manager by ID or name..."
+                                    empty-text="No matching manager"
                                 />
-                                <select
-                                    v-model="form.manager_employment_id"
-                                    class="w-full rounded-md border border-slate-300 px-2 py-2 text-xs"
-                                >
-                                    <option value="">None</option>
-                                    <option
-                                        v-for="m in filteredManagers"
-                                        :key="m.id"
-                                        :value="m.id"
-                                    >
-                                        {{ m.employee_number }} -
-                                        {{ m.first_name }} {{ m.last_name ?? '' }}
-                                    </option>
-                                </select>
                             </div>
                         </div>
 
