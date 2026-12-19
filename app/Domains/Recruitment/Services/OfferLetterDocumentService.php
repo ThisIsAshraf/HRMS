@@ -260,8 +260,20 @@ class OfferLetterDocumentService
 
         $signUrl = url('/offer/sign/' . ($record['sign_token'] ?? $record['uuid']));
 
-        $replacements = [
-            '{{candidate_name}}' => (string) ($record['candidate_name'] ?? ''),
+        $intakeUrl = '';
+        if (($cfg['intake_enabled'] ?? '1') === '1') {
+            try {
+                $intakeRow = app(OfferOnboardingIntakeService::class)->ensureIntakeForOfferUuid($uuid);
+                $intakeUrl = url('/offer/intake/' . $intakeRow->intake_token);
+            } catch (Throwable $e) {
+                Log::warning('Failed to ensure onboarding intake link for offer email', [
+                    'uuid' => $uuid,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $replacements = [            '{{candidate_name}}' => (string) ($record['candidate_name'] ?? ''),
             '{{address}}' => (string) ($record['candidate_address'] ?? ''),
             '{{email}}' => (string) ($record['candidate_email'] ?? ''),
             '{{phone}}' => (string) ($record['candidate_phone'] ?? ''),
@@ -480,14 +492,27 @@ class OfferLetterDocumentService
             ));
         }
 
-        $replacements = [
-            '{{candidate_name}}' => (string) ($record['candidate_name'] ?? ''),
+        $intakeUrl = '';
+        if (($cfg['intake_enabled'] ?? '1') === '1') {
+            try {
+                $intakeRow = app(OfferOnboardingIntakeService::class)->ensureIntakeForOfferUuid($uuid);
+                $intakeUrl = url('/offer/intake/' . $intakeRow->intake_token);
+            } catch (Throwable $e) {
+                Log::warning('Failed to ensure onboarding intake link for offer email', [
+                    'uuid' => $uuid,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $replacements = [            '{{candidate_name}}' => (string) ($record['candidate_name'] ?? ''),
             '{{position}}' => (string) ($record['position'] ?? ''),
             '{{start_date}}' => (string) ($record['start_date'] ?? ''),
             '{{offer_number}}' => (string) ($record['offer_number'] ?? ''),
             '{{monthly_rate}}' => (string) ($record['monthly_rate'] ?? ''),
             '{{company_name}}' => (string) ($cfg['site_title'] ?? 'Noor Staffing Group'),
             '{{sign_url}}' => $bundle['sign_url'],
+            '{{intake_url}}' => $intakeUrl,
             '{{signed_at}}' => (string) ($record['signed_at'] ?? ''),
             '{{print_name}}' => (string) ($record['signed_print_name'] ?? ''),
             '{{signature_hash}}' => (string) ($record['signature_hash'] ?? ''),
@@ -498,6 +523,9 @@ class OfferLetterDocumentService
 
         $subject = strtr((string) $subjectTpl, $replacements);
         $body = strtr((string) $bodyTpl, $replacements);
+        if (!$isSignedConfirmation && $intakeUrl !== '' && !str_contains($body, $intakeUrl)) {
+            $body .= "\n\nOnboarding Intake & Document Upload Link:\n" . $intakeUrl;
+        }
 
         if (($cfg['email_signature_enabled'] ?? '1') === '1') {
             $body .= "\n\n--\n" . trim((string) ($cfg['email_signature_closing'] ?? ''))

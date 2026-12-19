@@ -21,6 +21,7 @@ use App\Http\Controllers\Organization\OrgChartController;
 use App\Http\Controllers\Organization\OrganizationController;
 use App\Http\Controllers\Payroll\PayrollController;
 use App\Http\Controllers\Recruitment\OfferLetterController;
+use App\Http\Controllers\Recruitment\OfferOnboardingIntakeController;
 use App\Http\Controllers\Recruitment\RecruitmentAndLifecycleController;
 use App\Http\Controllers\Reporting\ReportingController;
 use App\Http\Controllers\TalentExpenses\TalentAndExpensesController;
@@ -34,6 +35,8 @@ Route::get('/', fn() => redirect()->route('dashboard'));
 Route::get('/offer/sign/{token}', [OfferLetterController::class, 'showPublicSign'])->name('offer.public.show');
 Route::post('/offer/sign/{token}', [OfferLetterController::class, 'submitPublicSign'])->name('offer.public.submit');
 Route::get('/offer/sign/{token}/pdf', [OfferLetterController::class, 'downloadPublicSignedPdf'])->name('offer.public.pdf');
+Route::get('/offer/intake/{token}', [OfferOnboardingIntakeController::class, 'showPublic'])->name('offer.intake.show');
+Route::post('/offer/intake/{token}', [OfferOnboardingIntakeController::class, 'submitPublic'])->name('offer.intake.submit');
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [LoginController::class, 'create'])->name('login');
@@ -263,6 +266,9 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/recruitment/offer-letters/{uuid}/pdf', [OfferLetterController::class, 'downloadPdf'])->name('recruitment.offer-letters.pdf');
     Route::post('/recruitment/offer-letters/{uuid}/email', [OfferLetterController::class, 'email'])->name('recruitment.offer-letters.email');
     Route::delete('/recruitment/offer-letters/{uuid}', [OfferLetterController::class, 'destroy'])->name('recruitment.offer-letters.destroy');
+    Route::post('/recruitment/onboarding-intakes/{uuid}/approve', [OfferOnboardingIntakeController::class, 'approve'])->name('recruitment.onboarding-intakes.approve');
+    Route::post('/recruitment/onboarding-intakes/{uuid}/request-changes', [OfferOnboardingIntakeController::class, 'requestChanges'])->name('recruitment.onboarding-intakes.request-changes');
+    Route::get('/recruitment/onboarding-intakes/files/{fileUuid}/download', [OfferOnboardingIntakeController::class, 'downloadFile'])->name('recruitment.onboarding-intakes.files.download');
     Route::post('/recruitment/onboarding-tasks/{taskAssignmentId}/complete', [RecruitmentAndLifecycleController::class, 'completeOnboardingTask'])->name('recruitment.onboarding.complete');
     Route::post('/recruitment/exit-clearances/{clearanceId}/clear', [RecruitmentAndLifecycleController::class, 'clearExitItem'])->name('recruitment.clearances.clear');
     Route::post('/recruitment/offboardings/{offboardingUuid}/settlement', [RecruitmentAndLifecycleController::class, 'calculateSettlement'])->name('recruitment.settlements.store');

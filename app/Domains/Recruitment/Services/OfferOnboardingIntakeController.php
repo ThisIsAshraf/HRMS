@@ -1,0 +1,122 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Recruitment;
+
+use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Identity\Models\User;
+use App\Domains\Recruitment\Services\OfferOnboardingIntakeService;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
+
+class OfferOnboardingIntakeController extends Controller
+{
+    public function __construct(
+        private readonly ScopeAuthorizationService $scopeService,
+        private readonly OfferOnboardingIntakeService $intakeService,
+    ) {}
+
+    public function showPublic(string $token): Response
+    {
+        $bundle = $this->intakeService->getIntakeBundleByToken($token);
+
+        return Inertia::render('Recruitment/OfferOnboardingIntake', $bundle);
+    }
+
+    public function submitPublic(Request $request, string $token): RedirectResponse
+    {
+        $validated = $request->validate([
+            'full_legal_name' => ['required', 'string', 'max:180'],
+            'address' => ['required', 'string', 'max:500'],
+            'phone' => ['required', 'string', 'max:60'],
+            'personal_email' => ['required', 'email', 'max:191'],
+            'id_type' => ['required', 'in:nid,birth_certificate,passport'],
+            'id_number' => ['required', 'string', 'max:120'],
+            'bank_name' => ['required', 'string', 'max:150'],
+            'account_holder_name' => ['required', 'string', 'max:180'],
+            'account_number' => ['required', 'string', 'max:100'],
+            'routing_swift' => ['nullable', 'string', 'max:80'],
+            'custom_values' => ['nullable', 'array'],
+            'photo' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'gov_id' => ['nullable', 'file', 'mimes:pdf,png', 'max:2048'],
+            'checkbook_page' => ['nullable', 'file', 'mimes:pdf,png', 'max:2048'],
+        ]);
+
+        try {
+            $this->intakeService->submitCandidateIntake($token, $validated, [
+                'photo' => $request->file('photo'),
+                'gov_id' => $request->file('gov_id'),
+                'checkbook_page' => $request->file('checkbook_page'),
+            ]);
+
+            return redirect()->back()->with('success', 'Onboarding details, ID/checkbook uploads, and banking info submitted for HR review.');
+        } catch (Throwable $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+    }
+
+    public function approve(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'recruitment.manage');
+
+        $overrides = $request->validate([
+            'legal_entity_id' => ['nullable', 'integer', 'exists:legal_entities,id'],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'job_position_id' => ['nullable', 'integer', 'exists:job_positions,id'],
+            'employment_type_id' => ['nullable', 'integer', 'exists:employment_types,id'],
+        ]);
+
+        try {
+            $res = $this->intakeService->approveAndCommit($uuid, (int) $user->id, $overrides);
+
+            return redirect()->back()->with('success', "Intake approved and committed to HRMS (Person #{$res['person_id']}, Employment #{$res['employment_id']}).");
+        } catch (Throwable $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+    }
+
+    public function requestChanges(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'recruitment.manage');
+
+        $validated = $request->validate([
+            'hr_remarks' => ['required', 'string', 'min:3', 'max:2000'],
+        ]);
+
+        try {
+            $this->intakeService->requestChanges($uuid, (int) $user->id, $validated['hr_remarks']);
+
+            return redirect()->back()->with('success', 'Correction remarks saved and candidate notified by email.');
+        } catch (Throwable $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+    }
+
+    public function downloadFile(Request $request, string $fileUuid): BinaryFileResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'recruitment.manage');
+
+        $file = DB::table('offer_onboarding_intake_files')->where('uuid', $fileUuid)->firstOrFail();
+        abort_unless(Storage::disk((string) $file->storage_disk)->exists((string) $file->storage_path), 404);
+
+        return response()->download(
+            Storage::disk((string) $file->storage_disk)->path((string) $file->storage_path),
+            (string) $file->original_name
+        );
+    }
+}
