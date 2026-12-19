@@ -63,7 +63,7 @@ class OfferOnboardingIntakeService
             'enabled' => ($cfg['intake_enabled'] ?? '1') === '1',
             'max_upload_kb' => max(256, min(2048, (int) ($cfg['intake_max_upload_kb'] ?? self::MAX_DOC_KB))),
             'require_checkbook' => ($cfg['intake_require_checkbook'] ?? '1') === '1',
-            'reviewer_emails' => (string) ($cfg['intake_reviewer_emails'] ?? $cfg['offer_signed_to_emails'] ?? $cfg['admin_notification_emails'] ?? ''),
+            'reviewer_emails' => trim((string) ($cfg['intake_reviewer_emails'] ?? '')) ?: (trim((string) ($cfg['offer_signed_to_emails'] ?? '')) ?: trim((string) ($cfg['admin_notification_emails'] ?? ''))),
             'custom_fields' => $customFields,
         ];
     }
