@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
@@ -168,5 +169,22 @@ class OfferLetterController extends Controller
         $bundle = $this->offerService->buildPdfBundle($token);
 
         return $bundle['pdf']->download($bundle['filename']);
+    }
+
+    public function destroy(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $isGlobalAdmin = $user->roles()->where('code', 'global_super_admin')->exists();
+        abort_unless($isGlobalAdmin, 403, 'Only Global Super Administrators can delete Offer Letters.');
+
+        $deleted = DB::table('audit_logs')
+            ->where('action', 'offer_letter.generated')
+            ->where('uuid', $uuid)
+            ->delete();
+
+        abort_if($deleted === 0, 404, 'Offer Letter record not found.');
+
+        return redirect()->back()->with('success', 'Offer Letter permanently deleted.');
     }
 }

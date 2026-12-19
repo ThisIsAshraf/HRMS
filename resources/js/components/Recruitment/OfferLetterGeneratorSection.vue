@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { Link, useForm } from "@inertiajs/vue3";
+import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import SearchableSelect from "@/components/SearchableSelect.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +53,19 @@ const props = defineProps<{
         occurred_at: string;
     }>;
 }>();
+
+const page = usePage();
+const isGlobalAdmin = computed(() => {
+    const authUser = (page.props as Record<string, any>)?.auth?.user;
+    const roles: Array<{ code?: string } | string> = authUser?.roles ?? [];
+    return roles.some((r) => (typeof r === "string" ? r : r?.code) === "global_super_admin");
+});
+const showGeneratorForm = ref(true);
+
+const deleteOfferLetter = (uuid: string, offerNumber?: string): void => {
+    if (!confirm(`Permanently delete Offer Letter ${offerNumber || uuid}? This cannot be undone.`)) return;
+    router.delete(`/recruitment/offer-letters/${uuid}`, { preserveScroll: true });
+};
 
 const selectedEmployeeId = ref<string | number>(
     props.preselectedEmploymentId && props.preselectedEmploymentId > 0
@@ -963,6 +976,13 @@ const submitOfferForm = (): void => {
                         </a>
                         <Button size="sm" @click="openEmailDrawer(snap)"
                             >Email (CC/BCC/Attach)</Button
+                        >
+                        <Button
+                            v-if="isGlobalAdmin"
+                            size="sm"
+                            variant="destructive"
+                            @click="deleteOfferLetter(ol.uuid, snap.offer_number)"
+                            >Delete</Button
                         >
                     </div>
                 </div>

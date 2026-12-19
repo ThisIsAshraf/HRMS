@@ -262,6 +262,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/recruitment/offer-letters', [OfferLetterController::class, 'store'])->name('recruitment.offer-letters.store');
     Route::get('/recruitment/offer-letters/{uuid}/pdf', [OfferLetterController::class, 'downloadPdf'])->name('recruitment.offer-letters.pdf');
     Route::post('/recruitment/offer-letters/{uuid}/email', [OfferLetterController::class, 'email'])->name('recruitment.offer-letters.email');
+    Route::delete('/recruitment/offer-letters/{uuid}', [OfferLetterController::class, 'destroy'])->name('recruitment.offer-letters.destroy');
     Route::post('/recruitment/onboarding-tasks/{taskAssignmentId}/complete', [RecruitmentAndLifecycleController::class, 'completeOnboardingTask'])->name('recruitment.onboarding.complete');
     Route::post('/recruitment/exit-clearances/{clearanceId}/clear', [RecruitmentAndLifecycleController::class, 'clearExitItem'])->name('recruitment.clearances.clear');
     Route::post('/recruitment/offboardings/{offboardingUuid}/settlement', [RecruitmentAndLifecycleController::class, 'calculateSettlement'])->name('recruitment.settlements.store');
