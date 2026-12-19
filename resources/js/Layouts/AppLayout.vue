@@ -221,6 +221,7 @@ const settingsSubItems = [
     { label: "Date & Timezone", tab: "datetime", icon: Clock },
     { label: "Currency & Rates", tab: "currency", icon: Coins },
     { label: "Forms & Certificates", tab: "forms", icon: FileText },
+    { label: "Onboarding Packet", tab: "onboarding-packet", icon: FileText },
     { label: "Pages & Pagination", tab: "pages", icon: Layers },
     { label: "Outgoing SMTP Mail", tab: "smtp", icon: Mail },
     { label: "Google & Microsoft SSO", tab: "sso", icon: ShieldCheck },
