@@ -88,8 +88,29 @@ class MfaController extends Controller
 
     public function showChallenge(Request $request): Response|RedirectResponse
     {
-        if (! $request->session()->has('mfa_pending_user_id')) {
+        $pendingUserId = $request->session()->get('mfa_pending_user_id');
+        if (! $pendingUserId) {
             return redirect()->route('login');
+        }
+
+        /** @var User|null $user */
+        $user = User::find($pendingUserId);
+        /** @var MfaMethod|null $method */
+        $method = $user?->mfaMethods()->where('method_type', 'totp')->whereNotNull('confirmed_at')->first();
+
+        // Auto-heal: if mfa_enabled is true but no valid TOTP record exists, reset and let user in
+        if ($user && (! $method || strlen((string) $method->encrypted_secret) < 16)) {
+            $remember = (bool) $request->session()->pull('mfa_remember', false);
+            $request->session()->forget('mfa_pending_user_id');
+
+            $user->update(['mfa_enabled' => false]);
+            MfaMethod::where('user_id', $user->id)->where('method_type', 'totp')->delete();
+
+            Auth::login($user, $remember);
+            $request->session()->regenerate();
+            $user->update(['last_login_at' => now('UTC')]);
+
+            return redirect()->route('mfa.setup')->with('error', 'Your previous MFA record was missing or incomplete and has been reset. Please re-enroll if needed.');
         }
 
         return Inertia::render('Auth/MfaChallenge');
@@ -111,9 +132,28 @@ class MfaController extends Controller
         /** @var MfaMethod|null $method */
         $method = $user?->mfaMethods()->where('method_type', 'totp')->whereNotNull('confirmed_at')->first();
 
+        if (! $user) {
+            return redirect()->route('login');
+        }
+
+        // Auto-heal if TOTP secret is missing or corrupted
+        if (! $method || strlen((string) $method->encrypted_secret) < 16) {
+            $remember = (bool) $request->session()->pull('mfa_remember', false);
+            $request->session()->forget('mfa_pending_user_id');
+
+            $user->update(['mfa_enabled' => false]);
+            MfaMethod::where('user_id', $user->id)->where('method_type', 'totp')->delete();
+
+            Auth::login($user, $remember);
+            $request->session()->regenerate();
+            $user->update(['last_login_at' => now('UTC')]);
+
+            return redirect()->route('mfa.setup')->with('error', 'Your previous MFA record was missing or incomplete and has been reset. Please re-enroll if needed.');
+        }
+
         $google2fa = new Google2FA();
-        if (! $user || ! $method || ! $google2fa->verifyKey((string) $method->encrypted_secret, $validated['code'])) {
-            $this->securityAudit->recordLoginAttempt($user?->id, $user?->email, 'mfa', 'failed', 'invalid_totp');
+        if (! $google2fa->verifyKey((string) $method->encrypted_secret, $validated['code'], 2)) {
+            $this->securityAudit->recordLoginAttempt($user->id, $user->email, 'mfa', 'failed', 'invalid_totp');
 
             throw ValidationException::withMessages([
                 'code' => 'Invalid authenticator code.',

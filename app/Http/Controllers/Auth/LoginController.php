@@ -102,12 +102,23 @@ class LoginController extends Controller
         $request->session()->regenerate();
 
         if ($user->mfa_enabled) {
-            Auth::logout();
-            $request->session()->put('mfa_pending_user_id', $user->id);
-            $request->session()->put('mfa_remember', (bool) ($credentials['remember'] ?? false));
-            $this->securityAudit->recordLoginAttempt($user->id, $user->email, 'password', 'mfa_required');
+            $hasConfirmedTotp = $user->mfaMethods()
+                ->where('method_type', 'totp')
+                ->whereNotNull('confirmed_at')
+                ->get()
+                ->contains(static fn($m): bool => strlen((string) $m->encrypted_secret) >= 16);
 
-            return redirect()->route('mfa.challenge');
+            if ($hasConfirmedTotp) {
+                Auth::logout();
+                $request->session()->put('mfa_pending_user_id', $user->id);
+                $request->session()->put('mfa_remember', (bool) ($credentials['remember'] ?? false));
+                $this->securityAudit->recordLoginAttempt($user->id, $user->email, 'password', 'mfa_required');
+
+                return redirect()->route('mfa.challenge');
+            }
+
+            // Auto-heal orphaned mfa_enabled flag when mfa_methods row is missing
+            $user->update(['mfa_enabled' => false]);
         }
 
         $user->update(['last_login_at' => now('UTC')]);

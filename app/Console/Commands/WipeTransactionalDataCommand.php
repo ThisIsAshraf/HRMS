@@ -25,6 +25,7 @@ class WipeTransactionalDataCommand extends Command
         'migrations',
         'system_settings',
         'users',
+        'mfa_methods',
         'user_identities',
         'password_reset_tokens',
         'personal_access_tokens',
@@ -114,10 +115,23 @@ class WipeTransactionalDataCommand extends Command
                 if (Schema::hasTable('user_identities')) {
                     DB::table('user_identities')->where('user_id', '!=', $adminUser->id)->delete();
                 }
+                if (Schema::hasTable('mfa_methods')) {
+                    DB::table('mfa_methods')->where('user_id', '!=', $adminUser->id)->delete();
+                }
+
+                $hasConfirmedTotp = Schema::hasTable('mfa_methods')
+                    && DB::table('mfa_methods')
+                    ->where('user_id', $adminUser->id)
+                    ->where('method_type', 'totp')
+                    ->whereNotNull('confirmed_at')
+                    ->whereRaw('LENGTH(COALESCE(encrypted_secret, "")) >= 16')
+                    ->exists();
+
                 DB::table('users')->where('id', '!=', $adminUser->id)->delete();
                 DB::table('users')->where('id', $adminUser->id)->update([
                     'person_id' => null,
                     'is_active' => true,
+                    'mfa_enabled' => $hasConfirmedTotp,
                     'updated_at' => now('UTC'),
                 ]);
 
