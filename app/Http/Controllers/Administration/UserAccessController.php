@@ -354,6 +354,24 @@ class UserAccessController extends Controller
         return redirect()->back()->with('success', 'User account status updated.');
     }
 
+    public function resetUserMfa(Request $request, int $userId): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $this->scopeService->authorizePermission($actor, 'rbac.manage');
+
+        $target = DB::table('users')->where('id', $userId)->first();
+        abort_if($target === null, 404);
+
+        DB::table('mfa_methods')->where('user_id', $userId)->where('method_type', 'totp')->delete();
+        DB::table('users')->where('id', $userId)->update([
+            'mfa_enabled' => false,
+            'updated_at' => now('UTC'),
+        ]);
+
+        return redirect()->back()->with('success', "MFA reset for {$target->email}. They can now sign in with their password and re-enroll if needed.");
+    }
+
     public function assignScope(Request $request, int $userId): RedirectResponse
     {
         /** @var User $actor */

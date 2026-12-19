@@ -51,6 +51,7 @@ Route::middleware('auth')->group(function (): void {
 
     Route::get('/auth/mfa/setup', [MfaController::class, 'showSetup'])->name('mfa.setup');
     Route::post('/auth/mfa/setup', [MfaController::class, 'confirmSetup'])->name('mfa.confirm');
+    Route::post('/auth/mfa/disable', [MfaController::class, 'disable'])->name('mfa.disable');
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/organization/legal-entities/{uuid}', [DashboardController::class, 'showLegalEntity'])
@@ -168,6 +169,7 @@ Route::middleware('auth')->group(function (): void {
     Route::patch('/administration/users/{userId}/access', [UserAccessController::class, 'updateUserAccess'])->name('administration.users.access');
     Route::patch('/administration/users/{userId}/password', [UserAccessController::class, 'resetUserPassword'])->name('administration.users.password');
     Route::post('/administration/users/{userId}/toggle', [UserAccessController::class, 'toggleUserStatus'])->name('administration.users.toggle');
+    Route::post('/administration/users/{userId}/reset-mfa', [UserAccessController::class, 'resetUserMfa'])->name('administration.users.reset-mfa');
     Route::post('/administration/roles', [UserAccessController::class, 'storeRole'])->name('administration.roles.store');
     Route::post('/administration/roles/{roleId}/permissions', [UserAccessController::class, 'syncRolePermissions'])->name('administration.roles.permissions');
 

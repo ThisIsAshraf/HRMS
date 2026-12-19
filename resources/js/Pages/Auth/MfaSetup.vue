@@ -17,14 +17,27 @@ const form = useForm({
     code: '',
 });
 
+const disableForm = useForm({
+    current_password: '',
+});
+
 const submit = (): void => {
-    form.post('/auth/mfa/setup');
+    form.post('/auth/mfa/setup', {
+        onSuccess: () => form.reset('code'),
+    });
+};
+
+const disableMfa = (): void => {
+    if (!confirm('Disable Two-Factor Authentication (TOTP MFA) for your account?')) return;
+    disableForm.post('/auth/mfa/disable', {
+        onSuccess: () => disableForm.reset('current_password'),
+    });
 };
 </script>
 
 <template>
     <AppLayout>
-        <div class="max-w-xl">
+        <div class="max-w-xl space-y-6">
             <Card>
                 <CardHeader>
                     <div class="flex items-center justify-between">
@@ -59,7 +72,38 @@ const submit = (): void => {
                             <p v-if="form.errors.code" class="text-xs text-red-600">{{ form.errors.code }}</p>
                         </div>
                         <Button type="submit" :disabled="form.processing">
-                            Activate TOTP MFA
+                            {{ mfaEnabled ? 'Re-Enroll / Update TOTP MFA' : 'Activate TOTP MFA' }}
+                        </Button>
+                    </form>
+                </CardContent>
+            </Card>
+
+            <!-- Disable MFA Section (Shown when enabled) -->
+            <Card v-if="mfaEnabled" class="border-red-200">
+                <CardHeader>
+                    <CardTitle class="text-base text-red-700">Disable Two-Factor Authentication</CardTitle>
+                    <CardDescription>
+                        Changing phones or need to turn off MFA? Confirm your current password to disable TOTP MFA. You can re-enable it anytime above.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <form class="space-y-4" @submit.prevent="disableMfa">
+                        <div class="space-y-1.5">
+                            <Label for="current_password">Current Password</Label>
+                            <Input
+                                id="current_password"
+                                v-model="disableForm.current_password"
+                                type="password"
+                                placeholder="Enter your current password"
+                                class="max-w-xs"
+                                required
+                            />
+                            <p v-if="disableForm.errors.current_password" class="text-xs text-red-600">
+                                {{ disableForm.errors.current_password }}
+                            </p>
+                        </div>
+                        <Button type="submit" variant="destructive" :disabled="disableForm.processing">
+                            {{ disableForm.processing ? 'Disabling...' : 'Disable TOTP MFA' }}
                         </Button>
                     </form>
                 </CardContent>

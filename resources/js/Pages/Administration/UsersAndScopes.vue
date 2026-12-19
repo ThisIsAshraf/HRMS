@@ -30,6 +30,7 @@ const props = defineProps<{
         email: string;
         timezone: string;
         is_active: boolean;
+        mfa_enabled?: boolean;
         signin_mode?: string;
         roles?: Array<{ id: number; code: string; name: string }>;
         scopes: Array<{
@@ -220,6 +221,17 @@ const saveNewPassword = (userId: number): void => {
             },
         },
     );
+};
+
+const resetUserMfa = (userId: number, email: string): void => {
+    if (
+        !confirm(
+            `Reset Two-Factor Authentication (TOTP MFA) for ${email}? They will be able to sign in with their password and re-enroll a new authenticator app.`,
+        )
+    ) {
+        return;
+    }
+    router.post(`/administration/users/${userId}/reset-mfa`);
 };
 
 const formatScopeBadge = (
@@ -529,6 +541,7 @@ const saveRolePermissions = (): void => {
                                     <th class="p-2.5">Name & Email</th>
                                     <th class="p-2.5">Role & Scope</th>
                                     <th class="p-2.5">Sign-In Access</th>
+                                    <th class="p-2.5">MFA</th>
                                     <th class="p-2.5">Status</th>
                                     <th class="p-2.5 text-right">Actions</th>
                                 </tr>
@@ -636,6 +649,26 @@ const saveRolePermissions = (): void => {
                                                 >
                                             </div>
                                         </td>
+                                        <td class="p-2.5 whitespace-nowrap">
+                                            <Badge
+                                                :variant="
+                                                    u.mfa_enabled
+                                                        ? 'default'
+                                                        : 'secondary'
+                                                "
+                                                :class="
+                                                    u.mfa_enabled
+                                                        ? 'bg-emerald-600 text-white'
+                                                        : ''
+                                                "
+                                            >
+                                                {{
+                                                    u.mfa_enabled
+                                                        ? "MFA On"
+                                                        : "MFA Off"
+                                                }}
+                                            </Badge>
+                                        </td>
                                         <td class="p-2.5">
                                             <Badge
                                                 :class="
@@ -675,6 +708,17 @@ const saveRolePermissions = (): void => {
                                                 >Password</Button
                                             >
                                             <Button
+                                                v-if="u.mfa_enabled"
+                                                size="sm"
+                                                variant="outline"
+                                                class="text-amber-700 border-amber-300 hover:bg-amber-50"
+                                                @click="
+                                                    resetUserMfa(u.id, u.email)
+                                                "
+                                            >
+                                                Reset MFA
+                                            </Button>
+                                            <Button
                                                 v-if="u.id !== 1"
                                                 size="sm"
                                                 variant="destructive"
@@ -698,7 +742,7 @@ const saveRolePermissions = (): void => {
                                         v-if="editingAccessUserId === u.id"
                                         class="bg-blue-50/50"
                                     >
-                                        <td colspan="5" class="p-3">
+                                        <td colspan="6" class="p-3">
                                             <div
                                                 class="grid grid-cols-1 md:grid-cols-5 gap-2 items-end"
                                             >
@@ -817,7 +861,7 @@ const saveRolePermissions = (): void => {
                                         v-if="editingPasswordUserId === u.id"
                                         class="bg-amber-50/60"
                                     >
-                                        <td colspan="5" class="p-3">
+                                        <td colspan="6" class="p-3">
                                             <div
                                                 class="flex flex-wrap items-center gap-2"
                                             >
@@ -853,7 +897,7 @@ const saveRolePermissions = (): void => {
                                 </template>
                                 <tr v-if="users.length === 0">
                                     <td
-                                        colspan="5"
+                                        colspan="6"
                                         class="p-6 text-center text-slate-500"
                                     >
                                         No user accounts matched your search or

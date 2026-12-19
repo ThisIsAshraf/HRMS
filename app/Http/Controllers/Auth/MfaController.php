@@ -172,4 +172,29 @@ class MfaController extends Controller
 
         return redirect()->intended(route('dashboard'));
     }
+
+    public function disable(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'current_password' => ['required', 'string'],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $storedHash = (string) $user->getAuthPassword();
+
+        if ($storedHash === '' || ! password_verify($validated['current_password'], $storedHash)) {
+            throw ValidationException::withMessages([
+                'current_password' => 'Your current password is incorrect.',
+            ]);
+        }
+
+        MfaMethod::where('user_id', $user->id)->where('method_type', 'totp')->delete();
+        $user->update(['mfa_enabled' => false]);
+        $request->session()->forget('mfa_setup_secret');
+
+        $this->securityAudit->recordLoginAttempt($user->id, $user->email, 'mfa', 'disabled', 'self_disabled');
+
+        return redirect()->route('mfa.setup')->with('success', 'Two-factor authentication (TOTP MFA) has been disabled.');
+    }
 }
