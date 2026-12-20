@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { useForm } from "@inertiajs/vue3";
+import { computed, ref, watch } from "vue";
+import { useForm, usePage } from "@inertiajs/vue3";
+import ModuleSectionSwitcher, { type SectionOption } from "@/components/ModuleSectionSwitcher.vue";
+import EmailTemplatePreviewPane from "@/components/Settings/tabs/EmailTemplatePreviewPane.vue";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,17 +23,95 @@ const props = defineProps<{
     emailTemplates?: EmailTemplateItem[];
 }>();
 
-const initialMap: Record<string, { subject: string; body: string }> = {};
-for (const tpl of props.emailTemplates ?? []) {
-    initialMap[tpl.key] = {
-        subject: tpl.subject,
-        body: tpl.body,
-    };
-}
+const page = usePage<{ platformSettings?: Record<string, string> }>();
+const settings = computed(() => page.props.platformSettings ?? {});
+
+const templatesList = computed(() => props.emailTemplates ?? []);
+
+const buildInitialMap = (items: EmailTemplateItem[]): Record<string, { subject: string; body: string }> => {
+    const map: Record<string, { subject: string; body: string }> = {};
+    for (const tpl of items) {
+        map[tpl.key] = {
+            subject: tpl.subject,
+            body: tpl.body,
+        };
+    }
+    return map;
+};
 
 const form = useForm({
-    templates: initialMap,
+    templates: buildInitialMap(templatesList.value),
 });
+
+const selectedKey = ref<string>(templatesList.value[0]?.key ?? "");
+const showAll = ref<boolean>(false);
+const bodyRefs = ref<Record<string, HTMLTextAreaElement | null>>({});
+
+watch(
+    templatesList,
+    (items) => {
+        for (const tpl of items) {
+            if (!form.templates[tpl.key]) {
+                form.templates[tpl.key] = {
+                    subject: tpl.subject,
+                    body: tpl.body,
+                };
+            }
+        }
+        if (!items.some((item) => item.key === selectedKey.value)) {
+            selectedKey.value = items[0]?.key ?? "";
+        }
+    },
+    { immediate: true },
+);
+
+const sectionOptions = computed<SectionOption[]>(() =>
+    templatesList.value.map((tpl) => ({
+        key: tpl.key,
+        label: tpl.label,
+    })),
+);
+
+const visibleTemplates = computed<EmailTemplateItem[]>(() => {
+    if (showAll.value) {
+        return templatesList.value;
+    }
+    const active = templatesList.value.find((tpl) => tpl.key === selectedKey.value);
+    return active ? [active] : templatesList.value;
+});
+
+const activePreviewTemplate = computed<EmailTemplateItem | null>(() => {
+    if (templatesList.value.length === 0) return null;
+    return templatesList.value.find((tpl) => tpl.key === selectedKey.value) ?? templatesList.value[0];
+});
+
+const ensureTemplateEntry = (key: string): { subject: string; body: string } => {
+    if (!form.templates[key]) {
+        const match = templatesList.value.find((item) => item.key === key);
+        form.templates[key] = {
+            subject: match?.subject ?? "",
+            body: match?.body ?? "",
+        };
+    }
+    return form.templates[key];
+};
+
+const insertPlaceholder = (tplKey: string, token: string): void => {
+    const entry = ensureTemplateEntry(tplKey);
+    const el = bodyRefs.value[tplKey];
+    if (!el) {
+        entry.body = entry.body ? `${entry.body} ${token}` : token;
+        return;
+    }
+    const start = el.selectionStart ?? entry.body.length;
+    const end = el.selectionEnd ?? entry.body.length;
+    entry.body = `${entry.body.slice(0, start)}${token}${entry.body.slice(end)}`;
+    requestAnimationFrame(() => {
+        el.focus();
+        const cursor = start + token.length;
+        el.setSelectionRange(cursor, cursor);
+    });
+};
 
 const resetOne = (tpl: EmailTemplateItem): void => {
     form.templates[tpl.key] = {
@@ -52,49 +133,103 @@ const saveAll = (): void => {
             <p class="text-xs text-slate-600">
                 Customize outgoing HRMS notification email subjects and bodies. Use the listed placeholders—they are replaced automatically when each email is sent.
             </p>
-            <Button type="button" :disabled="form.processing" @click="saveAll">
-                Save All Email Templates
-            </Button>
+            <div class="flex items-center gap-2">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    class="text-xs"
+                    @click="showAll = !showAll"
+                >
+                    {{ showAll ? "Single Template View" : "Show All Templates" }}
+                </Button>
+                <Button type="button" :disabled="form.processing" @click="saveAll">
+                    Save All Email Templates
+                </Button>
+            </div>
         </div>
 
-        <Card v-for="tpl in emailTemplates ?? []" :key="tpl.key">
-            <CardHeader class="flex flex-row items-center justify-between gap-2 pb-3">
-                <div>
-                    <CardTitle class="text-base">{{ tpl.label }}</CardTitle>
-                    <p class="text-xs text-slate-500 mt-0.5">
-                        Recipient: {{ tpl.audience }}
-                    </p>
-                </div>
-                <Button type="button" size="sm" variant="outline" class="text-xs h-7" @click="resetOne(tpl)">
-                    Reset to Default
-                </Button>
-            </CardHeader>
-            <CardContent class="space-y-3 text-xs">
-                <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="text-slate-500 font-medium">Available Placeholders:</span>
-                    <code
-                        v-for="ph in tpl.placeholders"
-                        :key="ph"
-                        class="px-1.5 py-0.5 rounded bg-slate-100 border text-slate-800 text-[11px]"
-                    >
-                        {{ ph }}
-                    </code>
-                </div>
+        <ModuleSectionSwitcher
+            v-if="sectionOptions.length > 0"
+            v-model="selectedKey"
+            title="Select Email Notification Template"
+            :sections="sectionOptions"
+        />
 
-                <div>
-                    <Label class="text-xs">Email Subject</Label>
-                    <Input v-model="form.templates[tpl.key].subject" class="mt-1 text-xs" />
-                </div>
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            <div class="xl:col-span-7 space-y-4">
+                <Card v-for="tpl in visibleTemplates" :key="tpl.key">
+                    <CardHeader class="flex flex-row items-center justify-between gap-2 pb-3">
+                        <div>
+                            <CardTitle class="text-base">{{ tpl.label }}</CardTitle>
+                            <p class="text-xs text-slate-500 mt-0.5">
+                                Recipient: {{ tpl.audience }}
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <Button
+                                v-if="showAll"
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                class="text-xs h-7"
+                                @click="selectedKey = tpl.key; showAll = false"
+                            >
+                                Preview
+                            </Button>
+                            <Button type="button" size="sm" variant="outline" class="text-xs h-7" @click="resetOne(tpl)">
+                                Reset to Default
+                            </Button>
+                        </div>
+                    </CardHeader>
+                    <CardContent class="space-y-3 text-xs">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-slate-500 font-medium">Insert Placeholder:</span>
+                            <button
+                                v-for="ph in tpl.placeholders"
+                                :key="ph"
+                                type="button"
+                                class="px-1.5 py-0.5 rounded bg-slate-100 border text-slate-800 text-[11px] font-mono hover:bg-slate-200 transition-colors"
+                                @click="insertPlaceholder(tpl.key, ph)"
+                            >
+                                {{ ph }}
+                            </button>
+                        </div>
 
-                <div>
-                    <Label class="text-xs">Email Body</Label>
-                    <textarea
-                        v-model="form.templates[tpl.key].body"
-                        rows="6"
-                        class="mt-1 w-full rounded-md border border-slate-300 p-2.5 text-xs font-mono"
-                    />
-                </div>
-            </CardContent>
-        </Card>
+                        <div>
+                            <Label class="text-xs">Email Subject</Label>
+                            <Input
+                                :model-value="ensureTemplateEntry(tpl.key).subject"
+                                class="mt-1 text-xs"
+                                @update:model-value="ensureTemplateEntry(tpl.key).subject = String($event)"
+                            />
+                        </div>
+
+                        <div>
+                            <Label class="text-xs">Email Body</Label>
+                            <textarea
+                                :ref="(el) => { bodyRefs[tpl.key] = el as HTMLTextAreaElement | null; }"
+                                :value="ensureTemplateEntry(tpl.key).body"
+                                rows="8"
+                                class="mt-1 w-full rounded-md border border-slate-300 p-2.5 text-xs font-mono"
+                                @focus="selectedKey = tpl.key"
+                                @input="ensureTemplateEntry(tpl.key).body = ($event.target as HTMLTextAreaElement).value"
+                            />
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
+
+            <div class="xl:col-span-5">
+                <EmailTemplatePreviewPane
+                    v-if="activePreviewTemplate"
+                    :template="activePreviewTemplate"
+                    :subject="ensureTemplateEntry(activePreviewTemplate.key).subject"
+                    :body="ensureTemplateEntry(activePreviewTemplate.key).body"
+                    :org-prefix="settings.org_prefix"
+                    :company-name="settings.site_title"
+                />
+            </div>
+        </div>
     </div>
 </template>
