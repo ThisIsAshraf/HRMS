@@ -30,6 +30,13 @@ const props = defineProps<{
     departmentBreakdown: DeptItem[];
     demographics: DemoItem[];
     recruitmentAnalytics: FunnelItem[];
+    kpis?: {
+        total_workforce: number;
+        active_count: number;
+        probation_count: number;
+        separated_count: number;
+        monthly_payroll_total: string;
+    };
 }>();
 
 const emit = defineEmits<{
@@ -41,6 +48,7 @@ const maxDept = computed(() => Math.max(1, ...props.departmentBreakdown.map((x) 
 const maxFunnel = computed(() => Math.max(1, ...props.recruitmentAnalytics.map((x) => Number(x.candidate_count))));
 
 const demoTotal = computed(() => props.demographics.reduce((acc, d) => acc + Number(d.total || 0), 0));
+const countryTotal = computed(() => props.headcountByCountry.reduce((acc, d) => acc + Number(d.headcount || 0), 0));
 
 const palette = ['#0f766e', '#2563eb', '#d97706', '#dc2626', '#7c3aed', '#64748b'];
 
@@ -67,127 +75,180 @@ const donutSegments = computed(() => {
         return seg;
     });
 });
+
+const trendPoints = computed(() => {
+    const items = props.departmentBreakdown.slice(0, 6);
+    if (items.length === 0) return '';
+    const maxVal = Math.max(1, ...items.map((i) => Number(i.staff_count || 0)));
+    return items
+        .map((item, idx) => {
+            const x = items.length === 1 ? 150 : (idx / (items.length - 1)) * 280 + 10;
+            const y = 95 - (Number(item.staff_count || 0) / maxVal) * 75;
+            return `${x},${y}`;
+        })
+        .join(' ');
+});
 </script>
 
 <template>
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-        <Card>
-            <CardHeader class="flex flex-row items-center justify-between">
-                <CardTitle class="text-base">Headcount by Country &amp; Entity</CardTitle>
-                <span class="text-[11px] text-slate-400">Click bar to drill down</span>
-            </CardHeader>
-            <CardContent class="space-y-3">
-                <button
-                    v-for="hc in headcountByCountry"
-                    :key="hc.entity_code"
-                    type="button"
-                    class="w-full text-left space-y-1 rounded-md p-1.5 -mx-1.5 hover:bg-slate-50 transition"
-                    @click="emit('drillDown', { search: hc.entity_code })"
-                >
-                    <div class="flex justify-between font-medium">
-                        <span class="text-slate-800">{{ hc.country_name }} ({{ hc.entity_code }})</span>
-                        <span class="font-mono text-slate-600">{{ hc.headcount }} staff</span>
-                    </div>
-                    <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                            class="h-full bg-blue-600 rounded-full transition-all"
-                            :style="{ width: `${Math.round((Number(hc.headcount) / maxCountry) * 100)}%` }"
-                        />
-                    </div>
-                </button>
-            </CardContent>
-        </Card>
+    <div class="space-y-5 text-xs">
+        <!-- Executive Metric Strip -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Scoped Headcount</p>
+                <p class="mt-1 text-xl font-bold text-slate-900">{{ countryTotal }}</p>
+                <p class="text-[11px] text-emerald-700 mt-0.5">Across {{ headcountByCountry.length }} entities</p>
+            </div>
+            <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Active Ratio</p>
+                <p class="mt-1 text-xl font-bold text-emerald-700">
+                    {{ kpis?.total_workforce ? Math.round(((kpis.active_count || 0) / kpis.total_workforce) * 100) : 0 }}%
+                </p>
+                <p class="text-[11px] text-slate-500 mt-0.5">{{ kpis?.active_count ?? 0 }} active staff</p>
+            </div>
+            <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Departments</p>
+                <p class="mt-1 text-xl font-bold text-blue-700">{{ departmentBreakdown.length }}</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">Click any bar to filter</p>
+            </div>
+            <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Pipeline Candidates</p>
+                <p class="mt-1 text-xl font-bold text-indigo-700">
+                    {{ recruitmentAnalytics.reduce((a, b) => a + Number(b.candidate_count || 0), 0) }}
+                </p>
+                <p class="text-[11px] text-slate-500 mt-0.5">{{ recruitmentAnalytics.length }} active stages</p>
+            </div>
+        </div>
 
-        <Card>
-            <CardHeader class="flex flex-row items-center justify-between">
-                <CardTitle class="text-base">Department Workforce Distribution</CardTitle>
-                <span class="text-[11px] text-slate-400">Click bar to drill down</span>
-            </CardHeader>
-            <CardContent class="space-y-3">
-                <button
-                    v-for="d in departmentBreakdown"
-                    :key="d.department_name"
-                    type="button"
-                    class="w-full text-left space-y-1 rounded-md p-1.5 -mx-1.5 hover:bg-slate-50 transition"
-                    @click="emit('drillDown', { department: d.department_name })"
-                >
-                    <div class="flex justify-between font-medium">
-                        <span class="text-slate-800">{{ d.department_name }}</span>
-                        <span class="font-mono text-slate-600">{{ d.staff_count }} staff</span>
-                    </div>
-                    <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                            class="h-full bg-emerald-600 rounded-full transition-all"
-                            :style="{ width: `${Math.round((Number(d.staff_count) / maxDept) * 100)}%` }"
-                        />
-                    </div>
-                </button>
-            </CardContent>
-        </Card>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card>
+                <CardHeader class="flex flex-row items-center justify-between">
+                    <CardTitle class="text-base">Headcount by Country &amp; Entity</CardTitle>
+                    <span class="text-[11px] text-slate-400">Click to drill down</span>
+                </CardHeader>
+                <CardContent class="space-y-3">
+                    <button
+                        v-for="hc in headcountByCountry"
+                        :key="hc.entity_code"
+                        type="button"
+                        class="w-full text-left space-y-1 rounded-md p-1.5 -mx-1.5 hover:bg-slate-50 transition"
+                        @click="emit('drillDown', { search: hc.entity_code })"
+                    >
+                        <div class="flex justify-between font-medium">
+                            <span class="text-slate-800">{{ hc.country_name }} ({{ hc.entity_code }})</span>
+                            <span class="font-mono text-slate-600">{{ hc.headcount }} staff</span>
+                        </div>
+                        <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                                class="h-full bg-blue-600 rounded-full transition-all"
+                                :style="{ width: `${Math.round((Number(hc.headcount) / maxCountry) * 100)}%` }"
+                            />
+                        </div>
+                    </button>
+                </CardContent>
+            </Card>
 
-        <Card>
-            <CardHeader>
-                <CardTitle class="text-base">Gender &amp; Demographic Split</CardTitle>
-            </CardHeader>
-            <CardContent class="flex flex-col sm:flex-row items-center gap-6">
-                <div class="relative w-32 h-32 shrink-0">
-                    <svg viewBox="0 0 120 120" class="w-full h-full -rotate-90">
-                        <circle cx="60" cy="60" r="44" fill="none" stroke="#e2e8f0" stroke-width="14" />
-                        <circle
-                            v-for="seg in donutSegments"
-                            :key="seg.gender"
-                            cx="60"
-                            cy="60"
-                            r="44"
+            <Card>
+                <CardHeader class="flex flex-row items-center justify-between">
+                    <CardTitle class="text-base">Department Workforce Trend &amp; Bars</CardTitle>
+                    <span class="text-[11px] text-slate-400">Click to drill down</span>
+                </CardHeader>
+                <CardContent class="space-y-3">
+                    <svg v-if="trendPoints" viewBox="0 0 300 105" class="w-full h-24 rounded-lg bg-slate-50 border border-slate-100 p-2">
+                        <polyline
                             fill="none"
-                            :stroke="seg.color"
-                            stroke-width="14"
-                            :stroke-dasharray="seg.dasharray"
-                            :stroke-dashoffset="seg.dashoffset"
+                            stroke="#059669"
+                            stroke-width="3"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            :points="trendPoints"
                         />
                     </svg>
-                    <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
-                        <span class="text-base font-bold text-slate-900">{{ demoTotal }}</span>
-                        <span class="text-[10px] text-slate-500">Profiles</span>
-                    </div>
-                </div>
-
-                <div class="flex-1 w-full space-y-2">
-                    <div
-                        v-for="seg in donutSegments"
-                        :key="seg.gender"
-                        class="flex items-center justify-between border-b border-slate-100 pb-1.5"
+                    <button
+                        v-for="d in departmentBreakdown"
+                        :key="d.department_name"
+                        type="button"
+                        class="w-full text-left space-y-1 rounded-md p-1.5 -mx-1.5 hover:bg-slate-50 transition"
+                        @click="emit('drillDown', { department: d.department_name })"
                     >
-                        <div class="flex items-center gap-2">
-                            <span class="w-2.5 h-2.5 rounded-full" :style="{ backgroundColor: seg.color }" />
-                            <span class="font-medium capitalize text-slate-800">{{ seg.gender }}</span>
+                        <div class="flex justify-between font-medium">
+                            <span class="text-slate-800">{{ d.department_name }}</span>
+                            <span class="font-mono text-slate-600">{{ d.staff_count }} staff</span>
                         </div>
-                        <span class="font-mono text-slate-600">{{ seg.count }} ({{ seg.pct }}%)</span>
-                    </div>
-                    <p v-if="donutSegments.length === 0" class="text-slate-500">No demographic records available.</p>
-                </div>
-            </CardContent>
-        </Card>
+                        <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                                class="h-full bg-emerald-600 rounded-full transition-all"
+                                :style="{ width: `${Math.round((Number(d.staff_count) / maxDept) * 100)}%` }"
+                            />
+                        </div>
+                    </button>
+                </CardContent>
+            </Card>
 
-        <Card>
-            <CardHeader>
-                <CardTitle class="text-base">Recruitment Pipeline Funnel</CardTitle>
-            </CardHeader>
-            <CardContent class="space-y-3">
-                <div v-for="stage in recruitmentAnalytics" :key="stage.stage_name" class="space-y-1">
-                    <div class="flex justify-between font-medium">
-                        <span class="text-slate-800">{{ stage.stage_name }}</span>
-                        <span class="font-mono text-slate-600">{{ stage.candidate_count }} candidates</span>
+            <Card>
+                <CardHeader>
+                    <CardTitle class="text-base">Gender &amp; Demographic Split</CardTitle>
+                </CardHeader>
+                <CardContent class="flex flex-col sm:flex-row items-center gap-6">
+                    <div class="relative w-32 h-32 shrink-0">
+                        <svg viewBox="0 0 120 120" class="w-full h-full -rotate-90">
+                            <circle cx="60" cy="60" r="44" fill="none" stroke="#e2e8f0" stroke-width="14" />
+                            <circle
+                                v-for="seg in donutSegments"
+                                :key="seg.gender"
+                                cx="60"
+                                cy="60"
+                                r="44"
+                                fill="none"
+                                :stroke="seg.color"
+                                stroke-width="14"
+                                :stroke-dasharray="seg.dasharray"
+                                :stroke-dashoffset="seg.dashoffset"
+                            />
+                        </svg>
+                        <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                            <span class="text-base font-bold text-slate-900">{{ demoTotal }}</span>
+                            <span class="text-[10px] text-slate-500">Profiles</span>
+                        </div>
                     </div>
-                    <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+
+                    <div class="flex-1 w-full space-y-2">
                         <div
-                            class="h-full bg-indigo-600 rounded-full"
-                            :style="{ width: `${Math.round((Number(stage.candidate_count) / maxFunnel) * 100)}%` }"
-                        />
+                            v-for="seg in donutSegments"
+                            :key="seg.gender"
+                            class="flex items-center justify-between border-b border-slate-100 pb-1.5"
+                        >
+                            <div class="flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full" :style="{ backgroundColor: seg.color }" />
+                                <span class="font-medium capitalize text-slate-800">{{ seg.gender }}</span>
+                            </div>
+                            <span class="font-mono text-slate-600">{{ seg.count }} ({{ seg.pct }}%)</span>
+                        </div>
+                        <p v-if="donutSegments.length === 0" class="text-slate-500">No demographic records available.</p>
                     </div>
-                </div>
-                <p v-if="recruitmentAnalytics.length === 0" class="text-slate-500">No active recruitment funnel records.</p>
-            </CardContent>
-        </Card>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle class="text-base">Recruitment Pipeline Funnel</CardTitle>
+                </CardHeader>
+                <CardContent class="space-y-3">
+                    <div v-for="stage in recruitmentAnalytics" :key="stage.stage_name" class="space-y-1">
+                        <div class="flex justify-between font-medium">
+                            <span class="text-slate-800">{{ stage.stage_name }}</span>
+                            <span class="font-mono text-slate-600">{{ stage.candidate_count }} candidates</span>
+                        </div>
+                        <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                                class="h-full bg-indigo-600 rounded-full"
+                                :style="{ width: `${Math.round((Number(stage.candidate_count) / maxFunnel) * 100)}%` }"
+                            />
+                        </div>
+                    </div>
+                    <p v-if="recruitmentAnalytics.length === 0" class="text-slate-500">No active recruitment funnel records.</p>
+                </CardContent>
+            </Card>
+        </div>
     </div>
 </template>

@@ -298,15 +298,23 @@ class ReportingService
 
         if ($branchFilter !== '' || $deptFilter !== '' || $statusFilter !== '' || $dateFrom !== '' || $dateTo !== '') {
             $rows = array_values(array_filter($rows, static function (array $row) use ($branchFilter, $deptFilter, $statusFilter, $dateFrom, $dateTo): bool {
-                $flat = strtolower(implode(' ', array_map(static fn ($v): string => (string) ($v ?? ''), $row)));
-                if ($branchFilter !== '' && ! str_contains($flat, $branchFilter)) {
-                    return false;
+                if ($branchFilter !== '' && array_key_exists('branch', $row)) {
+                    $branchVal = strtolower(trim((string) ($row['branch'] ?? '')));
+                    if ($branchVal !== '' && ! str_contains($branchVal, $branchFilter) && ! str_contains($branchFilter, $branchVal)) {
+                        return false;
+                    }
                 }
-                if ($deptFilter !== '' && ! str_contains($flat, $deptFilter)) {
-                    return false;
+                if ($deptFilter !== '' && array_key_exists('department', $row)) {
+                    $deptVal = strtolower(trim((string) ($row['department'] ?? '')));
+                    if ($deptVal === '' || ! str_contains($deptVal, $deptFilter)) {
+                        return false;
+                    }
                 }
-                if ($statusFilter !== '' && ! str_contains($flat, $statusFilter)) {
-                    return false;
+                if ($statusFilter !== '' && array_key_exists('status', $row)) {
+                    $statusVal = strtolower(trim((string) ($row['status'] ?? '')));
+                    if ($statusVal !== $statusFilter && ! str_contains($statusVal, $statusFilter)) {
+                        return false;
+                    }
                 }
                 if ($dateFrom !== '' || $dateTo !== '') {
                     foreach ($row as $v) {

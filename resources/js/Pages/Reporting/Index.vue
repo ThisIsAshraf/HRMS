@@ -63,6 +63,7 @@ const checkedCols = ref<string[]>([...props.selectedColumns]);
 
 const showColumnsPanel = ref(false);
 const showGranularPanel = ref(false);
+const pinChartsAbove = ref(false);
 const activeSubTab = ref<'register' | 'summary' | 'charts' | 'departments' | 'countries'>('register');
 
 const activePct = computed(() => {
@@ -159,9 +160,19 @@ const printReport = (): void => {
 <template>
     <AppLayout>
         <div class="space-y-5">
-            <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">HR Reports &amp; Workforce Analytics</h1>
-                <p class="text-sm text-slate-500">Multi-country filtered reports, dynamic column builder, management summaries, and instant Excel (.xls), CSV &amp; PDF exports.</p>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h1 class="text-2xl font-bold tracking-tight text-slate-900">HR Reports &amp; Workforce Analytics</h1>
+                    <p class="text-sm text-slate-500">Multi-country filtered reports, dynamic column builder, management summaries, and instant Excel (.xls), CSV &amp; PDF exports.</p>
+                </div>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    @click="pinChartsAbove = !pinChartsAbove"
+                >
+                    {{ pinChartsAbove ? 'Hide Pinned Charts' : 'Pin Charts Above Table' }}
+                </Button>
             </div>
 
             <!-- 5 Color-Bordered Top KPI Cards -->
@@ -241,7 +252,6 @@ const printReport = (): void => {
                         </div>
                     </div>
 
-                    <!-- Action Toggles: Columns (X/Y), Granular Filters, Apply, Reset -->
                     <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <div class="flex flex-wrap items-center gap-2">
                             <button
@@ -269,7 +279,6 @@ const printReport = (): void => {
                         </div>
                     </div>
 
-                    <!-- Collapsible Granular Date & Saved Templates Panel -->
                     <div v-if="showGranularPanel" class="rounded-lg border bg-slate-50 p-3.5 space-y-3">
                         <div class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
                             <div>
@@ -296,7 +305,6 @@ const printReport = (): void => {
                         </div>
                     </div>
 
-                    <!-- Collapsible Check Columns Grid -->
                     <div v-if="showColumnsPanel" class="rounded-lg border bg-slate-50 p-3.5 space-y-2.5">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <p class="font-semibold text-slate-800">Check Columns to Include:</p>
@@ -319,6 +327,17 @@ const printReport = (): void => {
                     </div>
                 </CardContent>
             </Card>
+
+            <!-- Optional Pinned Charts Above Table -->
+            <AnalyticsChartsTab
+                v-if="pinChartsAbove && activeSubTab !== 'charts'"
+                :headcount-by-country="headcountByCountry"
+                :department-breakdown="departmentBreakdown"
+                :demographics="demographics"
+                :recruitment-analytics="recruitmentAnalytics"
+                :kpis="kpis"
+                @drill-down="handleDrillDown"
+            />
 
             <!-- Sub-View Navigation Tabs -->
             <div class="flex flex-wrap gap-1.5 border-b pb-2 text-xs">
@@ -463,6 +482,7 @@ const printReport = (): void => {
                 :department-breakdown="departmentBreakdown"
                 :demographics="demographics"
                 :recruitment-analytics="recruitmentAnalytics"
+                :kpis="kpis"
                 @drill-down="handleDrillDown"
             />
 
