@@ -2,6 +2,7 @@
 import { computed,  ref  } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
+import EmployeeSubRecordEditModal, { type EditableRecordKind } from '@/Pages/Employees/EmployeeSubRecordEditModal.vue';
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -750,6 +751,7 @@ const managerSelectOptions = computed(() =>
                                 >
                                     Delete
                                 </button>
+                                    <button type="button" class="text-blue-600 underline ml-2" @click="openEditModal('contact', c)">Edit</button>
                             </div>
                             <div
                                 v-for="ad in addresses"
@@ -773,6 +775,7 @@ const managerSelectOptions = computed(() =>
                                 >
                                     Delete
                                 </button>
+                                    <button type="button" class="text-blue-600 underline ml-2" @click="openEditModal('address', ad)">Edit</button>
                             </div>
                         </div>
                     </CardContent>
@@ -881,6 +884,7 @@ const managerSelectOptions = computed(() =>
                                 >
                                     Delete
                                 </button>
+                                    <button type="button" class="text-blue-600 underline ml-2" @click="openEditModal('emergency', ec)">Edit</button>
                             </div>
                             <div
                                 v-for="d in dependents"
@@ -903,6 +907,7 @@ const managerSelectOptions = computed(() =>
                                 >
                                     Delete
                                 </button>
+                                    <button type="button" class="text-blue-600 underline ml-2" @click="openEditModal('dependent', d)">Edit</button>
                             </div>
                         </div>
                     </CardContent>
@@ -1281,7 +1286,7 @@ const managerSelectOptions = computed(() =>
                         >
                             <span
                                 ><strong>{{ b.bank_name }}</strong> ·
-                                {{ b.account_number_masked }} ({{
+                                {{ cleanDisplayText(b.account_number_masked) }} ({{
                                     b.currency_code
                                 }})</span
                             >
