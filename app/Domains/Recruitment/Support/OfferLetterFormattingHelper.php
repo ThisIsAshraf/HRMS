@@ -10,9 +10,28 @@ use Throwable;
 final class OfferLetterFormattingHelper
 {
     /**
-     * Clean float-corrupted phone strings (e.g. "8801982401992.00" -> "+88 01982401992")
-     * while preserving already formatted numbers like "+88 01799589913".
+     * Exact vector SVG of the crimson rounded "NOOR STAFFING GROUP" header badge
+     * from "BD Offer Letter - Aiatul Al-Amin Ador_2.pdf" encoded as a DomPDF-safe base64 SVG URI.
      */
+    public static function defaultCrimsonBadgeDataUri(string $fillHex = '#980000'): string
+    {
+        $color = preg_match('/^#[0-9a-fA-F]{3,6}$/', trim($fillHex)) ? trim($fillHex) : '#980000';
+        $svg = <<<SVG
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="72" viewBox="0 0 220 72">
+  <rect x="0" y="0" width="220" height="72" rx="6" ry="6" fill="{$color}"/>
+  <!-- Geometric NOOR mark matching original header logo -->
+  <path d="M32 42 L32 15 L56 38 L56 15" fill="none" stroke="#ffffff" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
+  <rect x="65" y="15" width="25" height="19" rx="5" ry="5" fill="none" stroke="#ffffff" stroke-width="5"/>
+  <rect x="97" y="15" width="25" height="19" rx="5" ry="5" fill="none" stroke="#ffffff" stroke-width="5"/>
+  <line x1="62" y1="41" x2="125" y2="41" stroke="#ffffff" stroke-width="4.8" stroke-linecap="square"/>
+  <path d="M133 43 L133 15 L157 15 C163 15 166 18 166 23 C166 28 162 31 155 31 L136 31 M151 31 L168 43" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="square" stroke-linejoin="miter"/>
+  <text x="110" y="59" text-anchor="middle" fill="#ffffff" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="12.5" font-weight="bold" letter-spacing="1.8">STAFFING GROUP</text>
+</svg>
+SVG;
+
+        return 'data:image/svg+xml;base64,' . base64_encode($svg);
+    }
+
     public static function cleanPhone(string $raw): string
     {
         $trimmed = trim($raw);
@@ -31,9 +50,6 @@ final class OfferLetterFormattingHelper
         return $trimmed;
     }
 
-    /**
-     * Remove accidental duplicate trailing postal code (e.g. "Dhaka-1230, 1230" -> "Dhaka-1230").
-     */
     public static function cleanAddress(string $raw): string
     {
         $trimmed = trim($raw);
@@ -48,9 +64,6 @@ final class OfferLetterFormattingHelper
         return $trimmed;
     }
 
-    /**
-     * Format top-right offer date as MM/DD/YYYY (e.g. 11/05/2025) matching reference PDF.
-     */
     public static function formatOfferHeaderDate(string $raw): string
     {
         $trimmed = trim($raw);
@@ -69,9 +82,6 @@ final class OfferLetterFormattingHelper
         }
     }
 
-    /**
-     * Format signature line date as Mmm-DD-YYYY (e.g. Nov-05-2025) matching reference PDF.
-     */
     public static function formatSignatureDate(string $raw): string
     {
         $trimmed = trim($raw);
@@ -92,10 +102,6 @@ final class OfferLetterFormattingHelper
         }
     }
 
-    /**
-     * Format raw ISO YYYY-MM-DD start dates into "Monday, November 10, 2025"
-     * while preserving custom strings like "Monday, November 10, 2025 at 9:00 am EST (New York)".
-     */
     public static function formatStartDate(string $raw): string
     {
         $trimmed = trim($raw);
@@ -114,10 +120,6 @@ final class OfferLetterFormattingHelper
         return $trimmed;
     }
 
-    /**
-     * Normalize monthly rate string so "10000.00", "10000.0", "USD 10000.00/month", or "USD 350/month"
-     * renders cleanly as "USD 10000/month" or "USD 350/month" (preserving non-zero cents like 350.50).
-     */
     public static function formatMonthlyRate(string $raw): string
     {
         $trimmed = trim($raw);
@@ -125,7 +127,6 @@ final class OfferLetterFormattingHelper
             return '';
         }
 
-        // Strip trailing .0 / .00 decimals cleanly without leaving ".0" behind
         $normalized = preg_replace('/(\d)\.0+(?!\d)/', '$1', $trimmed) ?? $trimmed;
 
         if (preg_match('/^\d+(\.\d+)?$/', $normalized)) {
@@ -140,9 +141,6 @@ final class OfferLetterFormattingHelper
     }
 
     /**
-     * Split "(a) Monthly Rate:" into ['num' => '(a)', 'title' => 'Monthly Rate:']
-     * so clauses render with an exact hanging indent column.
-     *
      * @return array{num:string,title:string}
      */
     public static function splitClauseLabel(string $label): array

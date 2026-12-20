@@ -33,19 +33,20 @@ class OfferLetterDocumentService
     {
         return [
             'offer_show_logo' => '1',
+            'offer_logo_mode' => 'crimson_badge',
             'offer_logo_url' => '',
             'offer_logo_alignment' => 'center',
-            'offer_heading_color' => '#8b0000',
-            'offer_logo_height' => '58',
-            'offer_logo_width' => '200',
+            'offer_heading_color' => '#980000',
+            'offer_logo_height' => '66',
+            'offer_logo_width' => '205',
             'offer_body_font_family' => 'serif',
-            'offer_body_font_size' => '11',
+            'offer_body_font_size' => '11.5',
             'offer_heading_font_family' => 'serif',
             'offer_heading_font_size' => '11.5',
             'offer_list_font_family' => 'serif',
-            'offer_list_font_size' => '11',
+            'offer_list_font_size' => '11.5',
             'offer_signature_font_family' => 'serif',
-            'offer_signature_font_size' => '11',
+            'offer_signature_font_size' => '11.5',
             'offer_confidential_label' => 'Private and Confidential',
             'offer_salutation' => 'Dear {{candidate_name}},',
             'offer_intro_p1' => 'This Contract is an agreement of the principal terms of your responsibilities and payment terms in your position as {{position}}.',
@@ -252,9 +253,17 @@ class OfferLetterDocumentService
         $cfg = array_merge($this->defaultTemplateSettings(), $this->settingsService->allSettings());
 
         $logoAbsolutePath = '';
-        $preferredLogoUrl = trim((string) ($cfg['offer_logo_url'] ?? '')) !== ''
-            ? trim((string) $cfg['offer_logo_url'])
-            : trim((string) ($cfg['logo_url'] ?? ''));
+        $logoMode = (string) ($cfg['offer_logo_mode'] ?? 'crimson_badge');
+        $preferredLogoUrl = '';
+
+        if ($logoMode === 'custom_upload') {
+            $preferredLogoUrl = trim((string) ($cfg['offer_logo_url'] ?? '')) ?: trim((string) ($cfg['logo_url'] ?? ''));
+        } elseif ($logoMode === 'branding_logo') {
+            $preferredLogoUrl = trim((string) ($cfg['logo_url'] ?? ''));
+        } elseif (trim((string) ($cfg['offer_logo_url'] ?? '')) !== '') {
+            // If an explicit custom offer logo was uploaded, honor it
+            $preferredLogoUrl = trim((string) $cfg['offer_logo_url']);
+        }
 
         if ($preferredLogoUrl !== '' && ($cfg['offer_show_logo'] ?? '1') === '1') {
             $rel = ltrim(str_replace('/storage/', '', $preferredLogoUrl), '/');
@@ -270,6 +279,10 @@ class OfferLetterDocumentService
                 }
             }
         }
+
+        $resolvedLogoSrc = $logoAbsolutePath !== ''
+            ? $logoAbsolutePath
+            : OfferLetterFormattingHelper::defaultCrimsonBadgeDataUri((string) ($cfg['offer_heading_color'] ?? '#980000'));
 
         $signUrl = url('/offer/sign/' . ($record['sign_token'] ?? $record['uuid']));
 
@@ -342,6 +355,7 @@ class OfferLetterDocumentService
             'site_title' => (string) ($cfg['site_title'] ?? 'Noor Staffing Group'),
             'show_logo' => (string) ($cfg['offer_show_logo'] ?? '1'),
             'logo_path' => $logoAbsolutePath,
+            'resolved_logo_src' => $resolvedLogoSrc,
             'logo_alignment' => $align,
             'candidate_address_clean' => $cleanAddress,
             'candidate_phone_clean' => $cleanPhone,
@@ -357,17 +371,17 @@ class OfferLetterDocumentService
             'clause_h_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_h_label')),
             'clause_i_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_i_label')),
             'clause_j_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_j_label')),
-            'logo_height' => (string) ($cfg['offer_logo_height'] ?? '54'),
-            'logo_width' => (string) ($cfg['offer_logo_width'] ?? '190'),
+            'logo_height' => (string) ($cfg['offer_logo_height'] ?? '66'),
+            'logo_width' => (string) ($cfg['offer_logo_width'] ?? '205'),
             'heading_color' => (string) ($cfg['offer_heading_color'] ?? '#8b0000'),
             'body_font_css' => $mapFontCss((string) ($cfg['offer_body_font_family'] ?? 'serif')),
-            'body_font_size' => (string) ($cfg['offer_body_font_size'] ?? '10.5'),
+            'body_font_size' => (string) ($cfg['offer_body_font_size'] ?? '11.5'),
             'heading_font_css' => $mapFontCss((string) ($cfg['offer_heading_font_family'] ?? 'serif')),
             'heading_font_size' => (string) ($cfg['offer_heading_font_size'] ?? '11.5'),
             'list_font_css' => $mapFontCss((string) ($cfg['offer_list_font_family'] ?? 'serif')),
-            'list_font_size' => (string) ($cfg['offer_list_font_size'] ?? '10.5'),
+            'list_font_size' => (string) ($cfg['offer_list_font_size'] ?? '11.5'),
             'signature_font_css' => $mapFontCss((string) ($cfg['offer_signature_font_family'] ?? 'serif')),
-            'signature_font_size' => (string) ($cfg['offer_signature_font_size'] ?? '10.5'),
+            'signature_font_size' => (string) ($cfg['offer_signature_font_size'] ?? '11.5'),
             'confidential_label' => $render('offer_confidential_label'),
             'salutation_prefix' => 'Dear ',
             'salutation_name' => (string) ($record['candidate_name'] ?? ''),

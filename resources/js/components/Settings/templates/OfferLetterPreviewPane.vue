@@ -95,8 +95,8 @@ const signatureStyle = computed(() => ({
             <div class="space-y-2.5">
                 <div :class="logoAlignClass" class="pb-1">
                     <img
-                        v-if="(settings.offer_logo_url || settings.logo_url) && form.offer_show_logo === '1'"
-                        :src="settings.offer_logo_url || settings.logo_url"
+                        v-if="form.offer_show_logo === '1' && ((form.offer_logo_mode === 'custom_upload' && (settings.offer_logo_url || settings.logo_url)) || (form.offer_logo_mode === 'branding_logo' && settings.logo_url))"
+                        :src="form.offer_logo_mode === 'branding_logo' ? settings.logo_url : (settings.offer_logo_url || settings.logo_url)"
                         alt="Logo"
                         :style="{
                             maxHeight: `${form.offer_logo_height}px`,
@@ -105,7 +105,7 @@ const signatureStyle = computed(() => ({
                         class="inline-block object-contain"
                     />
                     <div
-                        v-else
+                        v-else-if="form.offer_show_logo === '1'"
                         class="inline-block px-5 py-1.5 rounded text-white font-sans text-center"
                         :style="{ backgroundColor: form.offer_heading_color }"
                     >
@@ -204,7 +204,7 @@ const signatureStyle = computed(() => ({
                                 <strong>{{ line.split(":")[0] }}:</strong
                                 >{{ line.slice(line.indexOf(":") + 1) }}
                             </template>
-                            <template v-else>{{ line }}</template>
+                            <template v-else-if="form.offer_show_logo === '1'">{{ line }}</template>
                         </p>
                         <p class="font-bold">
                             {{ form.offer_holidays_extra_pto }}

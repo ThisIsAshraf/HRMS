@@ -71,10 +71,11 @@ class FormsAndCertificatesController extends Controller
 
         $validated = $request->validate([
             'offer_show_logo' => ['required', 'in:0,1'],
+            'offer_logo_mode' => ['nullable', 'in:crimson_badge,custom_upload,branding_logo'],
             'offer_logo_alignment' => ['required', 'in:left,center,right'],
             'offer_heading_color' => ['required', 'string', 'max:20'],
-            'offer_logo_height' => ['required', 'integer', 'min:20', 'max:180'],
-            'offer_logo_width' => ['required', 'integer', 'min:40', 'max:450'],
+            'offer_logo_height' => ['required', 'integer', 'min:20', 'max:220'],
+            'offer_logo_width' => ['required', 'integer', 'min:40', 'max:480'],
             'offer_logo_image' => ['nullable', 'image', 'max:4096'],
             'remove_offer_logo' => ['nullable', 'boolean'],
             'offer_body_font_family' => ['required', 'in:serif,sans,mono'],
@@ -154,6 +155,7 @@ class FormsAndCertificatesController extends Controller
             }
             $pairs[$k] = (string) ($v ?? '');
         }
+        $pairs['offer_logo_mode'] = (string) ($validated['offer_logo_mode'] ?? 'crimson_badge');
 
         if (! empty($validated['remove_offer_logo'])) {
             $pairs['offer_logo_url'] = '';
@@ -165,6 +167,7 @@ class FormsAndCertificatesController extends Controller
             $filename = 'offer-logo-' . Str::random(8) . '.' . $ext;
             $offerLogo->storeAs('branding', $filename, 'public');
             $pairs['offer_logo_url'] = '/storage/branding/' . $filename;
+            $pairs['offer_logo_mode'] = 'custom_upload';
         }
 
         $this->settingsService->upsertMany('forms_templates', $pairs);

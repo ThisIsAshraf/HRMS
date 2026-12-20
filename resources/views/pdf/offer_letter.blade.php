@@ -4,64 +4,39 @@
     <meta charset="UTF-8">
     <title>{{ $record['offer_number'] ?? 'Offer Letter' }}</title>
     <style>
-        /* Exact 1-inch (72pt) side margins & calibrated top/bottom margins matching original 4-page PDF */
+        /* Exact Word/PDF US Letter proportions matching "BD Offer Letter - Aiatul Al-Amin Ador_2.pdf" */
         @page {
-            margin: 88pt 72pt 48pt 72pt;
+            margin: 98pt 72pt 48pt 72pt;
         }
         body {
             font-family: {!! $tpl['body_font_css'] !!};
             font-size: {{ $tpl['body_font_size'] }}pt;
-            line-height: 1.22;
+            line-height: 1.16;
             color: #000000;
             margin: 0;
             padding: 0;
         }
 
-        /* Fixed running header on every page (1..4) — NO red wrapper around uploaded logo images */
+        /* Fixed header repeats cleanly at the top of Pages 1, 2, 3, and 4 */
         .running-header {
             position: fixed;
-            top: -64pt;
+            top: -72pt;
             left: 0;
             right: 0;
-            height: 54pt;
+            height: 58pt;
             text-align: {{ $tpl['logo_alignment'] }};
         }
-        .uploaded-logo {
-            max-height: {{ $tpl['logo_height'] }}px;
+        .header-logo-img {
+            height: {{ $tpl['logo_height'] }}px;
             max-width: {{ $tpl['logo_width'] }}px;
-            height: auto;
             width: auto;
             display: inline-block;
         }
-        .fallback-logo-badge {
-            display: inline-block;
-            background-color: {{ $tpl['heading_color'] }};
-            color: #ffffff;
-            padding: 6pt 20pt;
-            border-radius: 3.5pt;
-            text-align: center;
-        }
-        .fallback-logo-top {
-            font-family: "DejaVu Sans", Helvetica, Arial, sans-serif;
-            font-size: 18pt;
-            font-weight: bold;
-            letter-spacing: 1.3pt;
-            line-height: 1.02;
-            color: #ffffff;
-        }
-        .fallback-logo-sub {
-            font-family: "DejaVu Sans", Helvetica, Arial, sans-serif;
-            font-size: 7pt;
-            font-weight: bold;
-            letter-spacing: 1.35pt;
-            line-height: 1.15;
-            color: #ffffff;
-        }
 
-        /* Fixed page number at bottom center of every page (1..4) */
+        /* Fixed page counter at bottom center of Pages 1..4 */
         .running-footer {
             position: fixed;
-            bottom: -26pt;
+            bottom: -24pt;
             left: 0;
             right: 0;
             text-align: center;
@@ -86,23 +61,23 @@
         }
 
         .candidate-block {
-            margin: 0 0 16pt 0;
-            line-height: 1.24;
+            margin: 0 0 18pt 0;
+            line-height: 1.18;
         }
 
         p {
-            margin: 0 0 10.5pt 0;
+            margin: 0 0 11pt 0;
             text-align: left;
         }
 
-        /* Clause table gives exact hanging indent matching original PDF */
+        /* Exact hanging indent for clauses (a) through (j) */
         .clause-table {
             width: 100%;
             border-collapse: collapse;
-            margin: 0 0 10pt 0;
+            margin: 0 0 11pt 0;
         }
         .clause-num-col {
-            width: 21pt;
+            width: 18pt;
             vertical-align: top;
             padding: 0;
             font-family: {!! $tpl['heading_font_css'] !!};
@@ -121,7 +96,7 @@
         }
 
         .indent-sub {
-            margin: 0 0 10pt 21pt;
+            margin: 0 0 11pt 18pt;
             text-align: left;
         }
 
@@ -133,13 +108,13 @@
             font-size: {{ $tpl['body_font_size'] }}pt;
             font-weight: bold;
             text-decoration: underline;
-            margin: 5pt 0 3pt 0;
+            margin: 2pt 0 2.5pt 0;
         }
         .holiday-item {
             font-family: {!! $tpl['list_font_css'] !!};
             font-size: {{ $tpl['list_font_size'] }}pt;
-            line-height: 1.26;
-            margin: 0 0 2.5pt 0;
+            line-height: 1.22;
+            margin: 0 0 2pt 0;
         }
 
         .page-break {
@@ -169,7 +144,7 @@
         .cursive-sig {
             font-family: "Times New Roman", Times, serif;
             font-style: italic;
-            font-size: 15.5pt;
+            font-size: 16pt;
             color: #1d4ed8;
         }
         .typed-print {
@@ -183,47 +158,40 @@
             font-size: {{ $tpl['heading_font_size'] }}pt;
             font-weight: bold;
             text-align: center;
-            margin: 6pt 0 13pt 0;
+            margin: 8pt 0 14pt 0;
         }
         .it-bullet-table {
             width: 100%;
             border-collapse: collapse;
-            margin: 4pt 0 11pt 0;
+            margin: 2pt 0 12pt 0;
         }
         .it-bullet-table td {
             font-family: {!! $tpl['list_font_css'] !!};
             font-size: {{ $tpl['list_font_size'] }}pt;
-            line-height: 1.24;
+            line-height: 1.18;
             vertical-align: top;
-            padding: 0 0 4.5pt 0;
+            padding: 0 0 4pt 0;
         }
         .it-icon-check {
-            width: 18pt;
-            padding-left: 34pt !important;
+            width: 15pt;
+            padding-left: 52pt !important;
             font-family: "DejaVu Sans", sans-serif !important;
             font-size: 9.5pt !important;
             font-weight: bold;
         }
         .it-icon-square {
-            width: 16pt;
+            width: 15pt;
             padding-left: 18pt !important;
             font-family: "DejaVu Sans", sans-serif !important;
-            font-size: 7.5pt !important;
+            font-size: 7pt !important;
         }
     </style>
 </head>
 <body>
-    {{-- Running Logo Header & Page Counter on All 4 Pages --}}
+    {{-- Running Header Logo & Bottom Page Number on All 4 Pages --}}
     <div class="running-header">
-        @if(($tpl['show_logo'] ?? '1') === '1')
-            @if(!empty($tpl['logo_path']))
-                <img src="{{ $tpl['logo_path'] }}" class="uploaded-logo" alt="Logo">
-            @else
-                <div class="fallback-logo-badge">
-                    <div class="fallback-logo-top">NOOR</div>
-                    <div class="fallback-logo-sub">STAFFING GROUP</div>
-                </div>
-            @endif
+        @if(($tpl['show_logo'] ?? '1') === '1' && !empty($tpl['resolved_logo_src']))
+            <img src="{{ $tpl['resolved_logo_src'] }}" class="header-logo-img" alt="Logo">
         @endif
     </div>
 
@@ -233,7 +201,7 @@
     <table class="meta-row">
         <tr>
             <td style="text-align: left;">{{ $tpl['confidential_label'] }}</td>
-            <td style="text-align: right; padding-right: 36pt;">{{ $tpl['offer_date_formatted'] }}</td>
+            <td style="text-align: right; padding-right: 64pt;">{{ $tpl['offer_date_formatted'] }}</td>
         </tr>
     </table>
 
@@ -244,10 +212,10 @@
         {{ $tpl['candidate_phone_clean'] }}
     </div>
 
-    <p style="margin-bottom: 11pt;">{{ $tpl['salutation_prefix'] }}<strong>{{ $tpl['salutation_name'] }}</strong>,</p>
+    <p>{{ $tpl['salutation_prefix'] }}<strong>{{ $tpl['salutation_name'] }}</strong>,</p>
 
-    <p style="margin-bottom: 11pt;">{{ $tpl['intro_p1'] }}</p>
-    <p style="margin-bottom: 11pt;">{{ $tpl['intro_p2'] }}</p>
+    <p>{{ $tpl['intro_p1'] }}</p>
+    <p>{{ $tpl['intro_p2'] }}</p>
 
     {{-- (a) Monthly Rate --}}
     <table class="clause-table">
@@ -258,7 +226,7 @@
     </table>
     <p class="indent-sub">{{ $tpl['clause_a_sub1'] }}</p>
     <p class="indent-sub">{{ $tpl['clause_a_sub2'] }}</p>
-    <p class="indent-sub" style="margin-bottom: 11pt;">{{ $tpl['clause_a_sub3'] }}</p>
+    <p class="indent-sub">{{ $tpl['clause_a_sub3'] }}</p>
 
     {{-- (b) Working Hours --}}
     <table class="clause-table">
@@ -304,16 +272,16 @@
 
     <div class="holiday-block" style="margin-top: 6pt;">
         @foreach($tpl['holidays_page2'] as $h)
-            <div class="holiday-item" style="margin-bottom: 6pt;">@if($h['bold'])<strong>{{ $h['bold'] }}</strong>@endif{{ $h['rest'] }}</div>
+            <div class="holiday-item" style="margin-bottom: 6.5pt;">@if($h['bold'])<strong>{{ $h['bold'] }}</strong>@endif{{ $h['rest'] }}</div>
         @endforeach
         @if(!empty($tpl['holidays_extra_pto']))
-            <div class="holiday-item" style="margin-top: 4pt;">
+            <div class="holiday-item" style="margin-top: 3pt;">
                 {!! preg_replace('/^(3 Additional Holiday PTO)/i', '<strong>$1</strong>', e($tpl['holidays_extra_pto'])) !!}
             </div>
         @endif
     </div>
 
-    <p class="indent-sub" style="margin-top: 15pt; margin-bottom: 11pt;">{!! preg_replace('/\b(6 month)\b/', '<strong>$1</strong>', e($tpl['clause_e_probation'])) !!}</p>
+    <p class="indent-sub" style="margin-top: 16pt;">{!! preg_replace('/\b(6 month)\b/', '<strong>$1</strong>', e($tpl['clause_e_probation'])) !!}</p>
     @php
         $noticeLines = array_values(array_filter(array_map('trim', explode("\n", $tpl['clause_e_notice']))));
     @endphp
@@ -354,7 +322,7 @@
     <div class="page-break"></div>
 
     {{-- (i) Festival Bonus --}}
-    <table class="clause-table" style="margin-top: 6pt; margin-bottom: 12pt;">
+    <table class="clause-table" style="margin-top: 8pt; margin-bottom: 12pt;">
         <tr>
             <td class="clause-num-col">{{ $tpl['clause_i_parts']['num'] }}</td>
             <td class="clause-body-col"><span class="clause-title">{{ $tpl['clause_i_parts']['title'] }}</span> {{ $tpl['clause_i_body'] }}</td>
@@ -372,20 +340,20 @@
             </td>
         </tr>
     </table>
-    <p class="indent-sub" style="margin-top: 11pt; margin-bottom: 20pt;">{{ $tpl['clause_j_sub2'] }}</p>
+    <p class="indent-sub" style="margin-top: 11pt; margin-bottom: 22pt;">{{ $tpl['clause_j_sub2'] }}</p>
 
     <p style="margin-bottom: 13pt;">{{ $tpl['closing_legal'] }}</p>
     <p style="margin-bottom: 13pt;">{{ $tpl['closing_welcome'] }}</p>
 
     <div class="sig-section">
         <p style="margin-bottom: 13pt;">{{ $tpl['signer_closing'] }}</p>
-        <p style="margin-bottom: 20pt;">{{ $tpl['signer_name'] }} <em>{{ $tpl['signer_title'] }}</em></p>
+        <p style="margin-bottom: 22pt;">{{ $tpl['signer_name'] }} <em>{{ $tpl['signer_title'] }}</em></p>
 
         <p style="margin-bottom: 8pt;">Accepted by: &nbsp;<strong>{{ $record['candidate_name'] ?? '' }}</strong></p>
 
         <table class="sig-table">
             <tr>
-                <td class="sig-line" style="width: 38%;">
+                <td class="sig-line" style="width: 39%;">
                     @if(($record['signed_status'] ?? '') === 'signed')
                         @if(($record['signature_type'] ?? '') === 'drawn' && str_starts_with($record['signature_data'] ?? '', 'data:image'))
                             <img src="{{ $record['signature_data'] }}" style="max-height: 32pt; max-width: 165pt;" alt="Signature">
@@ -395,7 +363,7 @@
                     @endif
                 </td>
                 <td style="width: 3%;"></td>
-                <td class="sig-line" style="width: 37%; padding-left: 4pt;">
+                <td class="sig-line" style="width: 36%; padding-left: 4pt;">
                     @if(($record['signed_status'] ?? '') === 'signed')
                         <span class="typed-print">{{ $record['signed_print_name'] }}</span>
                     @endif
@@ -421,8 +389,8 @@
     <div class="page-break"></div>
 
     <div class="it-title">{{ $tpl['it_title'] }}</div>
-    <p style="margin-bottom: 11pt;">{{ $tpl['it_intro'] }}</p>
-    <p style="margin-bottom: 9pt;">{{ $tpl['it_criteria_intro'] }}</p>
+    <p style="margin-bottom: 12pt;">{{ $tpl['it_intro'] }}</p>
+    <p style="margin-bottom: 10pt;">{{ $tpl['it_criteria_intro'] }}</p>
 
     <table class="it-bullet-table">
         @foreach($tpl['it_criteria_lines'] as $cLine)
@@ -439,7 +407,7 @@
         @endforeach
     </table>
 
-    <p style="margin-top: 6pt; margin-bottom: 9pt;">{{ $tpl['it_standards_intro'] }}</p>
+    <p style="margin-top: 6pt; margin-bottom: 10pt;">{{ $tpl['it_standards_intro'] }}</p>
 
     <table class="it-bullet-table">
         @foreach($tpl['it_standards_lines'] as $sLine)
@@ -450,14 +418,14 @@
         @endforeach
     </table>
 
-    <p style="margin-top: 10pt; margin-bottom: 16pt;">{{ $tpl['it_ack_closing'] }}</p>
+    <p style="margin-top: 10pt; margin-bottom: 18pt;">{{ $tpl['it_ack_closing'] }}</p>
 
     <div class="sig-section">
         <p style="margin-bottom: 8pt;">Acknowledged by: <strong>{{ $record['candidate_name'] ?? '' }}</strong></p>
 
         <table class="sig-table">
             <tr>
-                <td class="sig-line" style="width: 38%;">
+                <td class="sig-line" style="width: 39%;">
                     @if(($record['signed_status'] ?? '') === 'signed')
                         @if(($record['signature_type'] ?? '') === 'drawn' && str_starts_with($record['signature_data'] ?? '', 'data:image'))
                             <img src="{{ $record['signature_data'] }}" style="max-height: 32pt; max-width: 165pt;" alt="Signature">
@@ -467,7 +435,7 @@
                     @endif
                 </td>
                 <td style="width: 3%;"></td>
-                <td class="sig-line" style="width: 37%; padding-left: 4pt;">
+                <td class="sig-line" style="width: 36%; padding-left: 4pt;">
                     @if(($record['signed_status'] ?? '') === 'signed')
                         <span class="typed-print">{{ $record['signed_print_name'] }}</span>
                     @endif

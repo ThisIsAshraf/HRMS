@@ -20,23 +20,24 @@ const props = defineProps<{
 
 const form = useForm({
     offer_show_logo: props.settings.offer_show_logo ?? "1",
+    offer_logo_mode: props.settings.offer_logo_mode ?? "crimson_badge",
     offer_logo_alignment: props.settings.offer_logo_alignment ?? "center",
-    offer_heading_color: props.settings.offer_heading_color ?? "#8b0000",
-    offer_logo_height: props.settings.offer_logo_height ?? "54",
-    offer_logo_width: props.settings.offer_logo_width ?? "200",
+    offer_heading_color: props.settings.offer_heading_color ?? "#980000",
+    offer_logo_height: props.settings.offer_logo_height ?? "66",
+    offer_logo_width: props.settings.offer_logo_width ?? "205",
     offer_logo_image: null as File | null,
     remove_offer_logo: false,
     offer_body_font_family: props.settings.offer_body_font_family ?? "serif",
-    offer_body_font_size: props.settings.offer_body_font_size ?? "10.5",
+    offer_body_font_size: props.settings.offer_body_font_size ?? "11.5",
     offer_heading_font_family:
         props.settings.offer_heading_font_family ?? "serif",
     offer_heading_font_size: props.settings.offer_heading_font_size ?? "11.5",
     offer_list_font_family: props.settings.offer_list_font_family ?? "serif",
-    offer_list_font_size: props.settings.offer_list_font_size ?? "10.5",
+    offer_list_font_size: props.settings.offer_list_font_size ?? "11.5",
     offer_signature_font_family:
         props.settings.offer_signature_font_family ?? "serif",
     offer_signature_font_size:
-        props.settings.offer_signature_font_size ?? "10.5",
+        props.settings.offer_signature_font_size ?? "11.5",
     offer_confidential_label:
         props.settings.offer_confidential_label ?? "Private and Confidential",
     offer_salutation:
