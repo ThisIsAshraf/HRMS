@@ -444,4 +444,60 @@ class AuditController extends Controller
 
         return redirect()->back()->with('success', 'Encrypted backup snapshot verified and logged.');
     }
+
+    public function destroyNotificationRule(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if (! $user->roles()->where('code', 'global_super_admin')->exists()) {
+            $this->securityAudit->recordSecurityEvent($user->id, 'notification_rules.delete_denied', 'high', [
+                'uuid' => $uuid,
+                'email' => $user->email,
+            ]);
+
+            return redirect()->back()->with('error', 'Only Global Super Admin can delete notification rules.');
+        }
+
+        $deleted = DB::table('notification_rules')->where('uuid', $uuid)->delete();
+
+        $this->securityAudit->recordSecurityEvent($user->id, 'notification_rules.deleted', 'critical', [
+            'uuid' => $uuid,
+            'deleted_count' => $deleted,
+        ]);
+
+        return redirect()->back()->with('success', $deleted > 0 ? 'Notification rule deleted.' : 'Notification rule not found.');
+    }
+
+    public function destroyBackupSnapshot(Request $request, string $uuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if (! $user->roles()->where('code', 'global_super_admin')->exists()) {
+            $this->securityAudit->recordSecurityEvent($user->id, 'backup_snapshots.delete_denied', 'high', [
+                'uuid' => $uuid,
+                'email' => $user->email,
+            ]);
+
+            return redirect()->back()->with('error', 'Only Global Super Admin can delete backup snapshots.');
+        }
+
+        $snap = DB::table('system_backup_snapshots')->where('uuid', $uuid)->first();
+        $deleted = DB::table('system_backup_snapshots')->where('uuid', $uuid)->delete();
+
+        if ($snap !== null) {
+            $backupService = app(\App\Domains\Administration\Services\SystemBackupService::class);
+            $rel = $backupService->resolveArchivePath($uuid);
+            if ($rel !== null) {
+                \Illuminate\Support\Facades\Storage::disk('local')->delete($rel);
+            }
+        }
+
+        $this->securityAudit->recordSecurityEvent($user->id, 'backup_snapshots.deleted', 'critical', [
+            'uuid' => $uuid,
+            'label' => $snap->backup_label ?? null,
+            'deleted_count' => $deleted,
+        ]);
+
+        return redirect()->back()->with('success', $deleted > 0 ? 'Backup snapshot deleted.' : 'Backup snapshot not found.');
+    }
 }

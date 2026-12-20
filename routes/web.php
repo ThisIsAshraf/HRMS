@@ -191,6 +191,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/privacy-controls', [AuditController::class, 'storePrivacyControl'])->name('administration.privacy.store');
     Route::post('/administration/notification-rules', [AuditController::class, 'storeNotificationRule'])->name('administration.notifications.store');
     Route::post('/administration/backups', [AuditController::class, 'triggerBackupSnapshot'])->name('administration.backups.store');
+    Route::delete('/administration/notification-rules/{uuid}', [AuditController::class, 'destroyNotificationRule'])->name('administration.notifications.destroy');
+    Route::delete('/administration/backups/{uuid}', [AuditController::class, 'destroyBackupSnapshot'])->name('administration.backups.destroy');
 
     // Site Settings + Dedicated Forms & Certificates Designer
     Route::get('/administration/settings', [SystemSettingsController::class, 'index'])->name('administration.settings.index');

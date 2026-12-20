@@ -44,6 +44,8 @@ const selectedIds = ref<Record<DatasetKey, number[]>>({
     security: [],
 });
 
+const selectedNotifUuids = ref<string[]>([]);
+const selectedBackupUuids = ref<string[]>([]);
 const purgeModalOpen = ref(false);
 const purgeDataset = ref<DatasetKey>("audit");
 const purgeScope = ref<"older_90_days" | "older_30_days" | "all">("older_90_days");
@@ -151,6 +153,69 @@ const exportUrl = (dataset: "audit" | "login", format: "excel" | "pdf"): string 
     const params = new URLSearchParams({ dataset, format });
     if (searchQuery.value) params.set("q", searchQuery.value);
     return `/administration/audit/export?${params.toString()}`;
+};
+
+
+const isAllNotifSelected = computed(() =>
+    props.notificationRules.length > 0
+    && props.notificationRules.every((r) => selectedNotifUuids.value.includes(r.uuid))
+);
+const toggleSelectAllNotif = (checked: boolean): void => {
+    selectedNotifUuids.value = checked ? props.notificationRules.map((r) => r.uuid) : [];
+};
+const deleteNotificationRule = (uuid: string): void => {
+    if (!props.canDeleteLogs) return;
+    router.delete(`/administration/notification-rules/${uuid}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            selectedNotifUuids.value = selectedNotifUuids.value.filter((u) => u !== uuid);
+        },
+    });
+};
+const deleteSelectedNotificationRules = (): void => {
+    if (!props.canDeleteLogs || selectedNotifUuids.value.length === 0) return;
+    const uuids = [...selectedNotifUuids.value];
+    Promise.all(
+        uuids.map((uuid) => new Promise<void>((resolve) => {
+            router.delete(`/administration/notification-rules/${uuid}`, {
+                preserveScroll: true,
+                onFinish: () => resolve(),
+            });
+        }))
+    ).then(() => {
+        selectedNotifUuids.value = [];
+    });
+};
+
+const isAllBackupSelected = computed(() =>
+    props.backupSnapshots.length > 0
+    && props.backupSnapshots.every((b) => selectedBackupUuids.value.includes(b.uuid))
+);
+const toggleSelectAllBackups = (checked: boolean): void => {
+    selectedBackupUuids.value = checked ? props.backupSnapshots.map((b) => b.uuid) : [];
+};
+const deleteBackupSnapshot = (uuid: string): void => {
+    if (!props.canDeleteLogs) return;
+    router.delete(`/administration/backups/${uuid}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            selectedBackupUuids.value = selectedBackupUuids.value.filter((u) => u !== uuid);
+        },
+    });
+};
+const deleteSelectedBackupSnapshots = (): void => {
+    if (!props.canDeleteLogs || selectedBackupUuids.value.length === 0) return;
+    const uuids = [...selectedBackupUuids.value];
+    Promise.all(
+        uuids.map((uuid) => new Promise<void>((resolve) => {
+            router.delete(`/administration/backups/${uuid}`, {
+                preserveScroll: true,
+                onFinish: () => resolve(),
+            });
+        }))
+    ).then(() => {
+        selectedBackupUuids.value = [];
+    });
 };
 
 const retentionForm = useForm({ country_id: "", data_category: "terminated_employee_records", retention_months: 84, action_on_expiry: "anonymize" });
@@ -424,15 +489,45 @@ const backupForm = useForm({ backup_label: `HRMS-SNAPSHOT-${new Date().toISOStri
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div class="space-y-1.5">
-                            <div v-for="nr in notificationRules" :key="nr.uuid" class="p-2 rounded bg-slate-50 border flex justify-between">
-                                <span><strong>{{ nr.event_code }}</strong> ({{ nr.channel }})</span>
-                                <Badge>{{ nr.lead_days }}d lead</Badge>
+                            <div v-if="canDeleteLogs && notificationRules.length > 0" class="flex items-center justify-between px-1 text-[11px] text-slate-600">
+                                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                                    <input type="checkbox" :checked="isAllNotifSelected" @change="toggleSelectAllNotif(($event.target as HTMLInputElement).checked)" />
+                                    <span>Select All Rules</span>
+                                </label>
+                                <Button v-if="selectedNotifUuids.length > 0" size="sm" variant="destructive" class="h-6 px-2 text-[11px]" @click="deleteSelectedNotificationRules">
+                                    Delete ({{ selectedNotifUuids.length }})
+                                </Button>
+                            </div>
+                            <div v-for="nr in notificationRules" :key="nr.uuid" class="p-2 rounded bg-slate-50 border flex items-center justify-between gap-2">
+                                <label class="flex items-center gap-2 min-w-0">
+                                    <input v-if="canDeleteLogs" v-model="selectedNotifUuids" type="checkbox" :value="nr.uuid" />
+                                    <span class="truncate"><strong>{{ nr.event_code }}</strong> ({{ nr.channel }})</span>
+                                </label>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <Badge>{{ nr.lead_days }}d lead</Badge>
+                                    <button v-if="canDeleteLogs" type="button" class="text-red-600 hover:underline font-medium" @click="deleteNotificationRule(nr.uuid)">Delete</button>
+                                </div>
                             </div>
                         </div>
                         <div class="space-y-1.5">
-                            <div v-for="bk in backupSnapshots" :key="bk.uuid" class="p-2 rounded bg-slate-50 border flex justify-between">
-                                <span><strong>{{ bk.backup_label }}</strong> ({{ bk.checksum_sha256.slice(0, 12) }}...)</span>
-                                <Badge variant="secondary">{{ bk.status }}</Badge>
+                            <div v-if="canDeleteLogs && backupSnapshots.length > 0" class="flex items-center justify-between px-1 text-[11px] text-slate-600">
+                                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                                    <input type="checkbox" :checked="isAllBackupSelected" @change="toggleSelectAllBackups(($event.target as HTMLInputElement).checked)" />
+                                    <span>Select All Snapshots</span>
+                                </label>
+                                <Button v-if="selectedBackupUuids.length > 0" size="sm" variant="destructive" class="h-6 px-2 text-[11px]" @click="deleteSelectedBackupSnapshots">
+                                    Delete ({{ selectedBackupUuids.length }})
+                                </Button>
+                            </div>
+                            <div v-for="bk in backupSnapshots" :key="bk.uuid" class="p-2 rounded bg-slate-50 border flex items-center justify-between gap-2">
+                                <label class="flex items-center gap-2 min-w-0">
+                                    <input v-if="canDeleteLogs" v-model="selectedBackupUuids" type="checkbox" :value="bk.uuid" />
+                                    <span class="truncate"><strong>{{ bk.backup_label }}</strong> ({{ bk.checksum_sha256.slice(0, 12) }}...)</span>
+                                </label>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <Badge variant="secondary">{{ bk.status }}</Badge>
+                                    <button v-if="canDeleteLogs" type="button" class="text-red-600 hover:underline font-medium" @click="deleteBackupSnapshot(bk.uuid)">Delete</button>
+                                </div>
                             </div>
                         </div>
                     </div>
