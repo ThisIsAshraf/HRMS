@@ -9,6 +9,7 @@ import OnboardingPacketSettingsTab from "@/components/Settings/tabs/OnboardingPa
 import EmailTemplatesSettingsTab from "@/components/Settings/tabs/EmailTemplatesSettingsTab.vue";
 import SmtpSsoTab from "@/components/Settings/tabs/SmtpSsoTab.vue";
 import ApiBackupTab from "@/components/Settings/tabs/ApiBackupTab.vue";
+import MaintenanceErrorTab from "@/components/Settings/tabs/MaintenanceErrorTab.vue";
 
 const props = defineProps<{
     initialTab?: string;
@@ -109,6 +110,7 @@ const tabTitles: Record<string, string> = {
     sso: "Settings: Google & Microsoft SSO",
     api: "Settings: API Keys & RBAC",
     backup: "Settings: Backup & Recovery",
+    maintenance: "Settings: Maintenance & Error Pages",
 };
 </script>
 
@@ -125,7 +127,8 @@ const tabTitles: Record<string, string> = {
                 </p>
             </div>
 
-            <BrandingTab v-if="activeTab === 'branding'" :settings="settings" />
+            <MaintenanceErrorTab v-if="activeTab === 'maintenance'" :settings="settings" />
+            <BrandingTab v-else-if="activeTab === 'branding'" :settings="settings" />
             <OrgChartTab v-else-if="activeTab === 'org_chart'" :settings="settings" :departments="departments" />
             <DateTimeCurrencyPagesTab
                 v-else-if="

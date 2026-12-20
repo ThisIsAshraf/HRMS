@@ -52,8 +52,61 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             HandleInertiaRequests::class,
             PreventBackHistory::class,
+            \App\Http\Middleware\MaintenanceWindowMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->render(function (\Throwable $e, Request $request) {
+            if ($e instanceof \Illuminate\Validation\ValidationException || $e instanceof \Illuminate\Auth\AuthenticationException) {
+                return null;
+            }
+
+            $status = $e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface
+                ? $e->getStatusCode()
+                : ($e instanceof \Illuminate\Auth\Access\AuthorizationException ? 403 : 500);
+
+            $cfg = [];
+            try {
+                if (class_exists(\App\Domains\Administration\Services\SystemSettingsService::class)) {
+                    $cfg = app(\App\Domains\Administration\Services\SystemSettingsService::class)->allSettings();
+                }
+            } catch (\Throwable) {
+                $cfg = [];
+            }
+
+            if ($status === 403 && (($cfg['error_redirect_on_forbidden'] ?? '1') === '1') && ! $request->expectsJson() && ! $request->header('X-Inertia')) {
+                $user = $request->user();
+                $target = '/login';
+                if ($user) {
+                    $roles = $user->roles()->pluck('code')->all();
+                    $target = array_intersect($roles, ['global_super_admin','global_hr_admin','regional_hr_manager','country_hr_manager','branch_hr_manager','payroll_admin','finance_officer','it_admin','auditor']) !== []
+                        ? '/dashboard'
+                        : (array_intersect($roles, ['department_manager','reporting_manager']) !== [] ? '/approvals' : '/ess');
+                }
+                return redirect()->to($target)->with('error', 'You do not have permission to access that page.');
+            }
+
+            if ($request->expectsJson() || $request->header('X-Inertia')) {
+                $msg = $status === 403
+                    ? 'You do not have permission to perform this action.'
+                    : (string) ($cfg['error_page_message'] ?? 'A temporary system issue occurred. Please contact your administrator.');
+                return response()->json(['message' => $msg, 'status' => $status], $status);
+            }
+
+            $title = $status === 403
+                ? 'Access Restricted'
+                : (string) ($cfg['error_page_title'] ?? 'Unable to Complete Request');
+            $message = $status === 403
+                ? 'You do not have permission to access this page.'
+                : (string) ($cfg['error_page_message'] ?? 'A temporary system issue occurred. Raw diagnostics are hidden for security.');
+
+            return response()->view('errors.system', [
+                'status' => $status,
+                'title' => $title,
+                'message' => $message,
+                'siteTitle' => (string) ($cfg['site_title'] ?? 'Enterprise HRMS'),
+                'primaryColor' => (string) ($cfg['primary_color'] ?? '#0284c7'),
+                'sidebarColor' => (string) ($cfg['sidebar_color'] ?? '#7d1c2f'),
+            ], $status);
+        });
     })->create();

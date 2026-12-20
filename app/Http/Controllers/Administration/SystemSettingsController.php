@@ -686,4 +686,39 @@ class SystemSettingsController extends Controller
 
         return redirect()->back()->with('success', 'Email notification templates saved.');
     }
+
+    public function updateMaintenance(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'audit.view');
+
+        $validated = $request->validate([
+            'maintenance_mode_enabled' => ['nullable', 'in:0,1'],
+            'maintenance_title' => ['nullable', 'string', 'max:150'],
+            'maintenance_message' => ['nullable', 'string', 'max:500'],
+            'maintenance_eta' => ['nullable', 'string', 'max:120'],
+            'maintenance_allowed_ips' => ['nullable', 'string', 'max:500'],
+            'maintenance_bypass_token' => ['nullable', 'string', 'max:120'],
+            'maintenance_retry_after' => ['nullable', 'integer', 'min:60', 'max:86400'],
+            'error_page_title' => ['nullable', 'string', 'max:150'],
+            'error_page_message' => ['nullable', 'string', 'max:500'],
+            'error_redirect_on_forbidden' => ['nullable', 'in:0,1'],
+        ]);
+
+        $this->settingsService->upsertMany('maintenance', [
+            'maintenance_mode_enabled' => $validated['maintenance_mode_enabled'] ?? '0',
+            'maintenance_title' => trim((string) ($validated['maintenance_title'] ?? 'Scheduled Maintenance Window')),
+            'maintenance_message' => trim((string) ($validated['maintenance_message'] ?? 'We are performing scheduled system upgrades. Please check back shortly.')),
+            'maintenance_eta' => trim((string) ($validated['maintenance_eta'] ?? '')),
+            'maintenance_allowed_ips' => trim((string) ($validated['maintenance_allowed_ips'] ?? '')),
+            'maintenance_bypass_token' => trim((string) ($validated['maintenance_bypass_token'] ?? '')),
+            'maintenance_retry_after' => (string) ($validated['maintenance_retry_after'] ?? 300),
+            'error_page_title' => trim((string) ($validated['error_page_title'] ?? 'Unable to Complete Request')),
+            'error_page_message' => trim((string) ($validated['error_page_message'] ?? 'A temporary system issue occurred. Raw diagnostics are hidden for security.')),
+            'error_redirect_on_forbidden' => $validated['error_redirect_on_forbidden'] ?? '1',
+        ]);
+
+        return redirect()->back()->with('success', 'Maintenance window and error page settings saved.');
+    }
 }

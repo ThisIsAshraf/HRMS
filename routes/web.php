@@ -193,6 +193,7 @@ Route::middleware('auth')->group(function (): void {
     // Site Settings + Dedicated Forms & Certificates Designer
     Route::get('/administration/settings', [SystemSettingsController::class, 'index'])->name('administration.settings.index');
     Route::post('/administration/settings/branding', [SystemSettingsController::class, 'updateBranding'])->name('administration.settings.branding');
+    Route::post('/administration/settings/maintenance', [SystemSettingsController::class, 'updateMaintenance'])->name('administration.settings.maintenance');
     Route::post('/administration/settings/org-chart', [SystemSettingsController::class, 'updateOrgChart'])->name('administration.settings.org-chart');
     Route::post('/administration/settings/datetime', [SystemSettingsController::class, 'updateDateTime'])->name('administration.settings.datetime');
     Route::post('/administration/settings/currency', [SystemSettingsController::class, 'updateCurrencyRates'])->name('administration.settings.currency');
