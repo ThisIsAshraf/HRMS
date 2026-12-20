@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import AnalyticsChartsTab from '@/Pages/Reporting/AnalyticsChartsTab.vue';
+import ReportingGuideDrawer from '@/Pages/Reporting/ReportingGuideDrawer.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -63,6 +64,7 @@ const checkedCols = ref<string[]>([...props.selectedColumns]);
 
 const showColumnsPanel = ref(false);
 const showGranularPanel = ref(false);
+const showGuideDrawer = ref(false);
 const pinChartsAbove = ref(false);
 const activeSubTab = ref<'register' | 'summary' | 'charts' | 'departments' | 'countries'>('register');
 
@@ -165,15 +167,27 @@ const printReport = (): void => {
                     <h1 class="text-2xl font-bold tracking-tight text-slate-900">HR Reports &amp; Workforce Analytics</h1>
                     <p class="text-sm text-slate-500">Multi-country filtered reports, dynamic column builder, management summaries, and instant Excel (.xls), CSV &amp; PDF exports.</p>
                 </div>
-                <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    @click="pinChartsAbove = !pinChartsAbove"
-                >
-                    {{ pinChartsAbove ? 'Hide Pinned Charts' : 'Pin Charts Above Table' }}
-                </Button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        @click="showGuideDrawer = !showGuideDrawer"
+                    >
+                        {{ showGuideDrawer ? 'Hide Admin Guide' : 'Admin Guide' }}
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        @click="pinChartsAbove = !pinChartsAbove"
+                    >
+                        {{ pinChartsAbove ? 'Hide Pinned Charts' : 'Pin Charts Above Table' }}
+                    </Button>
+                </div>
             </div>
+
+            <ReportingGuideDrawer v-if="showGuideDrawer" />
 
             <!-- 5 Color-Bordered Top KPI Cards -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
