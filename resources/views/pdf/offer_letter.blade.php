@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <title>{{ $record['offer_number'] ?? 'Offer Letter' }}</title>
     <style>
-        /* Exact Word/PDF US Letter proportions matching "BD Offer Letter - Aiatul Al-Amin Ador_2.pdf" */
+        /* US Letter 1-inch side margins & balanced top/bottom margins for 4-page layout */
         @page {
-            margin: 98pt 72pt 48pt 72pt;
+            margin: 94pt 72pt 48pt 72pt;
         }
         body {
             font-family: {!! $tpl['body_font_css'] !!};
@@ -17,23 +17,32 @@
             padding: 0;
         }
 
-        /* Fixed header repeats cleanly at the top of Pages 1, 2, 3, and 4 */
+        /* Fixed running header on every page (1..4) using real Branding or Offer uploaded logo */
         .running-header {
             position: fixed;
-            top: -72pt;
+            top: -70pt;
             left: 0;
             right: 0;
             height: 58pt;
             text-align: {{ $tpl['logo_alignment'] }};
         }
         .header-logo-img {
-            height: {{ $tpl['logo_height'] }}px;
+            max-height: {{ $tpl['logo_height'] }}px;
             max-width: {{ $tpl['logo_width'] }}px;
+            height: auto;
             width: auto;
             display: inline-block;
         }
+        .header-text-fallback {
+            display: inline-block;
+            background-color: {{ $tpl['heading_color'] }};
+            color: #ffffff;
+            padding: 6pt 18pt;
+            border-radius: 3.5pt;
+            text-align: center;
+        }
 
-        /* Fixed page counter at bottom center of Pages 1..4 */
+        /* Fixed page number at bottom center of Pages 1..4 */
         .running-footer {
             position: fixed;
             bottom: -24pt;
@@ -190,8 +199,15 @@
 <body>
     {{-- Running Header Logo & Bottom Page Number on All 4 Pages --}}
     <div class="running-header">
-        @if(($tpl['show_logo'] ?? '1') === '1' && !empty($tpl['resolved_logo_src']))
-            <img src="{{ $tpl['resolved_logo_src'] }}" class="header-logo-img" alt="Logo">
+        @if(($tpl['show_logo'] ?? '1') === '1')
+            @if(!empty($tpl['resolved_logo_src']))
+                <img src="{{ $tpl['resolved_logo_src'] }}" class="header-logo-img" alt="Logo">
+            @else
+                <div class="header-text-fallback">
+                    <div style="font-family: DejaVu Sans, Arial, sans-serif; font-size: 17pt; font-weight: bold; letter-spacing: 1.2pt; line-height: 1.05;">NOOR</div>
+                    <div style="font-family: DejaVu Sans, Arial, sans-serif; font-size: 7pt; font-weight: bold; letter-spacing: 1.3pt;">STAFFING GROUP</div>
+                </div>
+            @endif
         @endif
     </div>
 

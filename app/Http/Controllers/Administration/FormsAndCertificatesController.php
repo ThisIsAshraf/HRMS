@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
 class FormsAndCertificatesController extends Controller
@@ -71,7 +72,7 @@ class FormsAndCertificatesController extends Controller
 
         $validated = $request->validate([
             'offer_show_logo' => ['required', 'in:0,1'],
-            'offer_logo_mode' => ['nullable', 'in:crimson_badge,custom_upload,branding_logo'],
+            'offer_logo_mode' => ['nullable', 'in:auto,branding_logo,custom_upload'],
             'offer_logo_alignment' => ['required', 'in:left,center,right'],
             'offer_heading_color' => ['required', 'string', 'max:20'],
             'offer_logo_height' => ['required', 'integer', 'min:20', 'max:220'],
@@ -155,10 +156,11 @@ class FormsAndCertificatesController extends Controller
             }
             $pairs[$k] = (string) ($v ?? '');
         }
-        $pairs['offer_logo_mode'] = (string) ($validated['offer_logo_mode'] ?? 'crimson_badge');
+        $pairs['offer_logo_mode'] = (string) ($validated['offer_logo_mode'] ?? 'auto');
 
         if (! empty($validated['remove_offer_logo'])) {
             $pairs['offer_logo_url'] = '';
+            $pairs['offer_logo_mode'] = 'branding_logo';
         }
 
         $offerLogo = $request->file('offer_logo_image');
@@ -166,6 +168,15 @@ class FormsAndCertificatesController extends Controller
             $ext = strtolower($offerLogo->getClientOriginalExtension() ?: 'png');
             $filename = 'offer-logo-' . Str::random(8) . '.' . $ext;
             $offerLogo->storeAs('branding', $filename, 'public');
+
+            // Persist a backup copy so wipe/restore preserves the offer logo too
+            $backupDir = storage_path('app/branding_backup');
+            File::ensureDirectoryExists($backupDir);
+            $storedPath = storage_path('app/public/branding/' . $filename);
+            if (is_file($storedPath)) {
+                @copy($storedPath, $backupDir . '/' . $filename);
+            }
+
             $pairs['offer_logo_url'] = '/storage/branding/' . $filename;
             $pairs['offer_logo_mode'] = 'custom_upload';
         }

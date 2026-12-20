@@ -33,7 +33,7 @@ class OfferLetterDocumentService
     {
         return [
             'offer_show_logo' => '1',
-            'offer_logo_mode' => 'crimson_badge',
+            'offer_logo_mode' => 'auto',
             'offer_logo_url' => '',
             'offer_logo_alignment' => 'center',
             'offer_heading_color' => '#980000',
@@ -253,22 +253,21 @@ class OfferLetterDocumentService
         $cfg = array_merge($this->defaultTemplateSettings(), $this->settingsService->allSettings());
 
         $logoAbsolutePath = '';
-        $logoMode = (string) ($cfg['offer_logo_mode'] ?? 'crimson_badge');
-        $preferredLogoUrl = '';
+        $logoMode = (string) ($cfg['offer_logo_mode'] ?? 'auto');
+        $offerLogoUrl = trim((string) ($cfg['offer_logo_url'] ?? ''));
+        $brandingLogoUrl = trim((string) ($cfg['logo_url'] ?? ''));
 
-        if ($logoMode === 'custom_upload') {
-            $preferredLogoUrl = trim((string) ($cfg['offer_logo_url'] ?? '')) ?: trim((string) ($cfg['logo_url'] ?? ''));
-        } elseif ($logoMode === 'branding_logo') {
-            $preferredLogoUrl = trim((string) ($cfg['logo_url'] ?? ''));
-        } elseif (trim((string) ($cfg['offer_logo_url'] ?? '')) !== '') {
-            // If an explicit custom offer logo was uploaded, honor it
-            $preferredLogoUrl = trim((string) $cfg['offer_logo_url']);
-        }
+        $preferredLogoUrl = match ($logoMode) {
+            'branding_logo' => $brandingLogoUrl,
+            'custom_upload' => $offerLogoUrl !== '' ? $offerLogoUrl : $brandingLogoUrl,
+            default => $offerLogoUrl !== '' ? $offerLogoUrl : $brandingLogoUrl,
+        };
 
         if ($preferredLogoUrl !== '' && ($cfg['offer_show_logo'] ?? '1') === '1') {
             $rel = ltrim(str_replace('/storage/', '', $preferredLogoUrl), '/');
             $candidates = [
                 storage_path('app/public/' . $rel),
+                public_path('storage/' . $rel),
                 storage_path('app/branding_backup/' . basename($rel)),
                 public_path(ltrim($preferredLogoUrl, '/')),
             ];
@@ -280,9 +279,7 @@ class OfferLetterDocumentService
             }
         }
 
-        $resolvedLogoSrc = $logoAbsolutePath !== ''
-            ? $logoAbsolutePath
-            : OfferLetterFormattingHelper::defaultCrimsonBadgeDataUri((string) ($cfg['offer_heading_color'] ?? '#980000'));
+        $resolvedLogoSrc = OfferLetterFormattingHelper::fileToDataUri($logoAbsolutePath);
 
         $signUrl = url('/offer/sign/' . ($record['sign_token'] ?? $record['uuid']));
 

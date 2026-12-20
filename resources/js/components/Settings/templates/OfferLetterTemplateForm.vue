@@ -20,7 +20,7 @@ const props = defineProps<{
 
 const form = useForm({
     offer_show_logo: props.settings.offer_show_logo ?? "1",
-    offer_logo_mode: props.settings.offer_logo_mode ?? "crimson_badge",
+    offer_logo_mode: props.settings.offer_logo_mode ?? "auto",
     offer_logo_alignment: props.settings.offer_logo_alignment ?? "center",
     offer_heading_color: props.settings.offer_heading_color ?? "#980000",
     offer_logo_height: props.settings.offer_logo_height ?? "66",

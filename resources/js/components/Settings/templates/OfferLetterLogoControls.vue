@@ -10,15 +10,14 @@ const props = defineProps<{
 
 const localPreviewUrl = ref<string>("");
 
-const activeUploadedUrl = computed(() => {
-    if (localPreviewUrl.value) return localPreviewUrl.value;
-    if (props.form.offer_logo_mode === "branding_logo") {
+const activeLogoPreview = computed(() => {
+    if (localPreviewUrl.value) {
+        return localPreviewUrl.value;
+    }
+    if (props.form.remove_offer_logo || props.form.offer_logo_mode === "branding_logo") {
         return props.settings.logo_url || "";
     }
-    if (props.form.offer_logo_mode === "custom_upload") {
-        return props.settings.offer_logo_url || props.settings.logo_url || "";
-    }
-    return "";
+    return props.settings.offer_logo_url || props.settings.logo_url || "";
 });
 
 const onFileSelected = (event: Event): void => {
@@ -52,9 +51,9 @@ const onFileSelected = (event: Event): void => {
                     v-model="form.offer_logo_mode"
                     class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium"
                 >
-                    <option value="crimson_badge">Original Crimson Noor Badge (Exact PDF Match)</option>
-                    <option value="custom_upload">Custom Uploaded Offer Letter Logo</option>
-                    <option value="branding_logo">Global Branding &amp; Theme Logo</option>
+                    <option value="auto">Auto (Offer Letter Upload → Branding Logo)</option>
+                    <option value="branding_logo">Branding &amp; Theme Logo Only</option>
+                    <option value="custom_upload">Offer Letter Uploaded Logo</option>
                 </select>
             </div>
             <div>
@@ -69,39 +68,36 @@ const onFileSelected = (event: Event): void => {
                 </select>
             </div>
             <div>
-                <Label>Logo H (px)</Label>
+                <Label>Logo Max H (px)</Label>
                 <Input v-model="form.offer_logo_height" type="number" class="mt-1" />
             </div>
             <div>
-                <Label>Logo W (px)</Label>
+                <Label>Logo Max W (px)</Label>
                 <Input v-model="form.offer_logo_width" type="number" class="mt-1" />
             </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center border-t pt-3">
-            <div class="md:col-span-3">
-                <Label>Badge Color</Label>
-                <div class="mt-1 flex items-center gap-1.5">
-                    <input v-model="form.offer_heading_color" type="color" class="h-8 w-10 rounded border" />
-                    <Input v-model="form.offer_heading_color" class="font-mono text-xs" />
-                </div>
-            </div>
-            <div class="md:col-span-6">
-                <Label class="font-semibold">Upload Custom Offer Letter Logo (PNG / JPG / SVG)</Label>
+            <div class="md:col-span-7">
+                <Label class="font-semibold">Upload Dedicated Offer Letter Logo (Optional — defaults to Branding Logo)</Label>
                 <input
                     type="file"
-                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    accept="image/png,image/jpeg,image/webp"
                     class="mt-1 block w-full text-xs text-slate-600 file:mr-3 file:rounded file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-slate-700"
                     @change="onFileSelected"
                 />
+                <p class="mt-1 text-[11px] text-slate-500">
+                    Uses your Branding logo automatically, or upload a dedicated Offer Letter PNG/JPG here (e.g. your red rounded Noor badge).
+                </p>
             </div>
-            <div class="md:col-span-3 flex flex-wrap items-center justify-end gap-2">
-                <div v-if="activeUploadedUrl" class="rounded border bg-white p-1">
-                    <img :src="activeUploadedUrl" alt="Offer Logo" class="max-h-11 max-w-[140px] object-contain" />
+            <div class="md:col-span-5 flex flex-wrap items-center justify-end gap-3">
+                <div v-if="activeLogoPreview" class="rounded border bg-white p-1.5 shadow-xs">
+                    <img :src="activeLogoPreview" alt="Active Logo" class="max-h-12 max-w-[160px] object-contain" />
                 </div>
-                <label v-if="settings.offer_logo_url" class="flex items-center gap-1 text-[11px] text-rose-700 font-medium cursor-pointer">
+                <span v-else class="text-[11px] text-slate-400 italic">No Branding/Offer logo uploaded yet</span>
+                <label v-if="settings.offer_logo_url" class="flex items-center gap-1 text-xs text-rose-700 font-medium cursor-pointer">
                     <input v-model="form.remove_offer_logo" type="checkbox" />
-                    Clear Upload
+                    Revert to Branding Logo
                 </label>
             </div>
         </div>
