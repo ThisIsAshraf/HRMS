@@ -2362,9 +2362,13 @@ class EmployeeController extends Controller
             ]);
         }
 
+        $trimmedVal = trim($value);
+        if (preg_match('/^\+?(\d+)\.0+$/', $trimmedVal, $m)) {
+            $trimmedVal = (str_starts_with($trimmedVal, '+') ? '+' : '') . $m[1];
+        }
         $normalizedVal = in_array($code, ['work_email', 'personal_email'], true)
-            ? strtolower(trim($value))
-            : trim($value);
+            ? strtolower($trimmedVal)
+            : $trimmedVal;
 
         DB::table('person_contact_details')->updateOrInsert(
             [

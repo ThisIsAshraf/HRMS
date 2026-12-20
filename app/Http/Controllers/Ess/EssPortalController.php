@@ -366,7 +366,7 @@ class EssPortalController extends Controller
                 $validated,
                 [
                     'Personal Email' => (string) ($validated['personal_email'] ?? ''),
-                    'Mobile Phone' => (string) ($validated['phone'] ?? ''),
+                    'Mobile Phone' => preg_replace('/^(\d+)\.0+$/', '$1', trim((string) ($validated['phone'] ?? ''))) ?? '',
                     'Present Address' => trim(((string) ($validated['present_address'] ?? '')) . ' ' . ((string) ($validated['present_city'] ?? ''))),
                     'Permanent Address' => trim(((string) ($validated['permanent_address'] ?? '')) . ' ' . ((string) ($validated['permanent_city'] ?? ''))),
                 ],
@@ -445,7 +445,7 @@ class EssPortalController extends Controller
             'Marital Status' => (string) ($validated['marital_status'] ?? ''),
             'Blood Group' => (string) ($validated['blood_group'] ?? ''),
             'Personal Email' => (string) ($validated['personal_email'] ?? ''),
-            'Mobile Phone' => (string) ($validated['phone'] ?? ''),
+            'Mobile Phone' => preg_replace('/^(\d+)\.0+$/', '$1', trim((string) ($validated['phone'] ?? ''))) ?? '',
             'Present Address' => trim(((string) ($validated['present_address'] ?? '')) . ' ' . ((string) ($validated['present_city'] ?? ''))),
             'Permanent Address' => trim(((string) ($validated['permanent_address'] ?? '')) . ' ' . ((string) ($validated['permanent_city'] ?? ''))),
         ]);

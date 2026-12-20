@@ -73,15 +73,17 @@ class EmployeeLifecycleService
             if (! empty($payload['work_email'])) {
                 $workEmailTypeId = (int) DB::table('contact_types')->where('code', 'work_email')->value('id');
                 if ($workEmailTypeId > 0) {
+                    if (! DB::table('person_contact_details')->where('person_id', $person->id)->where('contact_type_id', $workEmailTypeId)->whereRaw('LOWER(TRIM(value)) = ?', [strtolower(trim((string) $payload['work_email']))])->exists()) {
                     DB::table('person_contact_details')->insert([
                         'person_id' => $person->id,
                         'contact_type_id' => $workEmailTypeId,
-                        'value' => (string) $payload['work_email'],
+                        'value' => strtolower(trim((string) $payload['work_email'])),
                         'is_primary' => true,
                         'is_verified' => true,
                         'created_at' => now('UTC'),
                         'updated_at' => now('UTC'),
                     ]);
+                    }
                 }
             }
 
