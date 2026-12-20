@@ -303,26 +303,45 @@ class AuditController extends Controller
 
         $validated = $request->validate([
             'dataset' => ['required', 'in:audit,login,security,access'],
-            'ids' => ['required', 'array', 'min:1'],
+            'mode' => ['nullable', 'in:selected,older_30_days,older_90_days,all'],
+            'ids' => ['nullable', 'array'],
             'ids.*' => ['integer', 'min:1'],
         ]);
 
-        $table = match ($validated['dataset']) {
-            'login' => 'login_logs',
-            'security' => 'security_events',
-            'access' => 'data_access_logs',
-            default => 'audit_logs',
+        $mode = $validated['mode'] ?? 'selected';
+        [$table, $dateColumn] = match ($validated['dataset']) {
+            'login' => ['login_logs', 'logged_at'],
+            'security' => ['security_events', 'occurred_at'],
+            'access' => ['data_access_logs', 'accessed_at'],
+            default => ['audit_logs', 'occurred_at'],
         };
 
-        $deletedCount = DB::table($table)->whereIn('id', $validated['ids'])->delete();
+        $query = DB::table($table);
+        $ids = array_values(array_unique(array_map('intval', $validated['ids'] ?? [])));
+
+        if ($mode === 'older_30_days') {
+            $query->where($dateColumn, '<', now('UTC')->subDays(30));
+        } elseif ($mode === 'older_90_days') {
+            $query->where($dateColumn, '<', now('UTC')->subDays(90));
+        } elseif ($mode === 'all') {
+            // Purge all rows in selected dataset
+        } else {
+            if ($ids === []) {
+                return redirect()->back()->with('error', 'Select at least one log entry or choose a purge scope.');
+            }
+            $query->whereIn('id', $ids);
+        }
+
+        $deletedCount = $query->delete();
 
         $this->securityAudit->recordSecurityEvent($user->id, 'audit_logs.deleted', 'critical', [
             'dataset' => $validated['dataset'],
+            'mode' => $mode,
             'deleted_count' => $deletedCount,
-            'ids' => $validated['ids'],
+            'ids' => $mode === 'selected' ? $ids : [],
         ]);
 
-        return redirect()->back()->with('success', "Deleted {$deletedCount} {$validated['dataset']} log record(s).");
+        return redirect()->back()->with('success', "Deleted {$deletedCount} {$validated['dataset']} log record(s) ({$mode}).");
     }
 
     public function storeRetentionPolicy(Request $request): RedirectResponse
