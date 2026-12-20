@@ -34,10 +34,17 @@ class ReportingService
 
     /**
      * @param  array<int, string>|null  $selectedColumns
+     * @param  array<string, string>  $filters
      * @return array<int, array<string, mixed>>
      */
-    public function runDataset(User $user, string $dataset, ?int $filterEntityId = null, string $search = '', ?array $selectedColumns = null): array
-    {
+    public function runDataset(
+        User $user,
+        string $dataset,
+        ?int $filterEntityId = null,
+        string $search = '',
+        ?array $selectedColumns = null,
+        array $filters = [],
+    ): array {
         $isManagerOnly = $this->scopeService->isManagerOnly($user);
         $managedIds = $isManagerOnly ? $this->scopeService->managedEmploymentIds($user) : [];
         $allowedEntityIds = $isManagerOnly ? null : $this->scopeService->allowedLegalEntityIds($user);
@@ -283,6 +290,43 @@ class ReportingService
             default => throw new InvalidArgumentException("Unsupported report dataset: {$dataset}"),
         };
 
+        $branchFilter = strtolower(trim((string) ($filters['branch'] ?? '')));
+        $deptFilter = strtolower(trim((string) ($filters['department'] ?? '')));
+        $statusFilter = strtolower(trim((string) ($filters['status'] ?? '')));
+        $dateFrom = trim((string) ($filters['date_from'] ?? ''));
+        $dateTo = trim((string) ($filters['date_to'] ?? ''));
+
+        if ($branchFilter !== '' || $deptFilter !== '' || $statusFilter !== '' || $dateFrom !== '' || $dateTo !== '') {
+            $rows = array_values(array_filter($rows, static function (array $row) use ($branchFilter, $deptFilter, $statusFilter, $dateFrom, $dateTo): bool {
+                $flat = strtolower(implode(' ', array_map(static fn ($v): string => (string) ($v ?? ''), $row)));
+                if ($branchFilter !== '' && ! str_contains($flat, $branchFilter)) {
+                    return false;
+                }
+                if ($deptFilter !== '' && ! str_contains($flat, $deptFilter)) {
+                    return false;
+                }
+                if ($statusFilter !== '' && ! str_contains($flat, $statusFilter)) {
+                    return false;
+                }
+                if ($dateFrom !== '' || $dateTo !== '') {
+                    foreach ($row as $v) {
+                        if (is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}/', $v) === 1) {
+                            $d = substr($v, 0, 10);
+                            if ($dateFrom !== '' && $d < $dateFrom) {
+                                return false;
+                            }
+                            if ($dateTo !== '' && $d > $dateTo) {
+                                return false;
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                return true;
+            }));
+        }
+
         $needle = strtolower(trim($search));
         if ($needle !== '') {
             $rows = array_values(array_filter($rows, static function (array $row) use ($needle): bool {
@@ -314,10 +358,17 @@ class ReportingService
 
     /**
      * @param  array<int, string>|null  $selectedColumns
+     * @param  array<string, string>  $filters
      */
-    public function exportCsv(User $user, string $dataset, ?int $filterEntityId = null, string $search = '', ?array $selectedColumns = null): StreamedResponse
-    {
-        $rows = $this->runDataset($user, $dataset, $filterEntityId, $search, $selectedColumns);
+    public function exportCsv(
+        User $user,
+        string $dataset,
+        ?int $filterEntityId = null,
+        string $search = '',
+        ?array $selectedColumns = null,
+        array $filters = [],
+    ): StreamedResponse {
+        $rows = $this->runDataset($user, $dataset, $filterEntityId, $search, $selectedColumns, $filters);
 
         $this->securityAudit->recordSensitiveDataAccess($user->id, null, "report_{$dataset}", null, 'export_csv');
         $filename = sprintf('hrms-%s-%s.csv', $dataset, now('UTC')->format('Ymd-His'));
@@ -344,10 +395,17 @@ class ReportingService
      * Export Excel SpreadsheetML (.xls) compatible natively with Microsoft Excel & LibreOffice.
      *
      * @param  array<int, string>|null  $selectedColumns
+     * @param  array<string, string>  $filters
      */
-    public function exportExcel(User $user, string $dataset, ?int $filterEntityId = null, string $search = '', ?array $selectedColumns = null): StreamedResponse
-    {
-        $rows = $this->runDataset($user, $dataset, $filterEntityId, $search, $selectedColumns);
+    public function exportExcel(
+        User $user,
+        string $dataset,
+        ?int $filterEntityId = null,
+        string $search = '',
+        ?array $selectedColumns = null,
+        array $filters = [],
+    ): StreamedResponse {
+        $rows = $this->runDataset($user, $dataset, $filterEntityId, $search, $selectedColumns, $filters);
 
         $this->securityAudit->recordSensitiveDataAccess($user->id, null, "report_{$dataset}", null, 'export_excel');
         $filename = sprintf('hrms-%s-%s.xls', $dataset, now('UTC')->format('Ymd-His'));
@@ -384,16 +442,28 @@ class ReportingService
 
     /**
      * @param  array<int, string>  $columns
+     * @param  array<string, mixed>  $filters
+     * @param  array<string, mixed>  $sorting
      */
-    public function saveReportTemplate(User $user, string $name, string $dataset, array $columns): string
-    {
+    public function saveReportTemplate(
+        User $user,
+        string $name,
+        string $dataset,
+        array $columns,
+        ?int $legalEntityId = null,
+        array $filters = [],
+        array $sorting = [],
+    ): string {
         $uuid = (string) Str::uuid();
         DB::table('saved_reports')->insert([
             'uuid' => $uuid,
             'created_by_user_id' => $user->id,
+            'legal_entity_id' => $legalEntityId,
             'name' => $name,
             'base_dataset' => $dataset,
             'selected_columns' => json_encode($columns),
+            'filters' => $filters !== [] ? json_encode($filters) : null,
+            'sorting' => $sorting !== [] ? json_encode($sorting) : null,
             'is_shared' => true,
             'created_at' => now('UTC'),
             'updated_at' => now('UTC'),

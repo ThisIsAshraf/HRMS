@@ -50,66 +50,32 @@ class ReportingController extends Controller
         $colsParam = (string) $request->query('columns', '');
         $selectedColumns = $colsParam !== '' ? array_values(array_filter(explode(',', $colsParam))) : null;
 
+        $granularFilters = [
+            'branch' => $branchFilter,
+            'department' => $deptFilter,
+            'status' => $statusFilter,
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+        ];
+
         $allUnfiltered = $this->reportingService->runDataset($user, $dataset, $filterEntityId, '', null);
         $defaultDatasetColumns = [
-            'employees' => ['employee_number', 'first_name', 'last_name', 'primary_email', 'legal_entity', 'branch', 'department', 'position', 'status', 'hire_date'],
-            'payroll' => ['run_number', 'payslip_number', 'employee_number', 'first_name', 'legal_entity', 'currency_code', 'basic_amount', 'gross_amount', 'tax_amount', 'net_pay_amount', 'status'],
-            'leave_balances' => ['employee_number', 'first_name', 'leave_type', 'leave_year', 'entitled_days', 'carried_forward_days', 'used_days', 'available_balance_days'],
-            'leave_history' => ['employee_number', 'first_name', 'leave_type', 'start_date', 'end_date', 'total_days', 'status'],
-            'attendance' => ['employee_number', 'first_name', 'work_date', 'status', 'worked_minutes', 'late_minutes', 'overtime_minutes'],
-            'recruitment' => ['requisition_code', 'opening_title', 'first_name', 'last_name', 'primary_email', 'stage_name', 'status'],
-            'performance' => ['employee_number', 'first_name', 'cycle_name', 'self_rating', 'manager_rating', 'final_rating', 'status'],
-            'training' => ['employee_number', 'first_name', 'course_code', 'course_title', 'status', 'completed_at'],
-            'expenses' => ['claim_number', 'employee_number', 'first_name', 'title', 'currency_code', 'total_claimed_amount', 'total_approved_amount', 'status'],
-            'documents' => ['employee_number', 'first_name', 'document_type', 'document_number', 'expiry_date', 'verification_status'],
+            'employees' => ['employee_number', 'first_name', 'last_name', 'gender', 'legal_entity', 'country', 'branch', 'department', 'status', 'hire_date', 'work_timezone'],
+            'payroll_summary' => ['run_number', 'legal_entity', 'period', 'currency', 'total_gross_amount', 'total_deductions_amount', 'total_net_amount', 'total_employer_cost_amount', 'status'],
+            'leave_balances' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'leave_type', 'leave_year', 'entitled_days', 'carried_forward_days', 'used_days', 'available_balance_days'],
+            'absences' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'leave_type', 'start_date', 'end_date', 'total_days', 'status'],
+            'attendance' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'work_date', 'status', 'worked_minutes', 'late_minutes', 'overtime_minutes'],
+            'recruitment' => ['legal_entity', 'opening', 'first_name', 'last_name', 'primary_email', 'stage', 'status'],
+            'performance' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'cycle', 'self_rating', 'manager_rating', 'final_rating', 'status'],
+            'training' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'certification_name', 'issuing_authority', 'issued_date', 'expiry_date'],
+            'expenses' => ['claim_number', 'employee_number', 'first_name', 'legal_entity', 'title', 'currency', 'total_claimed_amount', 'total_approved_amount', 'status'],
+            'documents_expiry' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'document_type', 'title', 'expiry_date'],
         ];
         $availableColumns = $allUnfiltered !== []
             ? array_keys($allUnfiltered[0])
             : ($defaultDatasetColumns[$dataset] ?? ['id', 'code', 'name', 'status']);
-        $filteredRows = $this->reportingService->runDataset($user, $dataset, $filterEntityId, $search, null);
 
-        // Apply extra granular filters (branch, department, status, date range) in-memory cleanly across all 10 datasets
-        $filteredRows = array_values(array_filter($filteredRows, static function (array $row) use ($branchFilter, $deptFilter, $statusFilter, $dateFrom, $dateTo): bool {
-            $flat = strtolower(implode(' ', array_map(static fn ($v): string => (string) ($v ?? ''), $row)));
-            if ($branchFilter !== '' && ! str_contains($flat, strtolower($branchFilter))) {
-                return false;
-            }
-            if ($deptFilter !== '' && ! str_contains($flat, strtolower($deptFilter))) {
-                return false;
-            }
-            if ($statusFilter !== '' && ! str_contains($flat, strtolower($statusFilter))) {
-                return false;
-            }
-            if ($dateFrom !== '' || $dateTo !== '') {
-                foreach ($row as $k => $v) {
-                    if (is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}/', $v) === 1) {
-                        $d = substr($v, 0, 10);
-                        if ($dateFrom !== '' && $d < $dateFrom) {
-                            return false;
-                        }
-                        if ($dateTo !== '' && $d > $dateTo) {
-                            return false;
-                        }
-                        break;
-                    }
-                }
-            }
-
-            return true;
-        }));
-
-        if ($selectedColumns !== null && $selectedColumns !== []) {
-            $filteredRows = array_map(static function (array $row) use ($selectedColumns): array {
-                $out = [];
-                foreach ($selectedColumns as $col) {
-                    if (array_key_exists($col, $row)) {
-                        $out[$col] = $row[$col];
-                    }
-                }
-
-                return $out !== [] ? $out : $row;
-            }, $filteredRows);
-        }
+        $filteredRows = $this->reportingService->runDataset($user, $dataset, $filterEntityId, $search, $selectedColumns, $granularFilters);
 
         $requestedPerPage = (int) $request->query('per_page', $this->settingsService->perPage());
         $perPage = max(5, min(100, $requestedPerPage));
@@ -184,6 +150,22 @@ class ReportingController extends Controller
             ->where('employee_compensations.status', 'active')
             ->sum('employee_compensations.gross_salary_amount');
 
+        $savedReports = DB::table('saved_reports')
+            ->where(function ($q) use ($user, $allowedEntityIds): void {
+                $q->where('created_by_user_id', $user->id)
+                    ->orWhere(function ($shared) use ($allowedEntityIds): void {
+                        $shared->where('is_shared', true);
+                        if ($allowedEntityIds !== null) {
+                            $shared->where(function ($entityScope) use ($allowedEntityIds): void {
+                                $entityScope->whereNull('legal_entity_id')
+                                    ->orWhereIn('legal_entity_id', $allowedEntityIds);
+                            });
+                        }
+                    });
+            })
+            ->orderByDesc('id')
+            ->get();
+
         $cfg = $this->settingsService->allSettings();
 
         return Inertia::render('Reporting/Index', [
@@ -193,6 +175,7 @@ class ReportingController extends Controller
             'selectedColumns' => $selectedColumns ?? $availableColumns,
             'perPage' => $perPage,
             'baseCurrency' => (string) ($cfg['base_reporting_currency'] ?? 'USD'),
+            'compensationNote' => $monthlyPayrollTotal <= 0 ? 'Unconverted / pending compensation records' : 'Active compensation sum (pre-FX)',
             'filters' => [
                 'legal_entity_id' => $filterEntityId ?? '',
                 'branch' => $branchFilter,
@@ -217,7 +200,7 @@ class ReportingController extends Controller
                 ->select(['id', 'code', 'name'])
                 ->get(),
             'paginatedRows' => $paginator,
-            'savedReports' => DB::table('saved_reports')->orderByDesc('id')->get(),
+            'savedReports' => $savedReports,
             'headcountByCountry' => $headcountByCountry,
             'departmentBreakdown' => $departmentBreakdown,
             'demographics' => $demographics,
@@ -242,8 +225,15 @@ class ReportingController extends Controller
         $search = (string) $request->query('search', '');
         $colsParam = (string) $request->query('columns', '');
         $selectedColumns = $colsParam !== '' ? array_values(array_filter(explode(',', $colsParam))) : null;
+        $filters = [
+            'branch' => (string) $request->query('branch', ''),
+            'department' => (string) $request->query('department', ''),
+            'status' => (string) $request->query('status', ''),
+            'date_from' => (string) $request->query('date_from', ''),
+            'date_to' => (string) $request->query('date_to', ''),
+        ];
 
-        return $this->reportingService->exportCsv($user, $dataset, $filterEntityId, $search, $selectedColumns);
+        return $this->reportingService->exportCsv($user, $dataset, $filterEntityId, $search, $selectedColumns, $filters);
     }
 
     public function exportExcel(Request $request, string $dataset): StreamedResponse
@@ -256,8 +246,15 @@ class ReportingController extends Controller
         $search = (string) $request->query('search', '');
         $colsParam = (string) $request->query('columns', '');
         $selectedColumns = $colsParam !== '' ? array_values(array_filter(explode(',', $colsParam))) : null;
+        $filters = [
+            'branch' => (string) $request->query('branch', ''),
+            'department' => (string) $request->query('department', ''),
+            'status' => (string) $request->query('status', ''),
+            'date_from' => (string) $request->query('date_from', ''),
+            'date_to' => (string) $request->query('date_to', ''),
+        ];
 
-        return $this->reportingService->exportExcel($user, $dataset, $filterEntityId, $search, $selectedColumns);
+        return $this->reportingService->exportExcel($user, $dataset, $filterEntityId, $search, $selectedColumns, $filters);
     }
 
     public function storeTemplate(Request $request): RedirectResponse
@@ -270,13 +267,24 @@ class ReportingController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'base_dataset' => ['required', 'string'],
             'selected_columns' => ['nullable', 'array'],
+            'legal_entity_id' => ['nullable', 'integer'],
+            'filters' => ['nullable', 'array'],
+            'sorting' => ['nullable', 'array'],
         ]);
+
+        $legalEntityId = isset($validated['legal_entity_id']) ? (int) $validated['legal_entity_id'] : null;
+        if ($legalEntityId !== null && $legalEntityId > 0) {
+            $this->scopeService->authorizeLegalEntity($user, $legalEntityId, 'report_template_save');
+        }
 
         $this->reportingService->saveReportTemplate(
             $user,
             $validated['name'],
             $validated['base_dataset'],
-            $validated['selected_columns'] ?? ['*']
+            $validated['selected_columns'] ?? ['*'],
+            $legalEntityId > 0 ? $legalEntityId : null,
+            $validated['filters'] ?? [],
+            $validated['sorting'] ?? [],
         );
 
         return redirect()->back()->with('success', 'Custom report definition saved.');
@@ -287,6 +295,20 @@ class ReportingController extends Controller
         /** @var User $user */
         $user = $request->user();
         $this->scopeService->authorizePermission($user, 'reports.view');
+
+        $template = DB::table('saved_reports')->where('id', $id)->first();
+        if ($template === null) {
+            return redirect()->back()->with('error', 'Saved report template not found.');
+        }
+
+        $isOwner = (int) $template->created_by_user_id === (int) $user->id;
+        $hasGlobal = $this->scopeService->hasGlobalScope($user);
+        $entityAllowed = $template->legal_entity_id === null
+            || $this->scopeService->canAccessLegalEntity($user, (int) $template->legal_entity_id);
+
+        if (! $isOwner && ! ($hasGlobal && $entityAllowed)) {
+            abort(403, 'You are not authorized to delete this saved report template.');
+        }
 
         DB::table('saved_reports')->where('id', $id)->delete();
 

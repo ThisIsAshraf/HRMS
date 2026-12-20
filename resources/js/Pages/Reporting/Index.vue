@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import AnalyticsChartsTab from '@/Pages/Reporting/AnalyticsChartsTab.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,6 +16,7 @@ const props = defineProps<{
     selectedColumns: string[];
     perPage?: number;
     baseCurrency?: string;
+    compensationNote?: string;
     filters: {
         legal_entity_id: number | string;
         branch?: string;
@@ -119,32 +121,47 @@ const resetFilters = (): void => {
     router.get(`/reports?dataset=${selectedDataset.value}`);
 };
 
+const handleDrillDown = (payload: { department?: string; search?: string }): void => {
+    if (payload.department) deptFilter.value = payload.department;
+    if (payload.search) searchFilter.value = payload.search;
+    activeSubTab.value = 'register';
+    applyFilters();
+};
+
 const templateForm = useForm({
     name: '',
     base_dataset: props.activeDataset,
     selected_columns: checkedCols.value,
+    legal_entity_id: entityFilter.value || null,
+    filters: {} as Record<string, string>,
 });
 
 const saveTemplate = (): void => {
     templateForm.base_dataset = selectedDataset.value;
     templateForm.selected_columns = checkedCols.value;
+    templateForm.legal_entity_id = entityFilter.value ? Number(entityFilter.value) : null;
+    templateForm.filters = {
+        branch: branchFilter.value,
+        department: deptFilter.value,
+        status: statusFilter.value,
+        date_from: dateFromFilter.value,
+        date_to: dateToFilter.value,
+        search: searchFilter.value,
+    };
     templateForm.post('/reports/templates', { onSuccess: () => templateForm.reset('name') });
 };
 
 const printReport = (): void => {
     window.print();
 };
-
-const maxCountryHeadcount = computed(() => Math.max(1, ...props.headcountByCountry.map((x) => Number(x.headcount))));
-const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown.map((x) => Number(x.staff_count))));
 </script>
 
 <template>
     <AppLayout>
         <div class="space-y-5">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">HR Reports & Workforce Analytics</h1>
-                <p class="text-sm text-slate-500">Multi-country filtered reports, dynamic column builder, management summaries, and instant Excel (.xls), CSV & PDF exports.</p>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">HR Reports &amp; Workforce Analytics</h1>
+                <p class="text-sm text-slate-500">Multi-country filtered reports, dynamic column builder, management summaries, and instant Excel (.xls), CSV &amp; PDF exports.</p>
             </div>
 
             <!-- 5 Color-Bordered Top KPI Cards -->
@@ -171,7 +188,7 @@ const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown
                 <div class="rounded-xl border-2 border-cyan-500 bg-white p-4 shadow-2xs">
                     <p class="text-xs font-medium text-slate-500">Active Monthly Gross</p>
                     <p class="mt-1 text-xl font-bold text-slate-900">{{ baseCurrency || 'USD' }} {{ kpis?.monthly_payroll_total ?? '0.00' }}</p>
-                    <p class="text-[11px] text-slate-400">Across scoped entities</p>
+                    <p class="text-[11px] text-slate-400">{{ compensationNote || 'Across scoped entities' }}</p>
                 </div>
             </div>
 
@@ -241,7 +258,7 @@ const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown
                                 :class="showGranularPanel ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700 hover:bg-slate-50'"
                                 @click="showGranularPanel = !showGranularPanel"
                             >
-                                Granular Filters & Saved Templates ({{ savedReports.length }})
+                                Granular Filters &amp; Saved Templates ({{ savedReports.length }})
                             </button>
                         </div>
 
@@ -303,7 +320,7 @@ const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown
                 </CardContent>
             </Card>
 
-            <!-- Sub-View Navigation Tabs (Register, Management Summary, Charts, Dept Summary, Country Summary) -->
+            <!-- Sub-View Navigation Tabs -->
             <div class="flex flex-wrap gap-1.5 border-b pb-2 text-xs">
                 <button
                     type="button"
@@ -311,7 +328,7 @@ const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown
                     :class="activeSubTab === 'register' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 hover:bg-slate-50'"
                     @click="activeSubTab = 'register'"
                 >
-                    Report Register & Exports ({{ paginatedRows.total }})
+                    Report Register &amp; Exports ({{ paginatedRows.total }})
                 </button>
                 <button
                     type="button"
@@ -327,7 +344,7 @@ const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown
                     :class="activeSubTab === 'charts' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 hover:bg-slate-50'"
                     @click="activeSubTab = 'charts'"
                 >
-                    Visual Analytics & Charts
+                    Visual Analytics &amp; Charts
                 </button>
                 <button
                     type="button"
@@ -343,7 +360,7 @@ const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown
                     :class="activeSubTab === 'countries' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 hover:bg-slate-50'"
                     @click="activeSubTab = 'countries'"
                 >
-                    Country & Entity Summary ({{ headcountByCountry.length }})
+                    Country &amp; Entity Summary ({{ headcountByCountry.length }})
                 </button>
             </div>
 
@@ -417,7 +434,7 @@ const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown
 
             <!-- SUB-TAB 2: MANAGEMENT SUMMARY -->
             <Card v-if="activeSubTab === 'summary'">
-                <CardHeader><CardTitle class="text-base">Executive Management Summary (Workforce, Retention & Payroll)</CardTitle></CardHeader>
+                <CardHeader><CardTitle class="text-base">Executive Management Summary (Workforce, Retention &amp; Payroll)</CardTitle></CardHeader>
                 <CardContent class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                     <div class="p-4 rounded-lg border bg-slate-50 space-y-2">
                         <p class="font-bold text-sm text-slate-900">Workforce Stability</p>
@@ -440,37 +457,14 @@ const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown
             </Card>
 
             <!-- SUB-TAB 3: VISUAL ANALYTICS & CHARTS -->
-            <div v-if="activeSubTab === 'charts'" class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Headcount by Country & Entity</CardTitle></CardHeader>
-                    <CardContent class="space-y-3">
-                        <div v-for="hc in headcountByCountry" :key="hc.entity_code" class="space-y-1">
-                            <div class="flex justify-between font-medium">
-                                <span>{{ hc.country_name }} ({{ hc.entity_code }})</span>
-                                <span>{{ hc.headcount }} staff</span>
-                            </div>
-                            <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                                <div class="h-full bg-blue-600 rounded-full" :style="{ width: `${Math.round((Number(hc.headcount) / maxCountryHeadcount) * 100)}%` }" />
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader><CardTitle class="text-base">Department Workforce Distribution</CardTitle></CardHeader>
-                    <CardContent class="space-y-3">
-                        <div v-for="d in departmentBreakdown" :key="d.department_name" class="space-y-1">
-                            <div class="flex justify-between font-medium">
-                                <span>{{ d.department_name }}</span>
-                                <span>{{ d.staff_count }} staff</span>
-                            </div>
-                            <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                                <div class="h-full bg-emerald-600 rounded-full" :style="{ width: `${Math.round((Number(d.staff_count) / maxDeptHeadcount) * 100)}%` }" />
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
+            <AnalyticsChartsTab
+                v-if="activeSubTab === 'charts'"
+                :headcount-by-country="headcountByCountry"
+                :department-breakdown="departmentBreakdown"
+                :demographics="demographics"
+                :recruitment-analytics="recruitmentAnalytics"
+                @drill-down="handleDrillDown"
+            />
 
             <!-- SUB-TAB 4: DEPARTMENT SUMMARY -->
             <Card v-if="activeSubTab === 'departments'">
@@ -497,7 +491,7 @@ const maxDeptHeadcount = computed(() => Math.max(1, ...props.departmentBreakdown
 
             <!-- SUB-TAB 5: COUNTRY & ENTITY SUMMARY -->
             <Card v-if="activeSubTab === 'countries'">
-                <CardHeader><CardTitle class="text-base">Country & Legal Entity Headcount Summary ({{ headcountByCountry.length }})</CardTitle></CardHeader>
+                <CardHeader><CardTitle class="text-base">Country &amp; Legal Entity Headcount Summary ({{ headcountByCountry.length }})</CardTitle></CardHeader>
                 <CardContent class="overflow-x-auto">
                     <table class="w-full text-xs text-left">
                         <thead class="border-b bg-slate-50 text-slate-600">
