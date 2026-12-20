@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { useForm } from "@inertiajs/vue3";
 import OfferLetterPreviewPane from "@/components/Settings/templates/OfferLetterPreviewPane.vue";
+import OfferLetterLogoControls from "@/components/Settings/templates/OfferLetterLogoControls.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,7 +23,9 @@ const form = useForm({
     offer_logo_alignment: props.settings.offer_logo_alignment ?? "center",
     offer_heading_color: props.settings.offer_heading_color ?? "#8b0000",
     offer_logo_height: props.settings.offer_logo_height ?? "54",
-    offer_logo_width: props.settings.offer_logo_width ?? "190",
+    offer_logo_width: props.settings.offer_logo_width ?? "200",
+    offer_logo_image: null as File | null,
+    remove_offer_logo: false,
     offer_body_font_family: props.settings.offer_body_font_family ?? "serif",
     offer_body_font_size: props.settings.offer_body_font_size ?? "10.5",
     offer_heading_font_family:
@@ -196,7 +199,7 @@ const placeholderHint =
         <form
             class="xl:col-span-7 space-y-5"
             @submit.prevent="
-                form.post('/administration/settings/forms/offer-letter')
+                form.post('/administration/settings/forms/offer-letter', { forceFormData: true })
             "
         >
             <Card>
@@ -224,67 +227,7 @@ const placeholderHint =
 
                 <CardContent class="pt-5 space-y-4 text-xs">
                     <!-- Logo & Color Controls -->
-                    <div
-                        class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end p-3 rounded-lg border bg-slate-50"
-                    >
-                        <label
-                            class="flex items-center gap-2 font-semibold pb-2"
-                        >
-                            <input
-                                type="checkbox"
-                                :checked="form.offer_show_logo === '1'"
-                                @change="
-                                    form.offer_show_logo = (
-                                        $event.target as HTMLInputElement
-                                    ).checked
-                                        ? '1'
-                                        : '0'
-                                "
-                            />
-                            Show Logo
-                        </label>
-                        <div>
-                            <Label>Logo Position</Label>
-                            <select
-                                v-model="form.offer_logo_alignment"
-                                class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium"
-                            >
-                                <option value="center">Center (Middle)</option>
-                                <option value="left">Left Aligned</option>
-                                <option value="right">Right Aligned</option>
-                            </select>
-                        </div>
-                        <div>
-                            <Label>Brand Accent Color</Label>
-                            <div class="mt-1 flex items-center gap-1.5">
-                                <input
-                                    v-model="form.offer_heading_color"
-                                    type="color"
-                                    class="h-8 w-10 rounded border"
-                                />
-                                <Input
-                                    v-model="form.offer_heading_color"
-                                    class="font-mono text-xs"
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <Label>Logo H (px)</Label
-                            ><Input
-                                v-model="form.offer_logo_height"
-                                type="number"
-                                class="mt-1"
-                            />
-                        </div>
-                        <div>
-                            <Label>Logo W (px)</Label
-                            ><Input
-                                v-model="form.offer_logo_width"
-                                type="number"
-                                class="mt-1"
-                            />
-                        </div>
-                    </div>
+                    <OfferLetterLogoControls :settings="settings" :form="form" />
 
                     <!-- Per-Section Font Family & Font Size Controls -->
                     <div

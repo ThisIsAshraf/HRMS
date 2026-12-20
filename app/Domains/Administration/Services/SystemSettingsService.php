@@ -26,6 +26,7 @@ class SystemSettingsService
             'login_footer' => 'Authorized Personnel Only. All activities are monitored and audited.',
             'footer_text' => 'Enterprise Multi-Country HRMS · All Rights Reserved',
             'logo_url' => '',
+            'offer_logo_url' => '',
             'show_logo' => '1',
             'logo_max_height' => '38',
             'logo_max_width' => '170',

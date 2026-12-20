@@ -20,12 +20,10 @@ final class OfferLetterFormattingHelper
             return '';
         }
 
-        // Strip trailing decimal zeros from Excel/numeric imports (e.g. 8801982401992.00)
         if (preg_match('/^\+?\d+\.0+$/', $trimmed)) {
             $trimmed = preg_replace('/\.0+$/', '', $trimmed) ?? $trimmed;
         }
 
-        // Format bare 13-digit BD numbers starting with 8801 into "+88 01..."
         if (preg_match('/^88(01\d{9})$/', $trimmed, $m)) {
             return '+88 ' . $m[1];
         }
@@ -85,7 +83,6 @@ final class OfferLetterFormattingHelper
             return $trimmed;
         }
 
-        // Strip trailing timezone labels like "(UTC)" if formatted by SystemSettingsService
         $cleaned = trim((string) preg_replace('/\s*\([A-Za-z0-9_\/+-]+\)\s*$/', '', $trimmed));
 
         try {
@@ -118,8 +115,8 @@ final class OfferLetterFormattingHelper
     }
 
     /**
-     * Normalize monthly rate string so "1000", "1000.00", "USD 1000.00/month", or "USD 350/month"
-     * renders cleanly as "USD 350/month" (preserving cents only if non-zero).
+     * Normalize monthly rate string so "10000.00", "10000.0", "USD 10000.00/month", or "USD 350/month"
+     * renders cleanly as "USD 10000/month" or "USD 350/month" (preserving non-zero cents like 350.50).
      */
     public static function formatMonthlyRate(string $raw): string
     {
@@ -128,15 +125,15 @@ final class OfferLetterFormattingHelper
             return '';
         }
 
-        // Strip ".00" before "/month" or at end of number
-        $normalized = preg_replace('/(\d)\.00(?=\b|\/)/', '$1', $trimmed) ?? $trimmed;
+        // Strip trailing .0 / .00 decimals cleanly without leaving ".0" behind
+        $normalized = preg_replace('/(\d)\.0+(?!\d)/', '$1', $trimmed) ?? $trimmed;
 
         if (preg_match('/^\d+(\.\d+)?$/', $normalized)) {
             return 'USD ' . $normalized . '/month';
         }
 
-        if (preg_match('/^[A-Z]{3}\s*\d+(\.\d+)?$/i', $normalized)) {
-            return strtoupper($normalized) . '/month';
+        if (preg_match('/^([A-Z]{3})\s*(\d+(?:\.\d+)?)$/i', $normalized, $m)) {
+            return strtoupper($m[1]) . ' ' . $m[2] . '/month';
         }
 
         return $normalized;

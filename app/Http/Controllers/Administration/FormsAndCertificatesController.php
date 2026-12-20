@@ -10,6 +10,8 @@ use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
 
 class FormsAndCertificatesController extends Controller
 {
@@ -71,8 +73,10 @@ class FormsAndCertificatesController extends Controller
             'offer_show_logo' => ['required', 'in:0,1'],
             'offer_logo_alignment' => ['required', 'in:left,center,right'],
             'offer_heading_color' => ['required', 'string', 'max:20'],
-            'offer_logo_height' => ['required', 'integer', 'min:20', 'max:160'],
-            'offer_logo_width' => ['required', 'integer', 'min:40', 'max:400'],
+            'offer_logo_height' => ['required', 'integer', 'min:20', 'max:180'],
+            'offer_logo_width' => ['required', 'integer', 'min:40', 'max:450'],
+            'offer_logo_image' => ['nullable', 'image', 'max:4096'],
+            'remove_offer_logo' => ['nullable', 'boolean'],
             'offer_body_font_family' => ['required', 'in:serif,sans,mono'],
             'offer_body_font_size' => ['required', 'numeric', 'min:8', 'max:16'],
             'offer_heading_font_family' => ['required', 'in:serif,sans,mono'],
@@ -131,19 +135,40 @@ class FormsAndCertificatesController extends Controller
             'offer_it_ack_closing' => ['required', 'string', 'max:1000'],
             'offer_default_cc' => ['nullable', 'string', 'max:500'],
             'offer_default_bcc' => ['nullable', 'string', 'max:500'],
+            'intake_enabled' => ['nullable', 'in:0,1'],
+            'intake_max_upload_kb' => ['nullable', 'integer', 'min:256', 'max:2048'],
+            'intake_require_checkbook' => ['nullable', 'in:0,1'],
+            'intake_reviewer_emails' => ['nullable', 'string', 'max:1000'],
+            'intake_custom_fields_json' => ['nullable', 'string', 'max:8000'],
             'offer_email_subject' => ['required', 'string', 'max:220'],
             'offer_email_body' => ['required', 'string', 'max:2500'],
             'offer_signed_email_subject' => ['required', 'string', 'max:220'],
             'offer_signed_email_body' => ['required', 'string', 'max:2500'],
         ]);
 
+        $skipKeys = ['offer_logo_image', 'remove_offer_logo'];
         $pairs = [];
         foreach ($validated as $k => $v) {
+            if (in_array($k, $skipKeys, true)) {
+                continue;
+            }
             $pairs[$k] = (string) ($v ?? '');
+        }
+
+        if (! empty($validated['remove_offer_logo'])) {
+            $pairs['offer_logo_url'] = '';
+        }
+
+        $offerLogo = $request->file('offer_logo_image');
+        if ($offerLogo instanceof UploadedFile) {
+            $ext = strtolower($offerLogo->getClientOriginalExtension() ?: 'png');
+            $filename = 'offer-logo-' . Str::random(8) . '.' . $ext;
+            $offerLogo->storeAs('branding', $filename, 'public');
+            $pairs['offer_logo_url'] = '/storage/branding/' . $filename;
         }
 
         $this->settingsService->upsertMany('forms_templates', $pairs);
 
-        return redirect()->back()->with('success', '4-Page Offer Letter typography, alignment, Remote IT Policy & email templates saved.');
+        return redirect()->back()->with('success', '4-Page Offer Letter logo, typography, alignment, Remote IT Policy & email templates saved.');
     }
 }

@@ -95,8 +95,8 @@ const signatureStyle = computed(() => ({
             <div class="space-y-2.5">
                 <div :class="logoAlignClass" class="pb-1">
                     <img
-                        v-if="settings.logo_url && form.offer_show_logo === '1'"
-                        :src="settings.logo_url"
+                        v-if="(settings.offer_logo_url || settings.logo_url) && form.offer_show_logo === '1'"
+                        :src="settings.offer_logo_url || settings.logo_url"
                         alt="Logo"
                         :style="{
                             maxHeight: `${form.offer_logo_height}px`,

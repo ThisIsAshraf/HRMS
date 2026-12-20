@@ -33,18 +33,19 @@ class OfferLetterDocumentService
     {
         return [
             'offer_show_logo' => '1',
+            'offer_logo_url' => '',
             'offer_logo_alignment' => 'center',
             'offer_heading_color' => '#8b0000',
-            'offer_logo_height' => '54',
-            'offer_logo_width' => '190',
+            'offer_logo_height' => '58',
+            'offer_logo_width' => '200',
             'offer_body_font_family' => 'serif',
-            'offer_body_font_size' => '10.5',
+            'offer_body_font_size' => '11',
             'offer_heading_font_family' => 'serif',
             'offer_heading_font_size' => '11.5',
             'offer_list_font_family' => 'serif',
-            'offer_list_font_size' => '10.5',
+            'offer_list_font_size' => '11',
             'offer_signature_font_family' => 'serif',
-            'offer_signature_font_size' => '10.5',
+            'offer_signature_font_size' => '11',
             'offer_confidential_label' => 'Private and Confidential',
             'offer_salutation' => 'Dear {{candidate_name}},',
             'offer_intro_p1' => 'This Contract is an agreement of the principal terms of your responsibilities and payment terms in your position as {{position}}.',
@@ -251,11 +252,22 @@ class OfferLetterDocumentService
         $cfg = array_merge($this->defaultTemplateSettings(), $this->settingsService->allSettings());
 
         $logoAbsolutePath = '';
-        if (! empty($cfg['logo_url']) && ($cfg['offer_show_logo'] ?? '1') === '1') {
-            $rel = ltrim(str_replace('/storage/', '', (string) $cfg['logo_url']), '/');
-            $candidate = storage_path('app/public/' . $rel);
-            if (file_exists($candidate)) {
-                $logoAbsolutePath = $candidate;
+        $preferredLogoUrl = trim((string) ($cfg['offer_logo_url'] ?? '')) !== ''
+            ? trim((string) $cfg['offer_logo_url'])
+            : trim((string) ($cfg['logo_url'] ?? ''));
+
+        if ($preferredLogoUrl !== '' && ($cfg['offer_show_logo'] ?? '1') === '1') {
+            $rel = ltrim(str_replace('/storage/', '', $preferredLogoUrl), '/');
+            $candidates = [
+                storage_path('app/public/' . $rel),
+                storage_path('app/branding_backup/' . basename($rel)),
+                public_path(ltrim($preferredLogoUrl, '/')),
+            ];
+            foreach ($candidates as $candidate) {
+                if (is_file($candidate)) {
+                    $logoAbsolutePath = $candidate;
+                    break;
+                }
             }
         }
 
