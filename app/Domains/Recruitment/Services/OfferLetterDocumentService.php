@@ -6,6 +6,7 @@ namespace App\Domains\Recruitment\Services;
 
 use App\Domains\Administration\Services\RuntimeMailerService;
 use App\Domains\Administration\Services\SystemSettingsService;
+use App\Domains\Recruitment\Support\OfferLetterFormattingHelper;
 use App\Mail\OfferLetterMail;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
@@ -121,14 +122,14 @@ class OfferLetterDocumentService
             'offer_number' => $offerNumber,
             'actor_user_id' => (string) $actorUserId,
             'candidate_name' => trim($payload['candidate_name']),
-            'candidate_address' => trim($payload['candidate_address']),
+            'candidate_address' => OfferLetterFormattingHelper::cleanAddress((string) $payload['candidate_address']),
             'candidate_email' => trim($payload['candidate_email']),
-            'candidate_phone' => trim($payload['candidate_phone']),
+            'candidate_phone' => OfferLetterFormattingHelper::cleanPhone((string) $payload['candidate_phone']),
             'position' => trim($payload['position']),
-            'start_date' => trim($payload['start_date']),
+            'start_date' => OfferLetterFormattingHelper::formatStartDate((string) $payload['start_date']),
             'reporting_to' => trim($payload['reporting_to']),
-            'monthly_rate' => trim($payload['monthly_rate']),
-            'offer_date' => $this->settingsService->formatDate((string) $payload['offer_date']),
+            'monthly_rate' => OfferLetterFormattingHelper::formatMonthlyRate((string) $payload['monthly_rate']),
+            'offer_date' => OfferLetterFormattingHelper::formatOfferHeaderDate((string) $payload['offer_date']),
             'signed_status' => 'pending',
             'signed_at' => '',
             'signed_print_name' => '',
@@ -206,7 +207,7 @@ class OfferLetterDocumentService
         $record['signed_status'] = 'signed';
         $record['signed_at'] = $this->settingsService->formatDateTime($signedAtUtc->toDateTimeString());
         $record['signed_print_name'] = trim($printName);
-        $record['signed_date_label'] = $this->settingsService->formatDate($signedAtUtc->toDateTimeString());
+        $record['signed_date_label'] = $signedAtUtc->format('M-d-Y');
         $record['signature_type'] = $signatureType;
         $record['signature_data'] = $signatureData;
         $record['signature_ip'] = $ipAddress;
@@ -274,15 +275,23 @@ class OfferLetterDocumentService
             }
         }
 
-        $replacements = [            '{{candidate_name}}' => (string) ($record['candidate_name'] ?? ''),
-            '{{address}}' => (string) ($record['candidate_address'] ?? ''),
+        $cleanAddress = OfferLetterFormattingHelper::cleanAddress((string) ($record['candidate_address'] ?? ''));
+        $cleanPhone = OfferLetterFormattingHelper::cleanPhone((string) ($record['candidate_phone'] ?? ''));
+        $cleanStartDate = OfferLetterFormattingHelper::formatStartDate((string) ($record['start_date'] ?? ''));
+        $cleanMonthlyRate = OfferLetterFormattingHelper::formatMonthlyRate((string) ($record['monthly_rate'] ?? ''));
+        $cleanOfferDate = OfferLetterFormattingHelper::formatOfferHeaderDate((string) ($record['offer_date'] ?? ''));
+        $cleanSignedDate = OfferLetterFormattingHelper::formatSignatureDate((string) ($record['signed_date_label'] ?? $cleanOfferDate));
+
+        $replacements = [
+            '{{candidate_name}}' => (string) ($record['candidate_name'] ?? ''),
+            '{{address}}' => $cleanAddress,
             '{{email}}' => (string) ($record['candidate_email'] ?? ''),
-            '{{phone}}' => (string) ($record['candidate_phone'] ?? ''),
+            '{{phone}}' => $cleanPhone,
             '{{position}}' => (string) ($record['position'] ?? ''),
-            '{{start_date}}' => (string) ($record['start_date'] ?? ''),
+            '{{start_date}}' => $cleanStartDate,
             '{{reporting_to}}' => (string) ($record['reporting_to'] ?? ''),
-            '{{monthly_rate}}' => (string) ($record['monthly_rate'] ?? ''),
-            '{{offer_date}}' => (string) ($record['offer_date'] ?? ''),
+            '{{monthly_rate}}' => $cleanMonthlyRate,
+            '{{offer_date}}' => $cleanOfferDate,
             '{{offer_number}}' => (string) ($record['offer_number'] ?? ''),
             '{{company_name}}' => (string) ($cfg['site_title'] ?? 'Noor Staffing Group'),
             '{{sign_url}}' => $signUrl,
@@ -305,9 +314,9 @@ class OfferLetterDocumentService
         };
 
         $mapFontCss = static fn(string $key): string => match ($key) {
-            'sans' => 'DejaVu Sans, Helvetica, Arial, sans-serif',
-            'mono' => 'DejaVu Sans Mono, monospace',
-            default => 'DejaVu Serif, "Times New Roman", Times, serif',
+            'sans' => 'Helvetica, Arial, "DejaVu Sans", sans-serif',
+            'mono' => '"Courier New", Courier, "DejaVu Sans Mono", monospace',
+            default => '"Times New Roman", Times, serif',
         };
 
         $criteriaLines = array_values(array_filter(array_map('trim', explode("\n", $render('offer_it_criteria_list')))));
@@ -319,8 +328,23 @@ class OfferLetterDocumentService
 
         $tpl = [
             'site_title' => (string) ($cfg['site_title'] ?? 'Noor Staffing Group'),
+            'show_logo' => (string) ($cfg['offer_show_logo'] ?? '1'),
             'logo_path' => $logoAbsolutePath,
             'logo_alignment' => $align,
+            'candidate_address_clean' => $cleanAddress,
+            'candidate_phone_clean' => $cleanPhone,
+            'offer_date_formatted' => $cleanOfferDate,
+            'signed_date_formatted' => $cleanSignedDate,
+            'clause_a_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_a_label')),
+            'clause_b_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_b_label')),
+            'clause_c_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_c_label')),
+            'clause_d_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_d_label')),
+            'clause_e_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_e_label')),
+            'clause_f_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_f_label')),
+            'clause_g_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_g_label')),
+            'clause_h_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_h_label')),
+            'clause_i_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_i_label')),
+            'clause_j_parts' => OfferLetterFormattingHelper::splitClauseLabel($render('offer_clause_j_label')),
             'logo_height' => (string) ($cfg['offer_logo_height'] ?? '54'),
             'logo_width' => (string) ($cfg['offer_logo_width'] ?? '190'),
             'heading_color' => (string) ($cfg['offer_heading_color'] ?? '#8b0000'),
