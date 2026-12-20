@@ -143,6 +143,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{uuid}/confirm-probation', [EmployeeController::class, 'confirmProbation'])->name('employees.probation.confirm');
     Route::delete('/employees/{uuid}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
     Route::delete('/employees/{uuid}/sub/{type}/{id}', [EmployeeController::class, 'deleteSubRecord'])->name('employees.sub.delete');
+    Route::patch('/employees/{uuid}/sub/{type}/{id}', [EmployeeController::class, 'updateSubRecord'])->name('employees.sub.update');
     Route::post('/employees/{uuid}/assignments', [EmployeeController::class, 'changeAssignment'])->name('employees.assignments.store');
     Route::post('/employees/{uuid}/terminate', [EmployeeController::class, 'terminate'])->name('employees.terminate');
     Route::post('/employees/{uuid}/emergency-contacts', [EmployeeController::class, 'storeEmergencyContact'])->name('employees.emergency-contacts.store');
@@ -164,6 +165,7 @@ Route::middleware('auth')->group(function (): void {
     // International Bank Accounts
     Route::post('/employees/{employmentUuid}/bank-accounts', [BankingController::class, 'store'])->name('banking.store');
     Route::post('/bank-accounts/{accountUuid}/verify', [BankingController::class, 'verify'])->name('banking.verify');
+    Route::patch('/bank-accounts/{accountUuid}', [BankingController::class, 'update'])->name('banking.update');
 
     // Users, Roles & Organizational Scopes + Workflows + Custom Fields + Audit
     Route::get('/administration/users', [UserAccessController::class, 'index'])->name('administration.users.index');

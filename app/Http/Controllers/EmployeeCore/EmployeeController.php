@@ -2400,4 +2400,97 @@ class EmployeeController extends Controller
             'updated_at' => now('UTC'),
         ]);
     }
+
+    public function updateSubRecord(Request $request, string $uuid, string $type, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
+
+        $now = now('UTC');
+        $personId = (int) $employment->person_id;
+
+        match ($type) {
+            'contact' => (function () use ($request, $personId, $id, $now): void {
+                $validated = $request->validate([
+                    'value' => ['required', 'string', 'max:255'],
+                    'is_primary' => ['nullable', 'boolean'],
+                ]);
+                $row = DB::table('person_contact_details')->where('id', $id)->where('person_id', $personId)->first();
+                abort_if($row === null, 404);
+                $typeCode = (string) (DB::table('contact_types')->where('id', (int) $row->contact_type_id)->value('code') ?? '');
+                $raw = trim($validated['value']);
+                if (preg_match('/^\+?(\d+)\.0+$/', $raw, $m)) {
+                    $raw = (str_starts_with($raw, '+') ? '+' : '') . $m[1];
+                }
+                $normalized = in_array($typeCode, ['work_email', 'personal_email'], true) ? strtolower($raw) : $raw;
+                $duplicate = DB::table('person_contact_details')
+                    ->where('person_id', $personId)
+                    ->where('contact_type_id', (int) $row->contact_type_id)
+                    ->where('id', '!=', $id)
+                    ->whereRaw('LOWER(TRIM(value)) = ?', [strtolower($normalized)])
+                    ->exists();
+                if ($duplicate) {
+                    DB::table('person_contact_details')->where('id', $id)->delete();
+                    return;
+                }
+                $update = ['value' => $normalized, 'updated_at' => $now];
+                if (array_key_exists('is_primary', $validated)) {
+                    $update['is_primary'] = (bool) $validated['is_primary'];
+                }
+                DB::table('person_contact_details')->where('id', $id)->update($update);
+            })(),
+            'address' => (function () use ($request, $personId, $id, $now): void {
+                $validated = $request->validate([
+                    'country_id' => ['required', 'integer', 'exists:countries,id'],
+                    'address_line_1' => ['required', 'string', 'max:255'],
+                    'postal_code' => ['nullable', 'string', 'max:40'],
+                ]);
+                $exists = DB::table('person_addresses')->where('id', $id)->where('person_id', $personId)->exists();
+                abort_if(! $exists, 404);
+                DB::table('person_addresses')->where('id', $id)->update([
+                    'country_id' => (int) $validated['country_id'],
+                    'address_line_1' => trim($validated['address_line_1']),
+                    'postal_code' => isset($validated['postal_code']) ? trim((string) $validated['postal_code']) : null,
+                    'updated_at' => $now,
+                ]);
+            })(),
+            'emergency' => (function () use ($request, $personId, $id, $now): void {
+                $validated = $request->validate([
+                    'name' => ['required', 'string', 'max:150'],
+                    'relationship' => ['nullable', 'string', 'max:80'],
+                    'phone' => ['required', 'string', 'max:50'],
+                ]);
+                $exists = DB::table('emergency_contacts')->where('id', $id)->where('person_id', $personId)->exists();
+                abort_if(! $exists, 404);
+                $phone = trim($validated['phone']);
+                if (preg_match('/^\+?(\d+)\.0+$/', $phone, $m)) {
+                    $phone = (str_starts_with($phone, '+') ? '+' : '') . $m[1];
+                }
+                DB::table('emergency_contacts')->where('id', $id)->update([
+                    'name' => trim($validated['name']),
+                    'relationship' => isset($validated['relationship']) ? trim((string) $validated['relationship']) : null,
+                    'phone' => $phone,
+                    'updated_at' => $now,
+                ]);
+            })(),
+            'dependent' => (function () use ($request, $personId, $id, $now): void {
+                $validated = $request->validate([
+                    'full_name' => ['required', 'string', 'max:150'],
+                    'date_of_birth' => ['nullable', 'date'],
+                ]);
+                $exists = DB::table('dependents')->where('id', $id)->where('person_id', $personId)->exists();
+                abort_if(! $exists, 404);
+                DB::table('dependents')->where('id', $id)->update([
+                    'full_name' => trim($validated['full_name']),
+                    'date_of_birth' => $validated['date_of_birth'] ?? null,
+                    'updated_at' => $now,
+                ]);
+            })(),
+            default => abort(404),
+        };
+
+        return redirect()->back()->with('success', ucfirst($type) . ' record updated.');
+    }
 }
