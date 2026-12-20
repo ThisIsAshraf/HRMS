@@ -411,11 +411,7 @@ class PayslipDocumentService
         $subject = strtr($subjectTpl, $replacements);
         $body = strtr($bodyTpl, $replacements);
 
-        if (($cfg['email_signature_enabled'] ?? '1') === '1') {
-            $body .= "\n\n--\n" . trim((string) ($cfg['email_signature_closing'] ?? ''))
-                . "\n" . trim((string) ($cfg['email_signature_name'] ?? '')) . ' | ' . trim((string) ($cfg['email_signature_title'] ?? ''))
-                . "\n" . trim((string) ($cfg['email_signature_company'] ?? ''));
-        }
+        $body = app(\App\Domains\Administration\Services\EmailTemplateService::class)->appendSignature($body, $cfg);
 
         $pdfBinary = $bundle['pdf']->output();
 

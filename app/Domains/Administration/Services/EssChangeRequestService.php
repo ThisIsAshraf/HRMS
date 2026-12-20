@@ -130,24 +130,24 @@ class EssChangeRequestService
             $prefix = trim((string) ($cfg['admin_alert_subject_prefix'] ?? '[HRMS Approval Required]'));
             $subject = "{$prefix} [PENDING APPROVAL] {$summary} — {$fullName} ({$empNumber})";
 
-            $lines = [
-                'Hello Manager / HR Admin,',
-                '',
-                "{$fullName} ({$empNumber}) submitted an ESS change request that requires your approval before it takes effect:",
-                '',
-                "Category : " . strtoupper($category),
-                "Action   : {$summary}",
-                '',
-            ];
+            $detailLines = [];
             foreach ($displayFields as $k => $v) {
                 if (trim((string) $v) !== '') {
-                    $lines[] = " - {$k}: {$v}";
+                    $detailLines[] = " - {$k}: {$v}";
                 }
             }
-            $lines[] = '';
-            $lines[] = 'Review & Approve in Portal: ' . url('/ess');
+            $rendered = app(EmailTemplateService::class)->render('ess_approval_request', [
+                'prefix' => $prefix,
+                'category' => strtoupper($category),
+                'summary' => $summary,
+                'employee_name' => $fullName,
+                'employee_number' => $empNumber,
+                'details_block' => $detailLines !== [] ? implode("\n", $detailLines) . "\n" : '',
+                'portal_url' => url('/ess'),
+            ], true);
+            $subject = $rendered['subject'] !== '' ? $rendered['subject'] : $subject;
 
-            Mail::mailer('smtp')->raw(implode("\n", $lines), static function ($msg) use ($recipients, $subject): void {
+            Mail::mailer('smtp')->raw($rendered['body'], static function ($msg) use ($recipients, $subject): void {
                 $msg->to($recipients)->subject($subject);
             });
         } catch (Throwable) {

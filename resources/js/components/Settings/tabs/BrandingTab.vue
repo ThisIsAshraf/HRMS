@@ -26,6 +26,10 @@ const brandingForm = useForm<{
     logo_max_height: string;
     logo_max_width: string;
     remove_logo: boolean;
+    login_bg_image: File | null;
+    remove_login_bg: boolean;
+    login_card_transparent: string;
+    login_card_opacity: string;
     primary_color: string;
     sidebar_color: string;
     sidebar_text_color: string;
@@ -47,6 +51,10 @@ const brandingForm = useForm<{
     logo_max_height: props.settings.logo_max_height ?? "38",
     logo_max_width: props.settings.logo_max_width ?? "170",
     remove_logo: false,
+    login_bg_image: null,
+    remove_login_bg: false,
+    login_card_transparent: props.settings.login_card_transparent ?? "0",
+    login_card_opacity: props.settings.login_card_opacity ?? "95",
     primary_color: props.settings.primary_color ?? "#0284c7",
     sidebar_color: props.settings.sidebar_color ?? "#7d1c2f",
     sidebar_text_color: props.settings.sidebar_text_color ?? "#e2e8f0",
@@ -72,8 +80,8 @@ const brandingForm = useForm<{
                         >Branding, Global ID Prefix & Sidebar Theme</CardTitle
                     >
                     <CardDescription
-                        >Controls sidebar identity, login screen copy, and
-                        generated Employee/Document ID
+                        >Controls sidebar identity, login screen copy, background,
+                        card transparency, and generated Employee/Document ID
                         prefixes.</CardDescription
                     >
                 </div>
@@ -138,6 +146,73 @@ const brandingForm = useForm<{
                         class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                     ></textarea>
                 </div>
+
+                <!-- Login Background & Card Transparency Controls -->
+                <div class="rounded-lg border p-4 space-y-3 bg-slate-50/50">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <p class="font-semibold text-sm">
+                                Login Page Background & Card Transparency
+                            </p>
+                            <p class="text-xs text-slate-500">
+                                Upload a login background image and toggle between
+                                transparent glass and solid login card.
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="brandingForm.login_card_transparent === '1' ? 'default' : 'outline'"
+                                @click="brandingForm.login_card_transparent = '1'"
+                            >
+                                Transparent Card
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="brandingForm.login_card_transparent !== '1' ? 'default' : 'outline'"
+                                @click="brandingForm.login_card_transparent = '0'"
+                            >
+                                Non-Transparent Card
+                            </Button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                        <div>
+                            <Label>Card Opacity (%)</Label>
+                            <Input
+                                class="mt-1"
+                                type="number"
+                                min="20"
+                                max="100"
+                                v-model="brandingForm.login_card_opacity"
+                            />
+                        </div>
+                        <div v-if="settings.login_bg_url" class="flex items-center gap-2">
+                            <img
+                                :src="settings.login_bg_url"
+                                alt="Login Background"
+                                class="h-12 w-20 rounded border object-cover bg-white"
+                            />
+                            <label class="text-xs text-red-600 flex items-center gap-1">
+                                <input v-model="brandingForm.remove_login_bg" type="checkbox" />
+                                Remove bg
+                            </label>
+                        </div>
+                        <div>
+                            <Label>Upload Login Background Image</Label>
+                            <FileDropzone
+                                accept="image/*"
+                                compact
+                                hint="PNG, JPG, WebP (persists in backup/restore)"
+                                label="Upload Background"
+                                v-model="brandingForm.login_bg_image"
+                            />
+                        </div>
+                    </div>
+                </div>
+
                 <div class="rounded-lg border p-4 space-y-3 bg-slate-50/50">
                     <div class="flex items-center justify-between">
                         <div>

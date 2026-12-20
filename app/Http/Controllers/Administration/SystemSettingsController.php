@@ -111,6 +111,10 @@ class SystemSettingsController extends Controller
             'logo_max_height' => ['nullable', 'integer', 'min:16', 'max:160'],
             'logo_max_width' => ['nullable', 'integer', 'min:24', 'max:400'],
             'remove_logo' => ['nullable', 'boolean'],
+            'remove_login_bg' => ['nullable', 'boolean'],
+            'login_bg_image' => ['nullable', 'image', 'max:6144'],
+            'login_card_transparent' => ['nullable', 'in:0,1'],
+            'login_card_opacity' => ['nullable', 'integer', 'min:20', 'max:100'],
             'primary_color' => ['required', 'string', 'max:20'],
             'sidebar_color' => ['required', 'string', 'max:20'],
             'sidebar_text_color' => ['nullable', 'string', 'max:20'],
@@ -135,7 +139,20 @@ class SystemSettingsController extends Controller
             'sidebar_text_color' => $validated['sidebar_text_color'] ?? '#e2e8f0',
             'accent_color' => $validated['accent_color'],
             'ess_banner_text' => $validated['ess_banner_text'] ?? '',
+            'login_card_transparent' => $validated['login_card_transparent'] ?? '0',
+            'login_card_opacity' => (string) ($validated['login_card_opacity'] ?? 95),
         ];
+
+        if (! empty($validated['remove_login_bg'])) {
+            $pairs['login_bg_url'] = '';
+        }
+
+        $loginBg = $request->file('login_bg_image');
+        if ($loginBg instanceof UploadedFile) {
+            $bgFilename = 'login-bg-' . Str::random(8) . '.' . $loginBg->getClientOriginalExtension();
+            $loginBg->storeAs('branding', $bgFilename, 'public');
+            $pairs['login_bg_url'] = '/storage/branding/' . $bgFilename;
+        }
 
         if (! empty($validated['remove_logo'])) {
             $pairs['logo_url'] = '';
@@ -419,12 +436,13 @@ class SystemSettingsController extends Controller
         try {
             $cfg = $this->mailerService->configureFromSettings();
 
-            $sigBlock = ($cfg['email_signature_enabled'] ?? '1') === '1'
-                ? "\n\n--\n{$cfg['email_signature_closing']}\n{$cfg['email_signature_name']} | {$cfg['email_signature_title']}\n{$cfg['email_signature_company']} ({$cfg['email_signature_email']})"
-                : '';
+            $testBody = app(\App\Domains\Administration\Services\EmailTemplateService::class)->appendSignature(
+                "Live SMTP test email from {$cfg['site_title']} via {$cfg['smtp_host']}:{$cfg['smtp_port']}.",
+                $cfg
+            );
 
             Mail::mailer('smtp')->raw(
-                "Live SMTP test email from {$cfg['site_title']} via {$cfg['smtp_host']}:{$cfg['smtp_port']}.{$sigBlock}",
+                $testBody,
                 static function ($msg) use ($validated, $cfg): void {
                     $msg->to($validated['test_recipient'])->subject("{$cfg['site_title']} — Live SMTP Verification");
                 }

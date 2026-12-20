@@ -92,38 +92,25 @@ class EssChangeNotificationService
             $profileUrl = $empUuid !== '' ? url("/employees/{$empUuid}") : url('/employees');
             $timestamp = $this->settingsService->formatDateTime($now->toDateTimeString(), (int) ($employment->legal_entity_id ?? 0) ?: null);
 
-            $lines = [
-                "Hello HR / Admin Team,",
-                "",
-                "An employee has updated their record from the Employee Self-Service (ESS) Portal:",
-                "",
-                "Employee Name : {$fullName}",
-                "Employee ID   : {$empNumber}",
-                "Account Email : {$actor->email}",
-                "Update Type   : {$summaryTitle}",
-                "Updated At    : {$timestamp}",
-            ];
-
-            if ($changedFields !== []) {
-                $lines[] = "";
-                $lines[] = "Updated Details:";
-                foreach ($changedFields as $label => $value) {
-                    if (trim((string) $value) !== '') {
-                        $lines[] = " - {$label}: {$value}";
-                    }
+            $detailLines = [];
+            foreach ($changedFields as $label => $value) {
+                if (trim((string) $value) !== '') {
+                    $detailLines[] = " - {$label}: {$value}";
                 }
             }
-
-            $lines[] = "";
-            $lines[] = "Review Full Profile in Admin Panel: {$profileUrl}";
-
-            if (($cfg['email_signature_enabled'] ?? '1') === '1') {
-                $lines[] = "";
-                $lines[] = "--";
-                $lines[] = trim((string) ($cfg['email_signature_name'] ?? 'HR Operations Desk')) . ' | ' . trim((string) ($cfg['email_signature_company'] ?? 'NOOR STAFFING GROUP'));
-            }
-
-            $body = implode("\n", $lines);
+            $rendered = app(EmailTemplateService::class)->render('ess_employee_update', [
+                'prefix' => $prefix,
+                'priority_tag' => $priorityTag,
+                'summary_title' => $summaryTitle,
+                'employee_name' => $fullName,
+                'employee_number' => $empNumber,
+                'account_email' => (string) $actor->email,
+                'timestamp' => $timestamp,
+                'details_block' => $detailLines !== [] ? implode("\n", $detailLines) : ' - Standard record update',
+                'profile_url' => $profileUrl,
+            ], true);
+            $subject = $rendered['subject'] !== '' ? $rendered['subject'] : $subject;
+            $body = $rendered['body'];
 
             Mail::mailer('smtp')->raw($body, static function ($msg) use ($recipients, $subject): void {
                 $msg->to($recipients)->subject($subject);
