@@ -3,6 +3,16 @@ import { computed,  ref  } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import EmployeeSubRecordEditModal, { type EditableRecordKind } from '@/Pages/Employees/EmployeeSubRecordEditModal.vue';
+
+const editModalOpen = ref(false);
+const editModalKind = ref<EditableRecordKind | null>(null);
+const editModalRecord = ref<Record<string, any> | null>(null);
+const openEditModal = (kind: EditableRecordKind, record: Record<string, any>): void => {
+    editModalKind.value = kind;
+    editModalRecord.value = record;
+    editModalOpen.value = true;
+};
+const cleanDisplayText = (val: unknown): string => String(val ?? "").replace(/^s:\d+:"(.*)";$/s, "$1").replace(/(\d+)\.0+$/, "$1");
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
