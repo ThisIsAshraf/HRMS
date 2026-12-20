@@ -228,6 +228,7 @@ const settingsSubItems = [
     { label: "Google & Microsoft SSO", tab: "sso", icon: ShieldCheck },
     { label: "API Keys & RBAC", tab: "api", icon: Key },
     { label: "Backup & Recovery", tab: "backup", icon: DatabaseBackup },
+    { label: "Maintenance & Errors", tab: "maintenance", icon: ShieldCheck },
 ];
 
 const canViewApprovals = computed(() =>
