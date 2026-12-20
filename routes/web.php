@@ -185,6 +185,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/workflows/versions/{workflowVersionId}/steps', [WorkflowAndConfigController::class, 'addWorkflowStep'])->name('administration.workflows.steps.store');
     Route::post('/administration/custom-fields', [WorkflowAndConfigController::class, 'storeCustomField'])->name('administration.custom-fields.store');
     Route::get('/administration/audit', [AuditController::class, 'index'])->name('administration.audit.index');
+    Route::get('/administration/audit/export', [AuditController::class, 'export'])->name('administration.audit.export');
+    Route::delete('/administration/audit/logs', [AuditController::class, 'destroyLogs'])->name('administration.audit.logs.destroy');
     Route::post('/administration/retention-policies', [AuditController::class, 'storeRetentionPolicy'])->name('administration.retention.store');
     Route::post('/administration/privacy-controls', [AuditController::class, 'storePrivacyControl'])->name('administration.privacy.store');
     Route::post('/administration/notification-rules', [AuditController::class, 'storeNotificationRule'])->name('administration.notifications.store');
