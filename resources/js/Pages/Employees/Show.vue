@@ -1457,5 +1457,6 @@ const managerSelectOptions = computed(() =>
                 </Card>
             </div>
         </div>
+        <EmployeeSubRecordEditModal :open="editModalOpen" :kind="editModalKind" :employment-uuid="employment.uuid" :record="editModalRecord" :countries="countries" @close="editModalOpen = false" />
     </AppLayout>
 </template>
