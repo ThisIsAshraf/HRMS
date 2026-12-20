@@ -141,6 +141,11 @@ final class OfferLetterFormattingHelper
             return strtoupper($m[1]) . ' ' . $m[2] . '/month';
         }
 
+        // Avoid rendering bare "USD 0/month" if a record was stored with an empty/zero artifact
+        if (preg_match('/^(?:USD\s*)?0(?:\.0+)?(?:\/month)?$/i', $normalized)) {
+            return '';
+        }
+
         return $normalized;
     }
 
