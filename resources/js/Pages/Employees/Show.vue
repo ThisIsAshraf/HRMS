@@ -1304,6 +1304,11 @@ const managerSelectOptions = computed(() =>
                                     "
                                     >Verify</Button
                                 >
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    @click="openEditModal('bank', b)"
+                                >Edit</Button>
                             </div>
                         </div>
 
@@ -1357,9 +1362,7 @@ const managerSelectOptions = computed(() =>
                                     :key="b.id"
                                     :value="b.id"
                                 >
-                                    {{ b.bank_name }} ({{
-                                        b.account_number_masked
-                                    }})
+                                    {{ b.bank_name }} ({{ cleanDisplayText(b.account_number_masked) }})
                                 </option>
                             </select>
                             <div class="grid grid-cols-2 gap-2">
