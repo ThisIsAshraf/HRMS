@@ -142,6 +142,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{uuid}/contacts', [EmployeeController::class, 'storeContact'])->name('employees.contacts.store');
     Route::post('/employees/{uuid}/addresses', [EmployeeController::class, 'storeAddress'])->name('employees.addresses.store');
     Route::post('/employees/{uuid}/status', [EmployeeController::class, 'updateStatus'])->name('employees.status.update');
+    Route::match(['post', 'patch'], '/employees/{uuid}/hire-date', [\App\Http\Controllers\EmployeeCore\EmployeeHireDateController::class, 'update'])->name('employees.hire-date.update');
     Route::post('/employees/{uuid}/confirm-probation', [EmployeeController::class, 'confirmProbation'])->name('employees.probation.confirm');
     Route::delete('/employees/{uuid}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
     Route::delete('/employees/{uuid}/sub/{type}/{id}', [EmployeeController::class, 'deleteSubRecord'])->name('employees.sub.delete');

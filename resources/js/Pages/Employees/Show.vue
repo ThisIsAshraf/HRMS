@@ -1,25 +1,13 @@
 <script setup lang="ts">
-import { computed,  ref  } from "vue";
+import { computed, ref, watch } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
-import EmployeeSubRecordEditModal, { type EditableRecordKind } from '@/Pages/Employees/EmployeeSubRecordEditModal.vue';
-import EmployeeDocumentsTab from '@/Pages/Employees/EmployeeDocumentsTab.vue';
-import EmployeeContractsTab from '@/Pages/Employees/EmployeeContractsTab.vue';
-
-const editModalOpen = ref(false);
-const editModalKind = ref<EditableRecordKind | null>(null);
-const editModalRecord = ref<Record<string, any> | null>(null);
-const openEditModal = (kind: EditableRecordKind, record: Record<string, any>): void => {
-    editModalKind.value = kind;
-    editModalRecord.value = record;
-    editModalOpen.value = true;
-};
-const deleteBankAccount = (uuid: string): void => {
-    if (!confirm("Delete this bank account permanently?")) return;
-    router.delete(`/bank-accounts/`, { preserveScroll: true });
-};
-
-const cleanDisplayText = (val: unknown): string => String(val ?? "").replace(/^s:\d+:"(.*)";$/s, "$1").replace(/(\d+)\.0+$/, "$1");
+import EmployeeSubRecordEditModal, {
+    type EditableRecordKind,
+} from "@/Pages/Employees/EmployeeSubRecordEditModal.vue";
+import EmployeeDocumentsTab from "@/Pages/Employees/EmployeeDocumentsTab.vue";
+import EmployeeContractsTab from "@/Pages/Employees/EmployeeContractsTab.vue";
+import EmployeeMobilityTab from "@/Pages/Employees/EmployeeMobilityTab.vue";
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +20,28 @@ import {
     CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import SearchableSelect from '@/components/SearchableSelect.vue';
+import SearchableSelect from "@/components/SearchableSelect.vue";
+
+const editModalOpen = ref(false);
+const editModalKind = ref<EditableRecordKind | null>(null);
+const editModalRecord = ref<Record<string, any> | null>(null);
+const openEditModal = (
+    kind: EditableRecordKind,
+    record: Record<string, any>,
+): void => {
+    editModalKind.value = kind;
+    editModalRecord.value = record;
+    editModalOpen.value = true;
+};
+const deleteBankAccount = (uuid: string): void => {
+    if (!confirm("Delete this bank account permanently?")) return;
+    router.delete(`/bank-accounts/${uuid}`, { preserveScroll: true });
+};
+
+const cleanDisplayText = (val: unknown): string =>
+    String(val ?? "")
+        .replace(/^s:\d+:"(.*)";$/s, "$1")
+        .replace(/(\d+)\.0+$/, "$1");
 
 const props = defineProps<{
     employment: {
@@ -53,9 +62,9 @@ const props = defineProps<{
             effective_to: string | null;
             is_current: boolean;
             change_reason: string | null;
-            branch?: { name: string };
-            department?: { name: string };
-            job_position?: { title: string };
+            branch?: { name: string } | null;
+            department?: { name: string } | null;
+            job_position?: { title: string } | null;
         }>;
     };
     person: {
@@ -208,6 +217,24 @@ const activeTab = ref<(typeof validTabs)[number]>(
 );
 const statusCode = ref(props.employment.status.code);
 
+const editingHeaderHireDate = ref(false);
+const headerHireDateForm = useForm({
+    hire_date: String(props.employment.hire_date ?? "").slice(0, 10),
+    sync_initial_dates: true,
+});
+
+const submitHeaderHireDate = (): void => {
+    headerHireDateForm.patch(
+        `/employees/${props.employment.uuid}/hire-date`,
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                editingHeaderHireDate.value = false;
+            },
+        },
+    );
+};
+
 const currentAssignment =
     props.employment.assignments.find((a) => a.is_current) ??
     props.employment.assignments[0];
@@ -273,10 +300,23 @@ const depForm = useForm({
 const contractForm = useForm({
     contract_number: `CTR-${props.employment.employee_number}-01`,
     contract_type: "permanent",
-    start_date: props.employment.hire_date,
+    start_date: String(props.employment.hire_date ?? "").slice(0, 10),
     end_date: "",
     notice_period_days: 30,
 });
+
+watch(
+    () => props.employment.hire_date,
+    (newVal, oldVal) => {
+        const cleanNew = String(newVal ?? "").slice(0, 10);
+        const cleanOld = String(oldVal ?? "").slice(0, 10);
+        headerHireDateForm.hire_date = cleanNew;
+        if (!contractForm.start_date || contractForm.start_date === cleanOld) {
+            contractForm.start_date = cleanNew;
+        }
+    },
+);
+
 const mgrForm = useForm({
     manager_employment_id: "",
     manager_type: "primary",
@@ -386,19 +426,19 @@ const managerSelectOptions = computed(() =>
     (props.availableManagers || []).map((m: any) => ({
         value: m.id,
         label: `${m.employee_number} - ${m.first_name} ${m.last_name}`,
-    }))
+    })),
 );
 </script>
 
 <template>
     <AppLayout>
         <div class="space-y-6">
-            <!-- Header with Profile Photo & Status Switcher -->
+            <!-- Header with Profile Photo, Inline Hire Date Edit & Status Switcher -->
             <div
                 class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-5 rounded-lg border"
             >
-                <div class="flex items-center gap-4">
-                    <div class="relative">
+                <div class="flex items-start sm:items-center gap-4">
+                    <div class="relative shrink-0">
                         <img
                             v-if="person.has_photo"
                             :src="`/employees/${employment.uuid}/photo`"
@@ -431,16 +471,90 @@ const managerSelectOptions = computed(() =>
                             </h1>
                             <Badge>{{ employment.status.name }}</Badge>
                         </div>
-                        <p class="text-sm text-slate-500 mt-0.5">
-                            ID:
-                            <span
-                                class="font-mono font-semibold text-slate-800"
-                                >{{ employment.employee_number }}</span
+                        <p
+                            class="text-sm text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1"
+                        >
+                            <span>
+                                ID:
+                                <span
+                                    class="font-mono font-semibold text-slate-800"
+                                    >{{ employment.employee_number }}</span
+                                >
+                                · {{ employment.legal_entity.legal_name }} ({{
+                                    employment.legal_entity.code
+                                }}) · TZ: {{ employment.work_timezone }} ·
+                                Hired:
+                                <span
+                                    class="font-mono font-semibold text-slate-800"
+                                    >{{
+                                        String(
+                                            employment.hire_date ?? "",
+                                        ).slice(0, 10)
+                                    }}</span
+                                >
+                            </span>
+                            <button
+                                type="button"
+                                class="inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+                                @click="
+                                    editingHeaderHireDate =
+                                        !editingHeaderHireDate
+                                "
                             >
-                            · {{ employment.legal_entity.legal_name }} ({{
-                                employment.legal_entity.code
-                            }}) · TZ: {{ employment.work_timezone }}
+                                {{
+                                    editingHeaderHireDate
+                                        ? "Close"
+                                        : "Edit Hire Date"
+                                }}
+                            </button>
                         </p>
+
+                        <form
+                            v-if="editingHeaderHireDate"
+                            class="mt-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex flex-wrap items-center gap-2 text-xs"
+                            @submit.prevent="submitHeaderHireDate"
+                        >
+                            <Input
+                                v-model="headerHireDateForm.hire_date"
+                                type="date"
+                                class="h-8 w-40 text-xs bg-white"
+                                required
+                            />
+                            <label
+                                class="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer"
+                            >
+                                <input
+                                    v-model="
+                                        headerHireDateForm.sync_initial_dates
+                                    "
+                                    type="checkbox"
+                                />
+                                <span>Sync initial start dates</span>
+                            </label>
+                            <Button
+                                type="submit"
+                                size="sm"
+                                class="h-8 text-xs"
+                                :disabled="headerHireDateForm.processing"
+                            >
+                                Save
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                class="h-8 text-xs"
+                                @click="editingHeaderHireDate = false"
+                            >
+                                Cancel
+                            </Button>
+                            <span
+                                v-if="headerHireDateForm.errors.hire_date"
+                                class="w-full text-red-600"
+                            >
+                                {{ headerHireDateForm.errors.hire_date }}
+                            </span>
+                        </form>
                     </div>
                 </div>
 
@@ -513,113 +627,17 @@ const managerSelectOptions = computed(() =>
                 >
             </div>
 
-            <!-- Tab 1: Overview & Mobility -->
-            <div
+            <!-- Tab 1: Overview, Hire Date & Paginated Mobility History -->
+            <EmployeeMobilityTab
                 v-if="activeTab === 'overview'"
-                class="grid grid-cols-1 lg:grid-cols-2 gap-6"
-            >
-                <Card>
-                    <CardHeader
-                        ><CardTitle class="text-base"
-                            >Internal Employee Transfer / Promotion</CardTitle
-                        ></CardHeader
-                    >
-                    <CardContent>
-                        <form
-                            class="space-y-3"
-                            @submit.prevent="
-                                transferForm.post(
-                                    `/employees/${employment.uuid}/assignments`,
-                                    {
-                                        onSuccess: () =>
-                                            transferForm.reset('change_reason'),
-                                    },
-                                )
-                            "
-                        >
-                            <Input
-                                v-model="transferForm.effective_from"
-                                type="date"
-                                required
-                            />
-                            <div class="grid grid-cols-3 gap-2">
-                                <select
-                                    v-model="transferForm.branch_id"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5 text-xs"
-                                >
-                                    <option
-                                        v-for="b in branches"
-                                        :key="b.id"
-                                        :value="b.id"
-                                    >
-                                        {{ b.name }}
-                                    </option>
-                                </select>
-                                <select
-                                    v-model="transferForm.department_id"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5 text-xs"
-                                >
-                                    <option
-                                        v-for="d in departments"
-                                        :key="d.id"
-                                        :value="d.id"
-                                    >
-                                        {{ d.name }}
-                                    </option>
-                                </select>
-                                <select
-                                    v-model="transferForm.job_position_id"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5 text-xs"
-                                >
-                                    <option
-                                        v-for="p in jobPositions"
-                                        :key="p.id"
-                                        :value="p.id"
-                                    >
-                                        {{ p.title }}
-                                    </option>
-                                </select>
-                            </div>
-                            <Input
-                                v-model="transferForm.change_reason"
-                                placeholder="Transfer / Promotion reason"
-                                required
-                            />
-                            <Button type="submit" size="sm"
-                                >Record Transfer</Button
-                            >
-                        </form>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader
-                        ><CardTitle class="text-base"
-                            >Employment & Transfer History</CardTitle
-                        ></CardHeader
-                    >
-                    <CardContent class="space-y-2 text-xs">
-                        <div
-                            v-for="a in employment.assignments"
-                            :key="a.id"
-                            class="p-2.5 rounded border bg-slate-50 flex justify-between"
-                        >
-                            <div>
-                                <p class="font-semibold">
-                                    {{ a.job_position?.title }} ·
-                                    {{ a.department?.name }}
-                                </p>
-                                <p class="text-slate-500">
-                                    {{ a.branch?.name }} ·
-                                    {{ a.effective_from }} →
-                                    {{ a.effective_to ?? "Present" }}
-                                </p>
-                            </div>
-                            <Badge v-if="a.is_current">Current</Badge>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
+                :employment-uuid="employment.uuid"
+                :hire-date="employment.hire_date"
+                :assignments="employment.assignments"
+                :branches="branches"
+                :departments="departments"
+                :job-positions="jobPositions"
+                :transfer-form="transferForm"
+            />
 
             <!-- Tab 2: Personal, Contacts, Addresses, Emergency & Dependents -->
             <div
@@ -758,8 +776,24 @@ const managerSelectOptions = computed(() =>
                                     >: {{ c.value }}</span
                                 >
                                 <div class="flex items-center gap-1.5 shrink-0">
-                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors" @click="openEditModal('contact', c)">Edit</button>
-                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors" @click="router.delete(`/employees/${employment.uuid}/sub/contact/${c.id}`)">Delete</button>
+                                    <button
+                                        type="button"
+                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+                                        @click="openEditModal('contact', c)"
+                                    >
+                                        Edit
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
+                                        @click="
+                                            router.delete(
+                                                `/employees/${employment.uuid}/sub/contact/${c.id}`,
+                                            )
+                                        "
+                                    >
+                                        Delete
+                                    </button>
                                 </div>
                             </div>
                             <div
@@ -774,8 +808,24 @@ const managerSelectOptions = computed(() =>
                                     {{ ad.postal_code }})</span
                                 >
                                 <div class="flex items-center gap-1.5 shrink-0">
-                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors" @click="openEditModal('address', ad)">Edit</button>
-                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors" @click="router.delete(`/employees/${employment.uuid}/sub/address/${ad.id}`)">Delete</button>
+                                    <button
+                                        type="button"
+                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+                                        @click="openEditModal('address', ad)"
+                                    >
+                                        Edit
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
+                                        @click="
+                                            router.delete(
+                                                `/employees/${employment.uuid}/sub/address/${ad.id}`,
+                                            )
+                                        "
+                                    >
+                                        Delete
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -875,8 +925,24 @@ const managerSelectOptions = computed(() =>
                                     }}</span></span
                                 >
                                 <div class="flex items-center gap-1.5 shrink-0">
-                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors" @click="openEditModal('emergency', ec)">Edit</button>
-                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors" @click="router.delete(`/employees/${employment.uuid}/sub/emergency/${ec.id}`)">Delete</button>
+                                    <button
+                                        type="button"
+                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+                                        @click="openEditModal('emergency', ec)"
+                                    >
+                                        Edit
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
+                                        @click="
+                                            router.delete(
+                                                `/employees/${employment.uuid}/sub/emergency/${ec.id}`,
+                                            )
+                                        "
+                                    >
+                                        Delete
+                                    </button>
                                 </div>
                             </div>
                             <div
@@ -890,8 +956,24 @@ const managerSelectOptions = computed(() =>
                                     }})</span
                                 >
                                 <div class="flex items-center gap-1.5 shrink-0">
-                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors" @click="openEditModal('dependent', d)">Edit</button>
-                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors" @click="router.delete(`/employees/${employment.uuid}/sub/dependent/${d.id}`)">Delete</button>
+                                    <button
+                                        type="button"
+                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+                                        @click="openEditModal('dependent', d)"
+                                    >
+                                        Edit
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
+                                        @click="
+                                            router.delete(
+                                                `/employees/${employment.uuid}/sub/dependent/${d.id}`,
+                                            )
+                                        "
+                                    >
+                                        Delete
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -1017,9 +1099,10 @@ const managerSelectOptions = computed(() =>
                         >
                             <span
                                 ><strong>{{ b.bank_name }}</strong> ·
-                                {{ cleanDisplayText(b.account_number_masked) }} ({{
-                                    b.currency_code
-                                }})</span
+                                {{
+                                    cleanDisplayText(b.account_number_masked)
+                                }}
+                                ({{ b.currency_code }})</span
                             >
                             <div class="flex items-center gap-1.5">
                                 <Badge>{{ b.verification_status }}</Badge>
@@ -1039,13 +1122,15 @@ const managerSelectOptions = computed(() =>
                                     size="sm"
                                     variant="outline"
                                     @click="openEditModal('bank', b)"
-                                >Edit</Button>
+                                    >Edit</Button
+                                >
                                 <Button
                                     size="sm"
                                     variant="outline"
                                     class="text-red-600 border-red-200 hover:bg-red-50"
                                     @click="deleteBankAccount(b.uuid)"
-                                >Delete</Button>
+                                    >Delete</Button
+                                >
                             </div>
                         </div>
 
@@ -1099,7 +1184,11 @@ const managerSelectOptions = computed(() =>
                                     :key="b.id"
                                     :value="b.id"
                                 >
-                                    {{ b.bank_name }} ({{ cleanDisplayText(b.account_number_masked) }})
+                                    {{ b.bank_name }} ({{
+                                        cleanDisplayText(
+                                            b.account_number_masked,
+                                        )
+                                    }})
                                 </option>
                             </select>
                             <div class="grid grid-cols-2 gap-2">
@@ -1137,7 +1226,9 @@ const managerSelectOptions = computed(() =>
                             >
                                 <span
                                     >{{ sp.bank_name }} ({{
-                                        cleanDisplayText(sp.account_number_masked)
+                                        cleanDisplayText(
+                                            sp.account_number_masked,
+                                        )
                                     }})</span
                                 >
                                 <Badge variant="secondary"
@@ -1184,6 +1275,13 @@ const managerSelectOptions = computed(() =>
                 </Card>
             </div>
         </div>
-        <EmployeeSubRecordEditModal :open="editModalOpen" :kind="editModalKind" :employment-uuid="employment.uuid" :record="editModalRecord" :countries="countries" @close="editModalOpen = false" />
+        <EmployeeSubRecordEditModal
+            :open="editModalOpen"
+            :kind="editModalKind"
+            :employment-uuid="employment.uuid"
+            :record="editModalRecord"
+            :countries="countries"
+            @close="editModalOpen = false"
+        />
     </AppLayout>
 </template>
