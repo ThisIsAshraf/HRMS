@@ -17,7 +17,7 @@ const props = defineProps<{
 
 const inertiaPage = usePage();
 const configuredPerPage = computed(() => {
-    const shared = Number((inertiaPage.props as any)?.systemSettings?.pagination_per_page || 0);
+    const shared = Number(((inertiaPage.props as any)?.siteSettings?.pagination_per_page ?? (inertiaPage.props as any)?.systemSettings?.pagination_per_page) || 0);
     return props.perPage || (shared > 0 ? shared : 15);
 });
 

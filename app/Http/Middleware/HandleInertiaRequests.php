@@ -44,6 +44,7 @@ class HandleInertiaRequests extends Middleware
                         'time_format' => (string) ($all['time_format'] ?? 'h:i:s A'),
                         'default_timezone' => (string) ($all['default_timezone'] ?? 'UTC'),
                         'org_prefix' => (string) ($all['org_prefix'] ?? 'NSG'),
+                        'pagination_per_page' => (int) ($all['pagination_per_page'] ?? 15),
                         'site_title' => (string) ($all['site_title'] ?? 'Enterprise HRMS'),
                     ];
                 } catch (\Throwable) {
