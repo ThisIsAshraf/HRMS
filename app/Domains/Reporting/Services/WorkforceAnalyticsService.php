@@ -149,8 +149,8 @@ class WorkforceAnalyticsService
             ->map(static fn ($r): array => (array) $r)
             ->all();
 
-        // 3. Department-Wise Rollup (excludes deleted employments)
-        $departmentBreakdown = $this->applyEmploymentScope(
+        // 3. Department-Wise Rollup (ONLY_FULL_GROUP_BY safe)
+        $rawDepartments = $this->applyEmploymentScope(
             DB::table('employments')
                 ->leftJoin('employee_assignments as ea', static function ($join): void {
                     $join->on('ea.employment_id', '=', 'employments.id')
@@ -161,19 +161,32 @@ class WorkforceAnalyticsService
             $scope
         )
             ->select([
-                DB::raw("COALESCE(departments.code, 'UNASSIGNED') as department_code"),
-                DB::raw("COALESCE(departments.name, 'Unassigned Department') as department_name"),
+                'departments.code as department_code',
+                'departments.name as department_name',
                 DB::raw('COUNT(DISTINCT employments.id) as staff_count'),
             ])
             ->groupBy('departments.code', 'departments.name')
-            ->orderByDesc('staff_count')
-            ->orderBy('department_name')
-            ->get()
-            ->map(static fn ($r): array => (array) $r)
-            ->all();
+            ->get();
 
-        // 4. Job Title / Role-Wise Rollup
-        $jobTitleBreakdown = $this->applyEmploymentScope(
+        $deptBuckets = [];
+        foreach ($rawDepartments as $row) {
+            $name = trim((string) ($row->department_name ?? '')) ?: 'Unassigned Department';
+            $code = trim((string) ($row->department_code ?? '')) ?: 'UNASSIGNED';
+            $key = strtolower($name) . '|' . strtolower($code);
+            if (! isset($deptBuckets[$key])) {
+                $deptBuckets[$key] = [
+                    'department_code' => $code,
+                    'department_name' => $name,
+                    'staff_count' => 0,
+                ];
+            }
+            $deptBuckets[$key]['staff_count'] += (int) $row->staff_count;
+        }
+        $departmentBreakdown = array_values($deptBuckets);
+        usort($departmentBreakdown, static fn (array $a, array $b): int => ($b['staff_count'] <=> $a['staff_count']) ?: strcmp($a['department_name'], $b['department_name']));
+
+        // 4. Job Title / Role-Wise Rollup (ONLY_FULL_GROUP_BY safe)
+        $rawTitles = $this->applyEmploymentScope(
             DB::table('employments')
                 ->leftJoin('employee_assignments as ea', static function ($join): void {
                     $join->on('ea.employment_id', '=', 'employments.id')
@@ -184,40 +197,57 @@ class WorkforceAnalyticsService
             $scope
         )
             ->select([
-                DB::raw("COALESCE(job_positions.title, 'Unassigned Title') as job_title"),
+                'job_positions.title as job_title',
                 DB::raw('COUNT(DISTINCT employments.id) as staff_count'),
             ])
             ->groupBy('job_positions.title')
-            ->orderByDesc('staff_count')
-            ->orderBy('job_title')
-            ->get()
-            ->map(static fn ($r): array => (array) $r)
-            ->all();
+            ->get();
 
-        // 5. Gender-Wise Rollup (mapped to admin-configured gender_options labels)
+        $titleBuckets = [];
+        foreach ($rawTitles as $row) {
+            $title = trim((string) ($row->job_title ?? '')) ?: 'Unassigned Title';
+            $key = strtolower($title);
+            if (! isset($titleBuckets[$key])) {
+                $titleBuckets[$key] = [
+                    'job_title' => $title,
+                    'staff_count' => 0,
+                ];
+            }
+            $titleBuckets[$key]['staff_count'] += (int) $row->staff_count;
+        }
+        $jobTitleBreakdown = array_values($titleBuckets);
+        usort($jobTitleBreakdown, static fn (array $a, array $b): int => ($b['staff_count'] <=> $a['staff_count']) ?: strcmp($a['job_title'], $b['job_title']));
+
+        // 5. Gender-Wise Rollup (ONLY_FULL_GROUP_BY safe + mapped to gender_options labels)
         $rawDemographics = $this->applyEmploymentScope(
             DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id'),
             $scope
         )
             ->select([
-                DB::raw("COALESCE(NULLIF(TRIM(persons.gender_code), ''), 'unspecified') as gender_code"),
+                'persons.gender_code',
                 DB::raw('COUNT(DISTINCT employments.id) as total'),
             ])
-            ->groupBy(DB::raw("COALESCE(NULLIF(TRIM(persons.gender_code), ''), 'unspecified')"))
-            ->orderByDesc('total')
+            ->groupBy('persons.gender_code')
             ->get();
 
-        $demographics = [];
+        $genderBuckets = [];
         foreach ($rawDemographics as $row) {
-            $code = (string) $row->gender_code;
+            $cleanCode = strtolower(trim((string) ($row->gender_code ?? '')));
+            $code = $cleanCode !== '' ? $cleanCode : 'unspecified';
             $label = $code === 'unspecified' ? 'Unspecified' : $this->formatGenderLabel($code, $genderMap);
-            $demographics[] = [
-                'gender_code' => $code,
-                'gender' => $label,
-                'total' => (int) $row->total,
-            ];
+
+            if (! isset($genderBuckets[$label])) {
+                $genderBuckets[$label] = [
+                    'gender_code' => $code,
+                    'gender' => $label,
+                    'total' => 0,
+                ];
+            }
+            $genderBuckets[$label]['total'] += (int) $row->total;
         }
+        $demographics = array_values($genderBuckets);
+        usort($demographics, static fn (array $a, array $b): int => ($b['total'] <=> $a['total']) ?: strcmp($a['gender'], $b['gender']));
 
         // 6. Accurate Workforce KPIs (excluding soft-deleted employments)
         $statusCounts = $this->applyEmploymentScope(
@@ -372,7 +402,6 @@ class WorkforceAnalyticsService
             ->orderBy('employments.hire_date')
             ->get();
 
-        // Map active/latest project (customer) assignment per employee if table has records
         $projectMap = [];
         if (Schema::hasTable('employee_project_assignments') && Schema::hasTable('projects')) {
             $empIds = $rows->pluck('id')->all();
@@ -732,7 +761,7 @@ class WorkforceAnalyticsService
     }
 
     /**
-     * Upcoming Probation, Contract & Document Expiry Radar (next 60 days).
+     * Upcoming Probation, Contract & Document Expiry Radar (next 30 / 60 days).
      *
      * @param  array{is_manager_only:bool,managed_ids:array<int,int>,allowed_entity_ids:array<int,int>|null}  $scope
      * @return array<string, int>
