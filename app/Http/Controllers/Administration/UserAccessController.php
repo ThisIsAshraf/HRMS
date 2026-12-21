@@ -351,6 +351,10 @@ class UserAccessController extends Controller
             'updated_at' => now('UTC'),
         ]);
 
+        if ((bool) $target->is_active) {
+            app(\App\Domains\EmployeeCore\Services\EmployeeUserLifecycleSyncService::class)->syncUserDisabled($userId);
+        }
+
         return redirect()->back()->with('success', 'User account status updated.');
     }
 

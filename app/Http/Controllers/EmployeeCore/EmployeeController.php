@@ -1109,6 +1109,7 @@ class EmployeeController extends Controller
         $this->scopeService->authorizePermission($user, 'employee.terminate', $employment->legal_entity_id);
 
         $employment->delete();
+        app(\App\Domains\EmployeeCore\Services\EmployeeUserLifecycleSyncService::class)->syncEmployeeDeleted($employment);
 
         return redirect()->route('employees.index')->with('success', "Employee {$employment->employee_number} archived/deleted.");
     }
@@ -1952,6 +1953,7 @@ class EmployeeController extends Controller
 
         $statusId = (int) DB::table('employment_statuses')->where('code', $validated['status_code'])->value('id');
         $employment->update(['employment_status_id' => $statusId]);
+        app(\App\Domains\EmployeeCore\Services\EmployeeUserLifecycleSyncService::class)->syncEmployeeStatusChanged($employment, $validated['status_code']);
 
         return redirect()->back()->with('success', "Employment status updated to {$validated['status_code']}.");
     }
@@ -2210,6 +2212,7 @@ class EmployeeController extends Controller
         ]);
 
         $this->lifecycleService->terminateEmployment($employment, $validated, $user->id);
+        app(\App\Domains\EmployeeCore\Services\EmployeeUserLifecycleSyncService::class)->syncEmployeeStatusChanged($employment, 'terminated');
 
         return redirect()->back()->with('success', 'Employee termination processed.');
     }
