@@ -166,6 +166,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{employmentUuid}/bank-accounts', [BankingController::class, 'store'])->name('banking.store');
     Route::post('/bank-accounts/{accountUuid}/verify', [BankingController::class, 'verify'])->name('banking.verify');
     Route::patch('/bank-accounts/{accountUuid}', [BankingController::class, 'update'])->name('banking.update');
+    Route::delete('/bank-accounts/{accountUuid}', [BankingController::class, 'destroy'])->name('banking.destroy');
 
     // Users, Roles & Organizational Scopes + Workflows + Custom Fields + Audit
     Route::get('/administration/users', [UserAccessController::class, 'index'])->name('administration.users.index');

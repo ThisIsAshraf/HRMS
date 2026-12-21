@@ -12,6 +12,8 @@ use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
@@ -78,6 +80,7 @@ class BankingController extends Controller
         /** @var User $user */
         $user = $request->user();
         $account = EmployeeBankAccount::with('employment')->where('uuid', $accountUuid)->firstOrFail();
+
         /** @var Employment $employment */
         $employment = $account->employment;
         $this->scopeService->authorizePermission($user, 'banking.manage', $employment->legal_entity_id);
@@ -99,36 +102,65 @@ class BankingController extends Controller
             $rawAcct = (str_starts_with($rawAcct, '+') ? '+' : '') . $m[1];
         }
 
-        $oldMasked = $account->account_number_masked;
+        $oldMasked = (string) $account->masked_account_number;
         $digits = preg_replace('/\D/', '', $rawAcct) ?? $rawAcct;
         $last4 = substr($digits, -4);
-        $newMasked = $last4 !== '' ? '••••' . $last4 : $rawAcct;
+        $newMasked = $last4 !== '' ? str_repeat('*', max(0, strlen($rawAcct) - 4)) . $last4 : $rawAcct;
 
         $routing = is_array($account->country_routing_details) ? $account->country_routing_details : [];
         if (! empty($validated['routing_number'])) {
-            $routing['routing_number'] = trim($validated['routing_number']);
+            $routing['routing_code'] = trim($validated['routing_number']);
         }
 
         $account->forceFill([
             'account_holder_name' => trim($validated['account_holder_name']),
-            'account_number_encrypted' => encrypt($rawAcct),
-            'account_number_masked' => $newMasked,
-            'iban' => ! empty($validated['iban']) ? trim($validated['iban']) : null,
+            'encrypted_account_number' => encrypt($rawAcct),
+            'account_number_hash' => hash('sha256', $rawAcct),
+            'masked_account_number' => $newMasked,
+            'encrypted_iban' => ! empty($validated['iban']) ? encrypt(trim($validated['iban'])) : null,
             'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
             'country_routing_details' => $routing !== [] ? $routing : null,
             'is_primary' => array_key_exists('is_primary', $validated) ? (bool) $validated['is_primary'] : (bool) $account->is_primary,
         ])->save();
 
-        \Illuminate\Support\Facades\DB::table('bank_account_change_history')->insert([
-            'employee_bank_account_id' => $account->id,
-            'action' => 'updated',
-            'old_masked_number' => $oldMasked,
-            'new_masked_number' => $newMasked,
-            'changed_by_user_id' => $user->id,
-            'created_at' => now('UTC'),
-            'updated_at' => now('UTC'),
-        ]);
+        if (Schema::hasTable('bank_account_change_history')) {
+            DB::table('bank_account_change_history')->insert([
+                'employee_bank_account_id' => $account->id,
+                'action' => 'updated',
+                'old_masked_number' => $oldMasked,
+                'new_masked_number' => $newMasked,
+                'changed_by_user_id' => $user->id,
+                'created_at' => now('UTC'),
+                'updated_at' => now('UTC'),
+            ]);
+        }
 
         return redirect()->back()->with('success', 'Bank account updated.');
+    }
+
+    public function destroy(Request $request, string $accountUuid): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $account = EmployeeBankAccount::with('employment')->where('uuid', $accountUuid)->firstOrFail();
+
+        $isGlobalAdmin = method_exists($user, 'isGlobalAdmin')
+            ? $user->isGlobalAdmin()
+            : ($user->hasRole('global_admin') || $user->hasRole('Global Administrator'));
+        abort_unless($isGlobalAdmin, 403, 'Only Global Administrator can delete bank accounts.');
+
+        /** @var Employment $employment */
+        $employment = $account->employment;
+        $this->scopeService->authorizePermission($user, 'banking.manage', $employment->legal_entity_id);
+
+        foreach (['split_payment_instructions', 'bank_account_change_history'] as $tbl) {
+            if (Schema::hasTable($tbl)) {
+                DB::table($tbl)->where('employee_bank_account_id', $account->id)->delete();
+            }
+        }
+
+        $account->forceDelete();
+
+        return redirect()->back()->with('success', 'Bank account deleted.');
     }
 }
