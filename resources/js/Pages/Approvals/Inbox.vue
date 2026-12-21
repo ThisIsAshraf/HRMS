@@ -2,6 +2,10 @@
 import { ref } from "vue";
 import { Link, router } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
+import EssChangeRequestsCard, {
+    type EssChangeRequestItem,
+} from "@/components/Approvals/EssChangeRequestsCard.vue";
+import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import {
     Card,
     CardContent,
@@ -24,6 +28,8 @@ interface Paginated<T> {
 defineProps<{
     isHrOrGlobalApprover?: boolean;
     directReportsCount?: number | null;
+    essFilters?: { ess_status?: string; ess_q?: string };
+    essChangeRequests?: Paginated<EssChangeRequestItem> | null;
     instances: Paginated<{
         id: number;
         uuid: string;
@@ -62,6 +68,7 @@ defineProps<{
     }>;
 }>();
 
+const { formatDate, formatDateTime } = useDateTimeFormat();
 const commentsByUuid = ref<Record<string, string>>({});
 
 const act = (uuid: string, decision: "approved" | "rejected"): void => {
@@ -87,12 +94,20 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                     <p class="text-sm text-slate-500">
                         {{
                             isHrOrGlobalApprover
-                                ? "Entity & Global HR approval queue across leave, expense, and lifecycle workflows."
+                                ? "Entity & Global HR approval queue across ESS profile/bank changes, leave, expense, and lifecycle workflows."
                                 : `Direct-Report Manager Queue (${directReportsCount ?? 0} assigned direct report(s) + active delegations).`
                         }}
                     </p>
                 </div>
             </div>
+
+            <!-- Dedicated ESS Change Requests Approval Queue -->
+            <EssChangeRequestsCard
+                v-if="essChangeRequests"
+                :ess-change-requests="essChangeRequests"
+                :ess-filters="essFilters"
+                :is-hr-or-global-approver="isHrOrGlobalApprover"
+            />
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 min-w-0">
                 <Card class="lg:col-span-2 min-w-0">
@@ -216,9 +231,9 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                     >
                                     ({{ lv.employee_number }}) ·
                                     {{ lv.leave_type_name }} ({{
-                                        lv.start_date
+                                        formatDate(lv.start_date)
                                     }}
-                                    → {{ lv.end_date }},
+                                    → {{ formatDate(lv.end_date) }},
                                     {{ lv.total_days }}d)</span
                                 >
                                 <div class="flex items-center gap-1.5">
@@ -327,13 +342,8 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                             class="text-slate-500 py-6 text-center space-y-2"
                         >
                             <p>
-                                No workflow instances or pending approval items
-                                queued right now.
-                            </p>
-                            <p class="text-[11px] text-slate-400">
-                                Submitting a leave request, expense claim, or
-                                workflow item for your team automatically
-                                enqueues an approval step here.
+                                No workflow instances or pending leave/expense
+                                items queued right now.
                             </p>
                         </div>
                     </CardContent>
@@ -357,6 +367,12 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                 {{ n.title }}
                             </p>
                             <p class="text-slate-600 mt-0.5">{{ n.body }}</p>
+                            <p
+                                v-if="n.sent_at"
+                                class="text-[10px] text-slate-400 mt-1 font-mono"
+                            >
+                                {{ formatDateTime(n.sent_at) }}
+                            </p>
                         </div>
                         <p
                             v-if="notifications.total === 0"

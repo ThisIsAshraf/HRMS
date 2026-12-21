@@ -62,8 +62,9 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/organization/legal-entities/{uuid}', [DashboardController::class, 'showLegalEntity'])
         ->name('organization.legal-entities.show');
 
-        Route::post('/ess/change-requests/{uuid}/approve', [\App\Http\Controllers\Ess\EssPortalController::class, 'approveChangeRequest'])->name('ess.change-requests.approve');
-    Route::post('/ess/change-requests/{uuid}/reject', [\App\Http\Controllers\Ess\EssPortalController::class, 'rejectChangeRequest'])->name('ess.change-requests.reject');
+        Route::post('/ess/change-requests/{uuid}/approve', [\App\Http\Controllers\Ess\EssChangeRequestController::class, 'approve'])->name('ess.change-requests.approve');
+    Route::post('/ess/change-requests/{uuid}/reject', [\App\Http\Controllers\Ess\EssChangeRequestController::class, 'reject'])->name('ess.change-requests.reject');
+    Route::delete('/ess/change-requests/{uuid}', [\App\Http\Controllers\Ess\EssChangeRequestController::class, 'destroy'])->name('ess.change-requests.destroy');
     // Employee Self-Service (ESS) Portal, Full Profile Editor & Announcements
     Route::get('/ess', [EssPortalController::class, 'index'])->name('ess.index');
     Route::post('/ess/announcements', [EssPortalController::class, 'storeAnnouncement'])->name('ess.announcements.store');
@@ -141,6 +142,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{uuid}/personal', [EmployeeController::class, 'updatePersonal'])->name('employees.personal.update');
     Route::match(['post', 'patch'], '/employees/{uuid}/gender', [\App\Http\Controllers\EmployeeCore\EmployeeGenderController::class, 'update'])->name('employees.gender.update');
     Route::delete('/employees/{uuid}/gender', [\App\Http\Controllers\EmployeeCore\EmployeeGenderController::class, 'destroy'])->name('employees.gender.destroy');
+    Route::match(['post', 'patch'], '/employees/{uuid}/name', [\App\Http\Controllers\EmployeeCore\EmployeeNameController::class, 'update'])->name('employees.name.update');
+    Route::delete('/employees/{uuid}/name/{field}', [\App\Http\Controllers\EmployeeCore\EmployeeNameController::class, 'clearField'])->name('employees.name.clear');
     Route::post('/employees/{uuid}/contacts', [EmployeeController::class, 'storeContact'])->name('employees.contacts.store');
     Route::post('/employees/{uuid}/addresses', [EmployeeController::class, 'storeAddress'])->name('employees.addresses.store');
     Route::post('/employees/{uuid}/status', [EmployeeController::class, 'updateStatus'])->name('employees.status.update');

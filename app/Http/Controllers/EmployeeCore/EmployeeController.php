@@ -1690,6 +1690,7 @@ class EmployeeController extends Controller
                 'id' => $person !== null ? $person->id : 0,
                 'uuid' => $person !== null ? $person->uuid : '',
                 'first_name' => $person !== null ? $person->first_name : '',
+                'middle_name' => $person?->middle_name,
                 'last_name' => $person?->last_name,
                 'preferred_name' => $person?->preferred_name,
                 'date_of_birth' => $person?->date_of_birth instanceof CarbonInterface ? $person->date_of_birth->toDateString() : null,

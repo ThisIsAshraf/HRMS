@@ -31,6 +31,18 @@ const props = defineProps<{
     canManageHr: boolean;
     canPublishAnnouncements: boolean;
     avatarUrl: string | null;
+    myChangeRequests?: Paginated<{
+        id: number;
+        uuid: string;
+        request_number: string;
+        category: string;
+        summary: string;
+        status: string;
+        rejection_reason: string | null;
+        reviewed_by_name: string | null;
+        created_at: string | null;
+        changes: Record<string, string>;
+    }> | null;
     myEmployment: {
         id: number;
         uuid: string;
@@ -320,6 +332,59 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                             Change Password
                         </Button>
                     </form>
+                </CardContent>
+            </Card>
+
+            <!-- Employee's Own Pending / Recent Profile & Bank Change Requests -->
+            <Card v-if="myEmployment && myChangeRequests && myChangeRequests.total > 0">
+                <CardHeader class="pb-2">
+                    <CardTitle class="text-sm">
+                        My Profile &amp; Bank Change Approval Requests ({{ myChangeRequests.total }})
+                    </CardTitle>
+                    <CardDescription class="text-xs">
+                        Track your pending, approved, and rejected self-service change requests.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-2 text-xs">
+                    <div
+                        v-for="cr in myChangeRequests.data"
+                        :key="cr.uuid"
+                        class="p-2.5 rounded border bg-slate-50 flex flex-wrap items-center justify-between gap-2"
+                    >
+                        <div class="space-y-0.5">
+                            <p class="font-semibold text-slate-900">
+                                <span class="font-mono text-slate-500 mr-1.5">{{ cr.request_number }}</span>
+                                {{ cr.summary }}
+                            </p>
+                            <p v-if="cr.rejection_reason" class="text-red-600 text-[11px]">
+                                Rejection reason: {{ cr.rejection_reason }}
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <Badge :variant="cr.status === 'approved' ? 'default' : cr.status === 'rejected' ? 'destructive' : 'outline'">
+                                {{ cr.status }}
+                            </Badge>
+                            <button
+                                v-if="cr.status === 'pending'"
+                                type="button"
+                                class="px-2 py-0.5 text-[11px] rounded border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                                @click="router.delete(`/ess/change-requests/${cr.uuid}`, { preserveScroll: true })"
+                            >
+                                Withdraw
+                            </button>
+                        </div>
+                    </div>
+                    <div v-if="myChangeRequests.last_page > 1" class="flex flex-wrap gap-1 pt-1">
+                        <template v-for="(lnk, i) in myChangeRequests.links" :key="i">
+                            <Link
+                                v-if="lnk.url"
+                                :href="lnk.url"
+                                class="px-2 py-0.5 rounded border"
+                                :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white'"
+                                v-html="lnk.label"
+                            />
+                        </template>
+                    </div>
                 </CardContent>
             </Card>
 

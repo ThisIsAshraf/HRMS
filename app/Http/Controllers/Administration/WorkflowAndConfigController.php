@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Administration;
 use App\Domains\Administration\Models\CustomFieldDefinition;
 use App\Domains\Administration\Models\CustomFieldOption;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\EssChangeRequestService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use App\Domains\Workflow\Models\Workflow;
@@ -317,7 +318,59 @@ class WorkflowAndConfigController extends Controller
             ->paginate($perPage, ['*'], 'notifications_page')
             ->withQueryString();
 
+        $essStatusFilter = (string) $request->query('ess_status', 'pending');
+        $essSearch = trim((string) $request->query('ess_q', ''));
+        $essService = app(EssChangeRequestService::class);
+
+        $essChangeRequests = Schema::hasTable('ess_change_requests')
+            ? DB::table('ess_change_requests as ecr')
+                ->join('employments', 'employments.id', '=', 'ecr.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+                ->leftJoin('users as reviewer', 'reviewer.id', '=', 'ecr.reviewed_by_user_id')
+                ->whereNull('employments.deleted_at')
+                ->when($isHrOrGlobalApprover && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->when(! $isHrOrGlobalApprover, static function ($q) use ($user, $managedEmploymentIds): void {
+                    $q->where(static function ($sub) use ($user, $managedEmploymentIds): void {
+                        $sub->where('ecr.manager_user_id', $user->id);
+                        if ($managedEmploymentIds !== null && $managedEmploymentIds !== []) {
+                            $sub->orWhereIn('ecr.employment_id', $managedEmploymentIds);
+                        }
+                    });
+                })
+                ->when($essStatusFilter !== 'all', fn ($q) => $q->where('ecr.status', $essStatusFilter))
+                ->when($essSearch !== '', static function ($q) use ($essSearch): void {
+                    $like = '%' . $essSearch . '%';
+                    $q->where(static function ($sub) use ($like): void {
+                        $sub->where('persons.first_name', 'like', $like)
+                            ->orWhere('persons.last_name', 'like', $like)
+                            ->orWhere('employments.employee_number', 'like', $like)
+                            ->orWhere('ecr.summary', 'like', $like)
+                            ->orWhere('ecr.category', 'like', $like);
+                    });
+                })
+                ->select([
+                    'ecr.*',
+                    'employments.uuid as employment_uuid',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'legal_entities.code as legal_entity_code',
+                    'reviewer.name as reviewed_by_name',
+                ])
+                ->orderByRaw("CASE WHEN ecr.status = 'pending' THEN 0 ELSE 1 END")
+                ->orderByDesc('ecr.id')
+                ->paginate($perPage, ['*'], 'ess_page')
+                ->withQueryString()
+                ->through(static fn ($row): array => $essService->formatRequestForUi($row))
+            : null;
+
         return Inertia::render('Approvals/Inbox', [
+            'essFilters' => [
+                'ess_status' => $essStatusFilter,
+                'ess_q' => $essSearch,
+            ],
+            'essChangeRequests' => $essChangeRequests,
             'isHrOrGlobalApprover' => $isHrOrGlobalApprover,
             'directReportsCount' => $managedEmploymentIds !== null ? count($managedEmploymentIds) : null,
             'instances' => $instances,

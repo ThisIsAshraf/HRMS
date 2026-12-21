@@ -15,8 +15,10 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -49,35 +51,36 @@ class EssPortalController extends Controller
 
         $myEmployment = $user->person_id !== null
             ? DB::table('employments')
-            ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-            ->leftJoin('employee_assignments as ea', static function ($join): void {
-                $join->on('ea.employment_id', '=', 'employments.id')
-                    ->where('ea.is_primary', '=', true)
-                    ->whereNull('ea.effective_to');
-            })
-            ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
-            ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
-            ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
-            ->where('employments.person_id', $user->person_id)
-            ->whereNull('employments.deleted_at')
-            ->select([
-                'employments.*',
-                'persons.first_name',
-                'persons.last_name',
-                'persons.preferred_name',
-                'persons.marital_status',
-                'persons.blood_group',
-                'persons.gender_code',
-                'persons.date_of_birth',
-                'persons.profile_photo_path',
-                'legal_entities.code as legal_entity_code',
-                'legal_entities.legal_name',
-                'departments.name as department_name',
-                'branches.name as branch_name',
-                'job_positions.title as position_title',
-            ])
-            ->first()
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+                ->leftJoin('employee_assignments as ea', static function ($join): void {
+                    $join->on('ea.employment_id', '=', 'employments.id')
+                        ->where('ea.is_primary', '=', true)
+                        ->whereNull('ea.effective_to');
+                })
+                ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
+                ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
+                ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
+                ->where('employments.person_id', $user->person_id)
+                ->whereNull('employments.deleted_at')
+                ->select([
+                    'employments.*',
+                    'persons.first_name',
+                    'persons.middle_name',
+                    'persons.last_name',
+                    'persons.preferred_name',
+                    'persons.marital_status',
+                    'persons.blood_group',
+                    'persons.gender_code',
+                    'persons.date_of_birth',
+                    'persons.profile_photo_path',
+                    'legal_entities.code as legal_entity_code',
+                    'legal_entities.legal_name',
+                    'departments.name as department_name',
+                    'branches.name as branch_name',
+                    'job_positions.title as position_title',
+                ])
+                ->first()
             : null;
 
         $empId = $myEmployment !== null ? (int) $myEmployment->id : 0;
@@ -85,67 +88,89 @@ class EssPortalController extends Controller
 
         $contacts = $personId > 0
             ? DB::table('person_contact_details')
-            ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
-            ->where('person_contact_details.person_id', $personId)
-            ->pluck('person_contact_details.value', 'contact_types.code')
-            ->all()
+                ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
+                ->where('person_contact_details.person_id', $personId)
+                ->pluck('person_contact_details.value', 'contact_types.code')
+                ->all()
             : [];
 
         $addresses = $personId > 0
             ? DB::table('person_addresses')
-            ->join('address_types', 'address_types.id', '=', 'person_addresses.address_type_id')
-            ->leftJoin('countries', 'countries.id', '=', 'person_addresses.country_id')
-            ->where('person_addresses.person_id', $personId)
-            ->select([
-                'person_addresses.id',
-                'address_types.code as type_code',
-                'address_types.name as type_name',
-                'person_addresses.country_id',
-                'countries.name as country_name',
-                'person_addresses.address_line_1',
-                'person_addresses.address_line_2',
-                'person_addresses.postal_code',
-            ])
-            ->get()
+                ->join('address_types', 'address_types.id', '=', 'person_addresses.address_type_id')
+                ->leftJoin('countries', 'countries.id', '=', 'person_addresses.country_id')
+                ->where('person_addresses.person_id', $personId)
+                ->select([
+                    'person_addresses.id',
+                    'address_types.code as type_code',
+                    'address_types.name as type_name',
+                    'person_addresses.country_id',
+                    'countries.name as country_name',
+                    'person_addresses.address_line_1',
+                    'person_addresses.address_line_2',
+                    'person_addresses.postal_code',
+                ])
+                ->get()
             : collect();
 
         $emergencyContacts = $personId > 0
             ? DB::table('emergency_contacts')
-            ->leftJoin('relationships', 'relationships.id', '=', 'emergency_contacts.relationship_id')
-            ->where('emergency_contacts.person_id', $personId)
-            ->select(['emergency_contacts.id', 'emergency_contacts.name', 'emergency_contacts.phone', 'relationships.name as relationship_name'])
-            ->get()
+                ->leftJoin('relationships', 'relationships.id', '=', 'emergency_contacts.relationship_id')
+                ->where('emergency_contacts.person_id', $personId)
+                ->select(['emergency_contacts.id', 'emergency_contacts.name', 'emergency_contacts.phone', 'relationships.name as relationship_name'])
+                ->get()
             : collect();
 
         $dependents = $personId > 0
             ? DB::table('dependents')
-            ->leftJoin('relationships', 'relationships.id', '=', 'dependents.relationship_id')
-            ->where('dependents.person_id', $personId)
-            ->select(['dependents.id', 'dependents.full_name', 'dependents.date_of_birth', 'relationships.name as relationship_name'])
-            ->get()
+                ->leftJoin('relationships', 'relationships.id', '=', 'dependents.relationship_id')
+                ->where('dependents.person_id', $personId)
+                ->select(['dependents.id', 'dependents.full_name', 'dependents.date_of_birth', 'relationships.name as relationship_name'])
+                ->get()
             : collect();
 
         $bankAccounts = $empId > 0
             ? DB::table('employee_bank_accounts')
-            ->leftJoin('banks', 'banks.id', '=', 'employee_bank_accounts.bank_id')
-            ->leftJoin('currencies', 'currencies.id', '=', 'employee_bank_accounts.currency_id')
-            ->where('employee_bank_accounts.employment_id', $empId)
-            ->whereNull('employee_bank_accounts.deleted_at')
-            ->select([
-                'employee_bank_accounts.id',
-                'employee_bank_accounts.account_holder_name',
-                DB::raw('COALESCE(banks.name, "Bank Account") as bank_name'),
-                'employee_bank_accounts.masked_account_number',
-                'employee_bank_accounts.swift_bic',
-                'employee_bank_accounts.country_routing_details',
-                'employee_bank_accounts.verification_status',
-                'employee_bank_accounts.is_primary',
-                'currencies.code as currency_code',
-            ])
-            ->orderByDesc('employee_bank_accounts.is_primary')
-            ->orderByDesc('employee_bank_accounts.id')
-            ->get()
+                ->leftJoin('banks', 'banks.id', '=', 'employee_bank_accounts.bank_id')
+                ->leftJoin('currencies', 'currencies.id', '=', 'employee_bank_accounts.currency_id')
+                ->where('employee_bank_accounts.employment_id', $empId)
+                ->whereNull('employee_bank_accounts.deleted_at')
+                ->select([
+                    'employee_bank_accounts.id',
+                    'employee_bank_accounts.account_holder_name',
+                    DB::raw('COALESCE(banks.name, "Bank Account") as bank_name'),
+                    'employee_bank_accounts.masked_account_number',
+                    'employee_bank_accounts.swift_bic',
+                    'employee_bank_accounts.country_routing_details',
+                    'employee_bank_accounts.verification_status',
+                    'employee_bank_accounts.is_primary',
+                    'currencies.code as currency_code',
+                ])
+                ->orderByDesc('employee_bank_accounts.is_primary')
+                ->orderByDesc('employee_bank_accounts.id')
+                ->get()
             : collect();
+
+        $myChangeRequests = $empId > 0 && Schema::hasTable('ess_change_requests')
+            ? DB::table('ess_change_requests as ecr')
+                ->join('employments', 'employments.id', '=', 'ecr.employment_id')
+                ->join('persons', 'persons.id', '=', 'employments.person_id')
+                ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+                ->leftJoin('users as reviewer', 'reviewer.id', '=', 'ecr.reviewed_by_user_id')
+                ->where('ecr.employment_id', $empId)
+                ->select([
+                    'ecr.*',
+                    'employments.uuid as employment_uuid',
+                    'employments.employee_number',
+                    'persons.first_name',
+                    'persons.last_name',
+                    'legal_entities.code as legal_entity_code',
+                    'reviewer.name as reviewed_by_name',
+                ])
+                ->orderByDesc('ecr.id')
+                ->paginate($perPage, ['*'], 'change_requests_page')
+                ->withQueryString()
+                ->through(fn ($row): array => $this->essChangeRequests->formatRequestForUi($row))
+            : null;
 
         $avatarPath = (string) (DB::table('system_settings')
             ->where('group', 'user_profile')
@@ -173,8 +198,8 @@ class EssPortalController extends Controller
         $hrRequests = DB::table('hr_service_requests')
             ->join('employments', 'employments.id', '=', 'hr_service_requests.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->when(! $canManageHr, fn($q) => $q->where('hr_service_requests.employment_id', $empId))
-            ->when($canManageHr && $allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when(! $canManageHr, fn ($q) => $q->where('hr_service_requests.employment_id', $empId))
+            ->when($canManageHr && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->select(['hr_service_requests.*', 'employments.employee_number', 'persons.first_name', 'persons.last_name'])
             ->orderByDesc('hr_service_requests.id')
             ->paginate($perPage, ['*'], 'requests_page')
@@ -182,40 +207,40 @@ class EssPortalController extends Controller
 
         $myPayslips = $empId > 0
             ? DB::table('payslips')
-            ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
-            ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
-            ->where('payslips.employment_id', $empId)
-            ->select(['payslips.uuid', 'payslips.payslip_number', 'payroll_items.net_pay_amount', 'currencies.code as currency_code'])
-            ->orderByDesc('payslips.id')
-            ->paginate($perPage, ['*'], 'payslips_page')
-            ->withQueryString()
+                ->join('payroll_items', 'payroll_items.id', '=', 'payslips.payroll_item_id')
+                ->join('currencies', 'currencies.id', '=', 'payroll_items.currency_id')
+                ->where('payslips.employment_id', $empId)
+                ->select(['payslips.uuid', 'payslips.payslip_number', 'payroll_items.net_pay_amount', 'currencies.code as currency_code'])
+                ->orderByDesc('payslips.id')
+                ->paginate($perPage, ['*'], 'payslips_page')
+                ->withQueryString()
             : null;
 
         $myDocuments = $empId > 0
             ? DB::table('employee_documents')
-            ->join('document_types', 'document_types.id', '=', 'employee_documents.document_type_id')
-            ->where('employee_documents.employment_id', $empId)
-            ->whereNull('employee_documents.deleted_at')
-            ->select(['employee_documents.uuid', 'employee_documents.title', 'employee_documents.expiry_date', 'document_types.name as type_name'])
-            ->orderByDesc('employee_documents.id')
-            ->paginate($perPage, ['*'], 'documents_page')
-            ->withQueryString()
+                ->join('document_types', 'document_types.id', '=', 'employee_documents.document_type_id')
+                ->where('employee_documents.employment_id', $empId)
+                ->whereNull('employee_documents.deleted_at')
+                ->select(['employee_documents.uuid', 'employee_documents.title', 'employee_documents.expiry_date', 'document_types.name as type_name'])
+                ->orderByDesc('employee_documents.id')
+                ->paginate($perPage, ['*'], 'documents_page')
+                ->withQueryString()
             : null;
 
         $myLeaveBalances = $empId > 0
             ? DB::table('leave_entitlements')
-            ->join('leave_types', 'leave_types.id', '=', 'leave_entitlements.leave_type_id')
-            ->where('leave_entitlements.employment_id', $empId)
-            ->select(['leave_entitlements.id', 'leave_types.name as leave_type_name', 'leave_entitlements.available_balance_days'])
-            ->get()
+                ->join('leave_types', 'leave_types.id', '=', 'leave_entitlements.leave_type_id')
+                ->where('leave_entitlements.employment_id', $empId)
+                ->select(['leave_entitlements.id', 'leave_types.name as leave_type_name', 'leave_entitlements.available_balance_days'])
+                ->get()
             : collect();
 
         $myAttendance = $empId > 0
             ? DB::table('attendance_records')
-            ->where('employment_id', $empId)
-            ->orderByDesc('work_date')
-            ->paginate($perPage, ['*'], 'attendance_page')
-            ->withQueryString()
+                ->where('employment_id', $empId)
+                ->orderByDesc('work_date')
+                ->paginate($perPage, ['*'], 'attendance_page')
+                ->withQueryString()
             : null;
 
         return Inertia::render('Ess/Index', [
@@ -228,14 +253,15 @@ class EssPortalController extends Controller
             'emergencyContacts' => $emergencyContacts,
             'dependents' => $dependents,
             'bankAccounts' => $bankAccounts,
+            'myChangeRequests' => $myChangeRequests,
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->orderBy('name')->get(),
             'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name'])->orderBy('name')->get(),
             'relationships' => DB::table('relationships')->select(['id', 'code', 'name'])->orderBy('id')->get(),
             'legalEntities' => $canPublishAnnouncements
                 ? DB::table('legal_entities')
-                ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('id', $allowedEntityIds))
-                ->select(['id', 'code', 'legal_name'])
-                ->get()
+                    ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('id', $allowedEntityIds))
+                    ->select(['id', 'code', 'legal_name'])
+                    ->get()
                 : [],
             'announcements' => $announcements,
             'hrRequests' => $hrRequests,
@@ -279,7 +305,6 @@ class EssPortalController extends Controller
         /** @var User $user */
         $user = $request->user();
         $emp = $this->resolveOwnedEmployment($user);
-
         abort_if($emp === null, 403, 'No employee profile linked to your account.');
 
         $validated = $request->validate([
@@ -329,6 +354,12 @@ class EssPortalController extends Controller
         return redirect()->back()->with('success', "HR request marked as {$validated['status']}.");
     }
 
+    /**
+     * ESS Personal & Address Update:
+     *  - Name fields (first_name, middle_name, last_name, preferred_name) save IMMEDIATELY without approval.
+     *  - Any other changed fields (marital_status, blood_group, personal_email, phone, present/permanent addresses)
+     *    require Global HR or Manager approval (when enabled in Site Settings).
+     */
     public function updateProfile(Request $request): RedirectResponse
     {
         /** @var User $user */
@@ -337,6 +368,9 @@ class EssPortalController extends Controller
         abort_if($emp === null, 403, 'No employee profile linked to your account.');
 
         $validated = $request->validate([
+            'first_name' => ['nullable', 'string', 'max:100'],
+            'middle_name' => ['nullable', 'string', 'max:100'],
+            'last_name' => ['nullable', 'string', 'max:100'],
             'preferred_name' => ['nullable', 'string', 'max:100'],
             'marital_status' => ['nullable', 'string', 'max:30'],
             'blood_group' => ['nullable', 'string', 'max:15'],
@@ -353,8 +387,135 @@ class EssPortalController extends Controller
         ]);
 
         $personId = (int) $emp->person_id;
-        $entityCountryId = (int) (DB::table('legal_entities')->where('id', (int) $emp->legal_entity_id)->value('country_id') ?? 1);
+        $person = DB::table('persons')->where('id', $personId)->first();
+        abort_if($person === null, 404);
         $now = now('UTC');
+
+        // 1. Direct-save Name fields (no approval required)
+        $nameUpdates = [];
+        $nameChangedLabels = [];
+
+        $incomingFirst = array_key_exists('first_name', $validated) && trim((string) $validated['first_name']) !== ''
+            ? trim((string) $validated['first_name'])
+            : (string) $person->first_name;
+        if ($incomingFirst !== (string) $person->first_name) {
+            $nameUpdates['first_name'] = $incomingFirst;
+            $nameChangedLabels['First Name'] = "{$person->first_name} → {$incomingFirst}";
+        }
+
+        foreach (['middle_name' => 'Middle Name', 'last_name' => 'Last Name', 'preferred_name' => 'Preferred Name'] as $col => $lbl) {
+            if (! array_key_exists($col, $validated)) {
+                continue;
+            }
+            $newVal = trim((string) ($validated[$col] ?? ''));
+            $oldVal = trim((string) ($person->{$col} ?? ''));
+            if ($newVal !== $oldVal) {
+                $nameUpdates[$col] = $newVal !== '' ? $newVal : null;
+                $nameChangedLabels[$lbl] = ($oldVal !== '' ? $oldVal : '(empty)') . ' → ' . ($newVal !== '' ? $newVal : '(cleared)');
+            }
+        }
+
+        $nameUpdated = false;
+        if ($nameUpdates !== []) {
+            $nameUpdates['updated_at'] = $now;
+            DB::table('persons')->where('id', $personId)->update($nameUpdates);
+
+            $updatedFirst = (string) ($nameUpdates['first_name'] ?? $person->first_name);
+            $updatedMiddle = array_key_exists('middle_name', $nameUpdates) ? (string) ($nameUpdates['middle_name'] ?? '') : (string) ($person->middle_name ?? '');
+            $updatedLast = array_key_exists('last_name', $nameUpdates) ? (string) ($nameUpdates['last_name'] ?? '') : (string) ($person->last_name ?? '');
+            $newFullName = trim(implode(' ', array_filter([$updatedFirst, $updatedMiddle, $updatedLast])));
+
+            if ($newFullName !== '') {
+                DB::table('users')->where('person_id', $personId)->whereNull('deleted_at')->update([
+                    'name' => $newFullName,
+                    'updated_at' => $now,
+                ]);
+            }
+
+            $this->essNotifier->notifyChange($user, $emp, 'profile', 'Employee Name Updated via ESS', $nameChangedLabels);
+            $nameUpdated = true;
+        }
+
+        // 2. Detect actual changes to approval-governed Profile, Contact & Address fields
+        $currentContacts = DB::table('person_contact_details')
+            ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
+            ->where('person_contact_details.person_id', $personId)
+            ->pluck('person_contact_details.value', 'contact_types.code')
+            ->all();
+
+        $currentAddresses = DB::table('person_addresses')
+            ->join('address_types', 'address_types.id', '=', 'person_addresses.address_type_id')
+            ->where('person_addresses.person_id', $personId)
+            ->get([
+                'address_types.code as type_code',
+                'person_addresses.country_id',
+                'person_addresses.address_line_1',
+                'person_addresses.address_line_2',
+                'person_addresses.postal_code',
+            ])
+            ->keyBy('type_code');
+
+        $otherPayload = [];
+        $otherDisplay = [];
+
+        $curMarital = trim((string) ($person->marital_status ?? ''));
+        $newMarital = trim((string) ($validated['marital_status'] ?? ''));
+        if (array_key_exists('marital_status', $validated) && $newMarital !== $curMarital) {
+            $otherPayload['marital_status'] = $newMarital;
+            $otherDisplay['Marital Status'] = ($curMarital !== '' ? $curMarital : '—') . ' → ' . ($newMarital !== '' ? $newMarital : '—');
+        }
+
+        $curBlood = trim((string) ($person->blood_group ?? ''));
+        $newBlood = trim((string) ($validated['blood_group'] ?? ''));
+        if (array_key_exists('blood_group', $validated) && $newBlood !== $curBlood) {
+            $otherPayload['blood_group'] = $newBlood;
+            $otherDisplay['Blood Group'] = ($curBlood !== '' ? $curBlood : '—') . ' → ' . ($newBlood !== '' ? $newBlood : '—');
+        }
+
+        $curEmail = trim((string) ($currentContacts['personal_email'] ?? ''));
+        $newEmail = trim((string) ($validated['personal_email'] ?? ''));
+        if (array_key_exists('personal_email', $validated) && $newEmail !== '' && strtolower($newEmail) !== strtolower($curEmail)) {
+            $otherPayload['personal_email'] = $newEmail;
+            $otherDisplay['Personal Email'] = ($curEmail !== '' ? $curEmail : '—') . " → {$newEmail}";
+        }
+
+        $curPhone = preg_replace('/^(\d+)\.0+$/', '$1', trim((string) ($currentContacts['mobile'] ?? $currentContacts['mobile_phone'] ?? ''))) ?? '';
+        $newPhone = preg_replace('/^(\d+)\.0+$/', '$1', trim((string) ($validated['phone'] ?? ''))) ?? '';
+        if (array_key_exists('phone', $validated) && $newPhone !== '' && $newPhone !== $curPhone) {
+            $otherPayload['phone'] = $newPhone;
+            $otherDisplay['Mobile Phone'] = ($curPhone !== '' ? $curPhone : '—') . " → {$newPhone}";
+        }
+
+        foreach (['present' => 'Present Address', 'permanent' => 'Permanent Address'] as $prefix => $label) {
+            $existing = $currentAddresses->get($prefix);
+            $oldLine1 = trim((string) ($existing->address_line_1 ?? ''));
+            $oldCity = trim((string) ($existing->address_line_2 ?? ''));
+            $oldPostal = trim((string) ($existing->postal_code ?? ''));
+            $oldCountry = (int) ($existing->country_id ?? 0);
+
+            $newLine1 = trim((string) ($validated["{$prefix}_address"] ?? ''));
+            $newCity = trim((string) ($validated["{$prefix}_city"] ?? ''));
+            $newPostal = trim((string) ($validated["{$prefix}_postal_code"] ?? ''));
+            $newCountry = (int) ($validated["{$prefix}_country_id"] ?? $oldCountry);
+
+            if ($newLine1 !== '' && ($newLine1 !== $oldLine1 || $newCity !== $oldCity || $newPostal !== $oldPostal || ($oldCountry > 0 && $newCountry !== $oldCountry))) {
+                $otherPayload["{$prefix}_country_id"] = $newCountry;
+                $otherPayload["{$prefix}_address"] = $newLine1;
+                $otherPayload["{$prefix}_city"] = $newCity;
+                $otherPayload["{$prefix}_postal_code"] = $newPostal;
+
+                $oldSummary = trim(implode(', ', array_filter([$oldLine1, $oldCity, $oldPostal]))) ?: '—';
+                $newSummary = trim(implode(', ', array_filter([$newLine1, $newCity, $newPostal])));
+                $otherDisplay[$label] = "{$oldSummary} → {$newSummary}";
+            }
+        }
+
+        if ($otherPayload === []) {
+            return redirect()->back()->with(
+                'success',
+                $nameUpdated ? 'Your name has been updated immediately.' : 'No profile changes were detected.'
+            );
+        }
 
         if ($this->essChangeRequests->requiresApproval('profile')) {
             $this->essChangeRequests->submitRequest(
@@ -363,92 +524,19 @@ class EssPortalController extends Controller
                 'profile',
                 'update_profile',
                 'Personal Profile, Contact & Address Update',
-                $validated,
-                [
-                    'Personal Email' => (string) ($validated['personal_email'] ?? ''),
-                    'Mobile Phone' => preg_replace('/^(\d+)\.0+$/', '$1', trim((string) ($validated['phone'] ?? ''))) ?? '',
-                    'Present Address' => trim(((string) ($validated['present_address'] ?? '')) . ' ' . ((string) ($validated['present_city'] ?? ''))),
-                    'Permanent Address' => trim(((string) ($validated['permanent_address'] ?? '')) . ' ' . ((string) ($validated['permanent_city'] ?? ''))),
-                ],
+                $otherPayload,
+                $otherDisplay,
             );
 
-            return redirect()->back()->with('success', 'Your profile update has been submitted for Manager/Admin approval before taking effect.');
+            $msg = $nameUpdated
+                ? 'Your name was updated immediately. Your other profile/contact/address changes were submitted for Global HR / Manager approval.'
+                : 'Your profile/contact/address changes have been submitted for Global HR / Manager approval before taking effect.';
+
+            return redirect()->back()->with('success', $msg);
         }
 
-        DB::table('persons')->where('id', $personId)->update([
-            'preferred_name' => $validated['preferred_name'] ?: null,
-            'marital_status' => $validated['marital_status'] ?: null,
-            'blood_group' => $validated['blood_group'] ?: null,
-            'updated_at' => $now,
-        ]);
-
-        if (! empty($validated['personal_email'])) {
-            $emailTypeId = (int) (DB::table('contact_types')->where('code', 'personal_email')->value('id')
-                ?? DB::table('contact_types')->insertGetId(['code' => 'personal_email', 'name' => 'Personal Email', 'created_at' => $now, 'updated_at' => $now]));
-            DB::table('person_contact_details')->updateOrInsert(
-                ['person_id' => $personId, 'contact_type_id' => $emailTypeId],
-                ['value' => trim($validated['personal_email']), 'is_primary' => true, 'is_verified' => false, 'updated_at' => $now, 'created_at' => $now]
-            );
-        }
-
-        if (! empty($validated['phone'])) {
-            $mobileTypeId = (int) (DB::table('contact_types')->whereIn('code', ['mobile', 'mobile_phone'])->value('id')
-                ?? DB::table('contact_types')->insertGetId(['code' => 'mobile', 'name' => 'Mobile Phone', 'created_at' => $now, 'updated_at' => $now]));
-            DB::table('person_contact_details')->updateOrInsert(
-                ['person_id' => $personId, 'contact_type_id' => $mobileTypeId],
-                ['value' => trim($validated['phone']), 'is_primary' => true, 'is_verified' => false, 'updated_at' => $now, 'created_at' => $now]
-            );
-        }
-
-        foreach (
-            [
-                'present' => [
-                    'name' => 'Present Address',
-                    'country_id' => $validated['present_country_id'] ?? $entityCountryId,
-                    'line1' => $validated['present_address'] ?? '',
-                    'line2' => $validated['present_city'] ?? null,
-                    'postal' => $validated['present_postal_code'] ?? null,
-                    'is_primary' => false,
-                ],
-                'permanent' => [
-                    'name' => 'Permanent Address',
-                    'country_id' => $validated['permanent_country_id'] ?? $entityCountryId,
-                    'line1' => $validated['permanent_address'] ?? '',
-                    'line2' => $validated['permanent_city'] ?? null,
-                    'postal' => $validated['permanent_postal_code'] ?? null,
-                    'is_primary' => true,
-                ],
-            ] as $code => $addr
-        ) {
-            if (trim((string) $addr['line1']) === '') {
-                continue;
-            }
-            $typeId = (int) (DB::table('address_types')->where('code', $code)->value('id')
-                ?? DB::table('address_types')->insertGetId(['code' => $code, 'name' => $addr['name'], 'created_at' => $now, 'updated_at' => $now]));
-
-            DB::table('person_addresses')->updateOrInsert(
-                ['person_id' => $personId, 'address_type_id' => $typeId],
-                [
-                    'country_id' => (int) ($addr['country_id'] ?: $entityCountryId),
-                    'address_line_1' => trim((string) $addr['line1']),
-                    'address_line_2' => $addr['line2'] ?: null,
-                    'postal_code' => $addr['postal'] ?: null,
-                    'is_primary' => $addr['is_primary'],
-                    'updated_at' => $now,
-                    'created_at' => $now,
-                ]
-            );
-        }
-
-        $this->essNotifier->notifyChange($user, $emp, 'profile', 'Personal Profile, Contact & Address Updated', [
-            'Preferred Name' => (string) ($validated['preferred_name'] ?? ''),
-            'Marital Status' => (string) ($validated['marital_status'] ?? ''),
-            'Blood Group' => (string) ($validated['blood_group'] ?? ''),
-            'Personal Email' => (string) ($validated['personal_email'] ?? ''),
-            'Mobile Phone' => preg_replace('/^(\d+)\.0+$/', '$1', trim((string) ($validated['phone'] ?? ''))) ?? '',
-            'Present Address' => trim(((string) ($validated['present_address'] ?? '')) . ' ' . ((string) ($validated['present_city'] ?? ''))),
-            'Permanent Address' => trim(((string) ($validated['permanent_address'] ?? '')) . ' ' . ((string) ($validated['permanent_city'] ?? ''))),
-        ]);
+        $this->essChangeRequests->applyRequestPayload('update_profile', $emp, $otherPayload, $user->id, false);
+        $this->essNotifier->notifyChange($user, $emp, 'profile', 'Personal Profile, Contact & Address Updated', $otherDisplay);
 
         return redirect()->back()->with('success', 'Your personal profile, contacts, and addresses have been updated.');
     }
@@ -512,7 +600,7 @@ class EssPortalController extends Controller
             ]);
         }
 
-        return redirect()->back()->with('success', 'Profile photo updated across ESS and Admin directory.');
+        return redirect()->back()->with('success', 'Profile photo updated immediately across ESS and Admin directory.');
     }
 
     public function updatePassword(Request $request): RedirectResponse
@@ -553,79 +641,49 @@ class EssPortalController extends Controller
             'branch_address' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $entity = DB::table('legal_entities')->where('id', (int) $emp->legal_entity_id)->first();
-        $countryId = (int) ($entity->country_id ?? 1);
-        $currencyId = (int) ($entity->base_currency_id ?? 1);
-        $now = now('UTC');
-
-        $bankName = trim($validated['bank_name']);
-        $bankId = (int) (DB::table('banks')->where('name', $bankName)->value('id')
-            ?? DB::table('banks')->insertGetId([
-                'country_id' => $countryId,
-                'code' => strtoupper(Str::slug($bankName, '_')),
-                'name' => $bankName,
-                'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
-                'is_active' => true,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]));
-
         $rawAccount = preg_replace('/\s+/', '', trim($validated['account_number'])) ?? trim($validated['account_number']);
         $masked = strlen($rawAccount) > 4
             ? str_repeat('*', max(4, strlen($rawAccount) - 4)) . substr($rawAccount, -4)
             : $rawAccount;
 
-        $bankTypeId = (int) (DB::table('bank_account_types')->value('id') ?? 1);
-
-        $routingParts = array_filter([
-            ! empty($validated['routing_code']) ? 'Routing: ' . trim($validated['routing_code']) : null,
-            ! empty($validated['branch_address']) ? 'Branch: ' . trim($validated['branch_address']) : null,
-        ]);
-
-        DB::table('employee_bank_accounts')
-            ->where('employment_id', (int) $emp->id)
-            ->whereNull('deleted_at')
-            ->update(['is_primary' => false, 'updated_at' => $now]);
-
-        $newId = DB::table('employee_bank_accounts')->insertGetId([
-            'uuid' => (string) Str::uuid(),
-            'employment_id' => (int) $emp->id,
-            'bank_id' => $bankId,
-            'bank_account_type_id' => $bankTypeId,
-            'currency_id' => $currencyId,
+        $payload = [
             'account_holder_name' => trim($validated['account_holder_name']),
-            'encrypted_account_number' => encrypt($rawAccount),
-            'account_number_hash' => hash('sha256', $rawAccount),
-            'masked_account_number' => $masked,
-            'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
-            'country_routing_details' => $routingParts !== [] ? json_encode(['info' => implode(' | ', $routingParts)]) : null,
-            'is_primary' => true,
-            'verification_status' => 'pending',
-            'is_active' => true,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
+            'bank_name' => trim($validated['bank_name']),
+            'encrypted_account_number' => Crypt::encryptString($rawAccount),
+            'swift_bic' => $validated['swift_bic'] ?? null,
+            'routing_code' => $validated['routing_code'] ?? null,
+            'branch_address' => $validated['branch_address'] ?? null,
+        ];
 
-        DB::table('bank_account_change_history')->insert([
-            'employee_bank_account_id' => $newId,
-            'changed_by_user_id' => $user->id,
-            'change_type' => 'created',
-            'previous_masked_account' => null,
-            'new_masked_account' => $masked,
-            'reason' => "Added primary account ({$bankName}) via ESS",
-            'changed_at' => $now,
-        ]);
-
-        $this->essNotifier->notifyChange($user, $emp, 'bank', 'New Primary Bank Account Added', [
-            'Account Holder' => trim($validated['account_holder_name']),
-            'Bank Name' => $bankName,
+        $display = [
+            'Account Holder' => $payload['account_holder_name'],
+            'Bank Name' => $payload['bank_name'],
             'Masked Account' => $masked,
             'SWIFT / BIC' => (string) ($validated['swift_bic'] ?? ''),
-            'Routing / Branch' => implode(' | ', $routingParts),
-            'Verification Status' => 'Pending HR/Payroll Approval',
-        ]);
+            'Routing / Branch' => trim(implode(' | ', array_filter([
+                ! empty($validated['routing_code']) ? 'Routing: ' . trim((string) $validated['routing_code']) : null,
+                ! empty($validated['branch_address']) ? 'Branch: ' . trim((string) $validated['branch_address']) : null,
+            ]))),
+        ];
 
-        return redirect()->back()->with('success', 'New primary bank account saved and queued for Payroll/HR verification.');
+        if ($this->essChangeRequests->requiresApproval('bank')) {
+            $this->essChangeRequests->submitRequest(
+                $user,
+                $emp,
+                'bank',
+                'add_bank',
+                'Add New Primary Payroll Bank Account',
+                $payload,
+                $display,
+            );
+
+            return redirect()->back()->with('success', 'New bank account request submitted for Global HR / Manager approval before taking effect.');
+        }
+
+        $this->essChangeRequests->applyRequestPayload('add_bank', $emp, $payload, $user->id, false);
+        $this->essNotifier->notifyChange($user, $emp, 'bank', 'New Primary Bank Account Added', $display);
+
+        return redirect()->back()->with('success', 'New primary bank account saved.');
     }
 
     public function editBankAccount(Request $request, int $id): RedirectResponse
@@ -651,72 +709,49 @@ class EssPortalController extends Controller
             'branch_address' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $entity = DB::table('legal_entities')->where('id', (int) $emp->legal_entity_id)->first();
-        $countryId = (int) ($entity->country_id ?? 1);
-        $now = now('UTC');
-
-        $bankName = trim($validated['bank_name']);
-        $bankId = (int) (DB::table('banks')->where('name', $bankName)->value('id')
-            ?? DB::table('banks')->insertGetId([
-                'country_id' => $countryId,
-                'code' => strtoupper(Str::slug($bankName, '_')),
-                'name' => $bankName,
-                'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
-                'is_active' => true,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]));
-
-        $routingParts = array_filter([
-            ! empty($validated['routing_code']) ? 'Routing: ' . trim($validated['routing_code']) : null,
-            ! empty($validated['branch_address']) ? 'Branch: ' . trim($validated['branch_address']) : null,
-        ]);
-
-        $updates = [
-            'bank_id' => $bankId,
+        $payload = [
+            'bank_account_id' => $id,
             'account_holder_name' => trim($validated['account_holder_name']),
-            'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
-            'country_routing_details' => $routingParts !== [] ? json_encode(['info' => implode(' | ', $routingParts)]) : null,
-            'verification_status' => 'pending',
-            'updated_at' => $now,
+            'bank_name' => trim($validated['bank_name']),
+            'swift_bic' => $validated['swift_bic'] ?? null,
+            'routing_code' => $validated['routing_code'] ?? null,
+            'branch_address' => $validated['branch_address'] ?? null,
         ];
 
-        $previousMasked = (string) $account->masked_account_number;
-        $masked = $previousMasked;
-
+        $masked = (string) $account->masked_account_number;
         if (! empty($validated['account_number'])) {
-            $rawAccount = preg_replace('/\s+/', '', trim($validated['account_number'])) ?? trim($validated['account_number']);
+            $rawAccount = preg_replace('/\s+/', '', trim((string) $validated['account_number'])) ?? trim((string) $validated['account_number']);
             $masked = strlen($rawAccount) > 4
                 ? str_repeat('*', max(4, strlen($rawAccount) - 4)) . substr($rawAccount, -4)
                 : $rawAccount;
-            $updates['encrypted_account_number'] = encrypt($rawAccount);
-            $updates['account_number_hash'] = hash('sha256', $rawAccount);
-            $updates['masked_account_number'] = $masked;
+            $payload['encrypted_account_number'] = Crypt::encryptString($rawAccount);
         }
 
-        DB::table('employee_bank_accounts')->where('id', $id)->update($updates);
-
-        DB::table('bank_account_change_history')->insert([
-            'employee_bank_account_id' => $id,
-            'changed_by_user_id' => $user->id,
-            'change_type' => 'updated',
-            'previous_masked_account' => $previousMasked,
-            'new_masked_account' => $masked,
-            'reason' => "Updated bank details ({$bankName}) via ESS",
-            'changed_at' => $now,
-        ]);
-
-        $this->essNotifier->notifyChange($user, $emp, 'bank', 'Existing Bank Account Details Updated', [
-            'Account Holder' => trim($validated['account_holder_name']),
-            'Bank Name' => $bankName,
-            'Previous Masked Account' => $previousMasked,
-            'New Masked Account' => $masked,
+        $display = [
+            'Account Holder' => $payload['account_holder_name'],
+            'Bank Name' => $payload['bank_name'],
+            'Account' => "{$account->masked_account_number} → {$masked}",
             'SWIFT / BIC' => (string) ($validated['swift_bic'] ?? ''),
-            'Routing / Branch' => implode(' | ', $routingParts),
-            'Verification Status' => 'Re-queued for HR/Payroll Approval',
-        ]);
+        ];
 
-        return redirect()->back()->with('success', 'Bank account updated and re-queued for Payroll verification.');
+        if ($this->essChangeRequests->requiresApproval('bank')) {
+            $this->essChangeRequests->submitRequest(
+                $user,
+                $emp,
+                'bank',
+                'edit_bank',
+                'Update Registered Bank Account Details',
+                $payload,
+                $display,
+            );
+
+            return redirect()->back()->with('success', 'Bank account update request submitted for Global HR / Manager approval.');
+        }
+
+        $this->essChangeRequests->applyRequestPayload('edit_bank', $emp, $payload, $user->id, false);
+        $this->essNotifier->notifyChange($user, $emp, 'bank', 'Existing Bank Account Details Updated', $display);
+
+        return redirect()->back()->with('success', 'Bank account updated.');
     }
 
     public function setPrimaryBankAccount(Request $request, int $id): RedirectResponse
@@ -733,30 +768,28 @@ class EssPortalController extends Controller
             ->first();
         abort_if($account === null, 404);
 
-        $now = now('UTC');
-        DB::table('employee_bank_accounts')
-            ->where('employment_id', (int) $emp->id)
-            ->whereNull('deleted_at')
-            ->update(['is_primary' => false, 'updated_at' => $now]);
-
-        DB::table('employee_bank_accounts')
-            ->where('id', $id)
-            ->update(['is_primary' => true, 'updated_at' => $now]);
-
-        DB::table('bank_account_change_history')->insert([
-            'employee_bank_account_id' => $id,
-            'changed_by_user_id' => $user->id,
-            'change_type' => 'activated',
-            'previous_masked_account' => null,
-            'new_masked_account' => (string) $account->masked_account_number,
-            'reason' => 'Set as primary payroll bank account via ESS',
-            'changed_at' => $now,
-        ]);
-
-        $this->essNotifier->notifyChange($user, $emp, 'bank', 'Primary Payroll Bank Account Switched', [
-            'New Primary Masked Account' => (string) $account->masked_account_number,
+        $payload = ['bank_account_id' => $id];
+        $display = [
+            'New Primary Account' => (string) $account->masked_account_number,
             'Account Holder' => (string) $account->account_holder_name,
-        ]);
+        ];
+
+        if ($this->essChangeRequests->requiresApproval('bank')) {
+            $this->essChangeRequests->submitRequest(
+                $user,
+                $emp,
+                'bank',
+                'set_primary_bank',
+                'Switch Primary Payroll Bank Account',
+                $payload,
+                $display,
+            );
+
+            return redirect()->back()->with('success', 'Primary bank account switch submitted for Global HR / Manager approval.');
+        }
+
+        $this->essChangeRequests->applyRequestPayload('set_primary_bank', $emp, $payload, $user->id, false);
+        $this->essNotifier->notifyChange($user, $emp, 'bank', 'Primary Payroll Bank Account Switched', $display);
 
         return redirect()->back()->with('success', 'Primary payroll bank account updated.');
     }
@@ -775,49 +808,30 @@ class EssPortalController extends Controller
             ->first();
         abort_if($account === null, 404);
 
-        $now = now('UTC');
+        $payload = ['bank_account_id' => $id];
+        $display = [
+            'Account to Remove' => (string) $account->masked_account_number,
+            'Account Holder' => (string) $account->account_holder_name,
+        ];
 
-        // Industry-standard soft-archive: removes from employee's active list while preserving historical payroll audit FK integrity
-        DB::table('employee_bank_accounts')->where('id', $id)->update([
-            'is_primary' => false,
-            'is_active' => false,
-            'deleted_at' => $now,
-            'updated_at' => $now,
-        ]);
+        if ($this->essChangeRequests->requiresApproval('bank')) {
+            $this->essChangeRequests->submitRequest(
+                $user,
+                $emp,
+                'bank',
+                'delete_bank',
+                'Remove / Archive Payroll Bank Account',
+                $payload,
+                $display,
+            );
 
-        $hasPrimary = DB::table('employee_bank_accounts')
-            ->where('employment_id', (int) $emp->id)
-            ->whereNull('deleted_at')
-            ->where('is_primary', true)
-            ->exists();
-
-        if (! $hasPrimary) {
-            $nextId = DB::table('employee_bank_accounts')
-                ->where('employment_id', (int) $emp->id)
-                ->whereNull('deleted_at')
-                ->orderByDesc('id')
-                ->value('id');
-            if ($nextId !== null) {
-                DB::table('employee_bank_accounts')->where('id', (int) $nextId)->update(['is_primary' => true, 'updated_at' => $now]);
-            }
+            return redirect()->back()->with('success', 'Bank account removal request submitted for Global HR / Manager approval.');
         }
 
-        DB::table('bank_account_change_history')->insert([
-            'employee_bank_account_id' => $id,
-            'changed_by_user_id' => $user->id,
-            'change_type' => 'deactivated',
-            'previous_masked_account' => (string) $account->masked_account_number,
-            'new_masked_account' => null,
-            'reason' => 'Archived / removed by employee via ESS',
-            'changed_at' => $now,
-        ]);
+        $this->essChangeRequests->applyRequestPayload('delete_bank', $emp, $payload, $user->id, false);
+        $this->essNotifier->notifyChange($user, $emp, 'bank', 'Bank Account Removed by Employee', $display);
 
-        $this->essNotifier->notifyChange($user, $emp, 'bank', 'Bank Account Removed / Archived by Employee', [
-            'Removed Masked Account' => (string) $account->masked_account_number,
-            'Account Holder' => (string) $account->account_holder_name,
-        ]);
-
-        return redirect()->back()->with('success', 'Old bank account removed from your active payroll accounts.');
+        return redirect()->back()->with('success', 'Bank account removed from your active payroll accounts.');
     }
 
     public function uploadDocument(Request $request): RedirectResponse
@@ -902,41 +916,38 @@ class EssPortalController extends Controller
         ]);
 
         $relName = (string) (DB::table('relationships')->where('id', (int) $validated['relationship_id'])->value('name') ?? 'Family');
-        $now = now('UTC');
+        $isEmergency = $validated['type'] === 'emergency';
+        $actionType = $isEmergency ? 'add_emergency' : 'add_dependent';
+        $summary = $isEmergency ? 'Add Emergency Contact' : 'Add Family Dependent';
 
-        if ($validated['type'] === 'emergency') {
-            DB::table('emergency_contacts')->insert([
-                'person_id' => (int) $emp->person_id,
-                'name' => trim($validated['name']),
-                'relationship_id' => (int) $validated['relationship_id'],
-                'phone' => trim((string) ($validated['phone'] ?? '')),
-                'is_primary' => true,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
-
-            $this->essNotifier->notifyChange($user, $emp, 'emergency', 'Emergency Contact Added / Updated', [
+        $display = $isEmergency
+            ? [
                 'Contact Name' => trim($validated['name']),
                 'Relationship' => $relName,
                 'Phone Number' => trim((string) ($validated['phone'] ?? '')),
-            ]);
-        } else {
-            DB::table('dependents')->insert([
-                'person_id' => (int) $emp->person_id,
-                'full_name' => trim($validated['name']),
-                'relationship_id' => (int) $validated['relationship_id'],
-                'date_of_birth' => $validated['date_of_birth'] ?: null,
-                'is_insurance_beneficiary' => true,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
-
-            $this->essNotifier->notifyChange($user, $emp, 'emergency', 'Family Dependent Added', [
+            ]
+            : [
                 'Dependent Name' => trim($validated['name']),
                 'Relationship' => $relName,
                 'Date of Birth' => (string) ($validated['date_of_birth'] ?? 'N/A'),
-            ]);
+            ];
+
+        if ($this->essChangeRequests->requiresApproval('emergency')) {
+            $this->essChangeRequests->submitRequest(
+                $user,
+                $emp,
+                'emergency',
+                $actionType,
+                $summary,
+                $validated,
+                $display,
+            );
+
+            return redirect()->back()->with('success', "{$summary} request submitted for Global HR / Manager approval.");
         }
+
+        $this->essChangeRequests->applyRequestPayload($actionType, $emp, $validated, $user->id, false);
+        $this->essNotifier->notifyChange($user, $emp, 'emergency', $summary, $display);
 
         return redirect()->back()->with('success', 'Family / emergency contact added.');
     }
@@ -948,105 +959,43 @@ class EssPortalController extends Controller
         $emp = $this->resolveOwnedEmployment($user);
         abort_if($emp === null, 403);
 
+        abort_unless(in_array($type, ['emergency', 'dependent'], true), 404);
         $personId = (int) $emp->person_id;
+
         if ($type === 'emergency') {
             $old = DB::table('emergency_contacts')->where('id', $id)->where('person_id', $personId)->first();
-            DB::table('emergency_contacts')->where('id', $id)->where('person_id', $personId)->delete();
-            if ($old !== null) {
-                $this->essNotifier->notifyChange($user, $emp, 'emergency', 'Emergency Contact Removed', [
-                    'Removed Contact' => (string) $old->name,
-                    'Phone' => (string) ($old->phone ?? ''),
-                ]);
-            }
-        } elseif ($type === 'dependent') {
-            $old = DB::table('dependents')->where('id', $id)->where('person_id', $personId)->first();
-            DB::table('dependents')->where('id', $id)->where('person_id', $personId)->delete();
-            if ($old !== null) {
-                $this->essNotifier->notifyChange($user, $emp, 'emergency', 'Family Dependent Removed', [
-                    'Removed Dependent' => (string) $old->full_name,
-                ]);
-            }
+            abort_if($old === null, 404);
+            $actionType = 'delete_emergency';
+            $summary = 'Remove Emergency Contact';
+            $display = ['Contact Name' => (string) $old->name, 'Phone' => (string) ($old->phone ?? '')];
         } else {
-            abort(404);
+            $old = DB::table('dependents')->where('id', $id)->where('person_id', $personId)->first();
+            abort_if($old === null, 404);
+            $actionType = 'delete_dependent';
+            $summary = 'Remove Family Dependent';
+            $display = ['Dependent Name' => (string) $old->full_name];
         }
+
+        $payload = ['record_id' => $id];
+
+        if ($this->essChangeRequests->requiresApproval('emergency')) {
+            $this->essChangeRequests->submitRequest(
+                $user,
+                $emp,
+                'emergency',
+                $actionType,
+                $summary,
+                $payload,
+                $display,
+            );
+
+            return redirect()->back()->with('success', "{$summary} request submitted for Global HR / Manager approval.");
+        }
+
+        $this->essChangeRequests->applyRequestPayload($actionType, $emp, $payload, $user->id, false);
+        $this->essNotifier->notifyChange($user, $emp, 'emergency', $summary, $display);
 
         return redirect()->back()->with('success', 'Record removed.');
-    }
-
-    public function approveChangeRequest(Request $request, string $uuid): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $reqRow = DB::table('ess_change_requests')->where('uuid', $uuid)->where('status', 'pending')->first();
-        abort_if($reqRow === null, 404, 'Pending change request not found.');
-
-        $isAdmin = $this->scopeService->hasGlobalScope($user) || $this->userHasPermission($user, 'employee.update');
-        $isAssignedManager = (int) ($reqRow->manager_user_id ?? 0) === $user->id;
-        abort_unless($isAdmin || $isAssignedManager, 403, 'You are not authorized to approve this change request.');
-
-        $emp = DB::table('employments')->where('id', (int) $reqRow->employment_id)->first();
-        abort_if($emp === null, 404);
-        $personId = (int) $emp->person_id;
-        $entityCountryId = (int) (DB::table('legal_entities')->where('id', (int) $emp->legal_entity_id)->value('country_id') ?? 1);
-        $payload = json_decode((string) $reqRow->payload_json, true) ?? [];
-        $now = now('UTC');
-
-        if ($reqRow->action_type === 'update_profile') {
-            DB::table('persons')->where('id', $personId)->update([
-                'preferred_name' => $payload['preferred_name'] ?? null,
-                'marital_status' => $payload['marital_status'] ?? null,
-                'blood_group' => $payload['blood_group'] ?? null,
-                'updated_at' => $now,
-            ]);
-            if (! empty($payload['personal_email'])) {
-                $emailTypeId = (int) (DB::table('contact_types')->where('code', 'personal_email')->value('id')
-                    ?? DB::table('contact_types')->insertGetId(['code' => 'personal_email', 'name' => 'Personal Email', 'created_at' => $now, 'updated_at' => $now]));
-                DB::table('person_contact_details')->updateOrInsert(
-                    ['person_id' => $personId, 'contact_type_id' => $emailTypeId],
-                    ['value' => trim((string) $payload['personal_email']), 'is_primary' => true, 'is_verified' => true, 'updated_at' => $now, 'created_at' => $now]
-                );
-            }
-            if (! empty($payload['phone'])) {
-                $mobileTypeId = (int) (DB::table('contact_types')->whereIn('code', ['mobile', 'mobile_phone'])->value('id')
-                    ?? DB::table('contact_types')->insertGetId(['code' => 'mobile', 'name' => 'Mobile Phone', 'created_at' => $now, 'updated_at' => $now]));
-                DB::table('person_contact_details')->updateOrInsert(
-                    ['person_id' => $personId, 'contact_type_id' => $mobileTypeId],
-                    ['value' => trim((string) $payload['phone']), 'is_primary' => true, 'is_verified' => true, 'updated_at' => $now, 'created_at' => $now]
-                );
-            }
-        }
-
-        DB::table('ess_change_requests')->where('id', (int) $reqRow->id)->update([
-            'status' => 'approved',
-            'reviewed_by_user_id' => $user->id,
-            'reviewed_at' => $now,
-            'updated_at' => $now,
-        ]);
-
-        return redirect()->back()->with('success', 'ESS change request approved and applied.');
-    }
-
-    public function rejectChangeRequest(Request $request, string $uuid): RedirectResponse
-    {
-        /** @var User $user */
-        $user = $request->user();
-        $reqRow = DB::table('ess_change_requests')->where('uuid', $uuid)->where('status', 'pending')->first();
-        abort_if($reqRow === null, 404, 'Pending change request not found.');
-
-        $isAdmin = $this->scopeService->hasGlobalScope($user) || $this->userHasPermission($user, 'employee.update');
-        $isAssignedManager = (int) ($reqRow->manager_user_id ?? 0) === $user->id;
-        abort_unless($isAdmin || $isAssignedManager, 403, 'You are not authorized to reject this change request.');
-
-        $validated = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
-        DB::table('ess_change_requests')->where('id', (int) $reqRow->id)->update([
-            'status' => 'rejected',
-            'reviewed_by_user_id' => $user->id,
-            'reviewed_at' => now('UTC'),
-            'rejection_reason' => $validated['reason'] ?? 'Rejected by Manager/Admin',
-            'updated_at' => now('UTC'),
-        ]);
-
-        return redirect()->back()->with('success', 'ESS change request rejected. No changes were applied.');
     }
 
     private function resolveOwnedEmployment(User $user): ?object

@@ -66,6 +66,7 @@ const props = defineProps<{
     };
     person: {
         first_name: string;
+        middle_name?: string | null;
         last_name: string | null;
         preferred_name: string | null;
         date_of_birth: string | null;
@@ -248,6 +249,48 @@ const submitHeaderHireDate = (): void => {
             editingHeaderHireDate.value = false;
         },
     });
+};
+
+const editingHeaderName = ref(false);
+const headerNameForm = useForm({
+    first_name: String(props.person.first_name ?? ""),
+    middle_name: String(props.person.middle_name ?? ""),
+    last_name: String(props.person.last_name ?? ""),
+    preferred_name: String(props.person.preferred_name ?? ""),
+    sync_user_name: true,
+});
+
+watch(
+    () => [props.person.first_name, props.person.middle_name, props.person.last_name, props.person.preferred_name],
+    ([fn, mn, ln, pn]) => {
+        headerNameForm.first_name = String(fn ?? "");
+        headerNameForm.middle_name = String(mn ?? "");
+        headerNameForm.last_name = String(ln ?? "");
+        headerNameForm.preferred_name = String(pn ?? "");
+    },
+);
+
+const submitHeaderName = (): void => {
+    headerNameForm.patch(`/employees/${props.employment.uuid}/name`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            editingHeaderName.value = false;
+        },
+    });
+};
+
+const clearNameField = (field: "middle_name" | "last_name" | "preferred_name"): void => {
+    if (!confirm(`Clear ${field.replace("_", " ")} from this employee record?`)) return;
+    router.delete(`/employees/${props.employment.uuid}/name/${field}`, {
+        preserveScroll: true,
+    });
+};
+
+const deleteThisEmployee = (): void => {
+    if (!confirm(`Archive / delete employee ${props.person.first_name} ${props.person.last_name ?? ""} (${props.employment.employee_number})?`)) {
+        return;
+    }
+    router.delete(`/employees/${props.employment.uuid}`);
 };
 
 const editingHeaderGender = ref(false);
@@ -489,11 +532,33 @@ const managerSelectOptions = computed(() =>
                         </label>
                     </div>
                     <div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
                             <h1 class="text-2xl font-bold text-slate-900">
-                                {{ person.first_name }} {{ person.last_name }}
+                                {{ person.first_name }}
+                                <template v-if="person.middle_name"> {{ person.middle_name }}</template>
+                                <template v-if="person.last_name"> {{ person.last_name }}</template>
                             </h1>
                             <Badge>{{ employment.status.name }}</Badge>
+                            <Badge
+                                v-if="person.preferred_name"
+                                variant="outline"
+                                class="text-[11px]"
+                            >
+                                Preferred: {{ person.preferred_name }}
+                            </Badge>
+                            <button
+                                type="button"
+                                class="inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+                                @click="
+                                    editingHeaderName = !editingHeaderName;
+                                    if (editingHeaderName) {
+                                        editingHeaderHireDate = false;
+                                        editingHeaderGender = false;
+                                    }
+                                "
+                            >
+                                {{ editingHeaderName ? "Close" : "Edit Name" }}
+                            </button>
                         </div>
                         <p
                             class="text-sm text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1"
@@ -555,6 +620,106 @@ const managerSelectOptions = computed(() =>
                                 }}
                             </button>
                         </p>
+
+                        <!-- Inline Admin Name Editor & Optional Field Clear -->
+                        <form
+                            v-if="editingHeaderName"
+                            class="mt-2 p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-2.5 text-xs"
+                            @submit.prevent="submitHeaderName"
+                        >
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                                <div>
+                                    <Label class="text-[11px] text-slate-600">First Name *</Label>
+                                    <Input
+                                        v-model="headerNameForm.first_name"
+                                        class="mt-0.5 h-8 text-xs bg-white"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <div class="flex items-center justify-between">
+                                        <Label class="text-[11px] text-slate-600">Middle Name</Label>
+                                        <button
+                                            v-if="person.middle_name"
+                                            type="button"
+                                            class="text-[10px] text-red-600 hover:underline"
+                                            @click="clearNameField('middle_name')"
+                                        >
+                                            Clear
+                                        </button>
+                                    </div>
+                                    <Input
+                                        v-model="headerNameForm.middle_name"
+                                        placeholder="Optional"
+                                        class="mt-0.5 h-8 text-xs bg-white"
+                                    />
+                                </div>
+                                <div>
+                                    <div class="flex items-center justify-between">
+                                        <Label class="text-[11px] text-slate-600">Last Name</Label>
+                                        <button
+                                            v-if="person.last_name"
+                                            type="button"
+                                            class="text-[10px] text-red-600 hover:underline"
+                                            @click="clearNameField('last_name')"
+                                        >
+                                            Clear
+                                        </button>
+                                    </div>
+                                    <Input
+                                        v-model="headerNameForm.last_name"
+                                        placeholder="Optional"
+                                        class="mt-0.5 h-8 text-xs bg-white"
+                                    />
+                                </div>
+                                <div>
+                                    <div class="flex items-center justify-between">
+                                        <Label class="text-[11px] text-slate-600">Preferred Name</Label>
+                                        <button
+                                            v-if="person.preferred_name"
+                                            type="button"
+                                            class="text-[10px] text-red-600 hover:underline"
+                                            @click="clearNameField('preferred_name')"
+                                        >
+                                            Clear
+                                        </button>
+                                    </div>
+                                    <Input
+                                        v-model="headerNameForm.preferred_name"
+                                        placeholder="Optional"
+                                        class="mt-0.5 h-8 text-xs bg-white"
+                                    />
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <label class="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
+                                    <input v-model="headerNameForm.sync_user_name" type="checkbox" />
+                                    <span>Also sync linked login account display name</span>
+                                </label>
+                                <div class="flex items-center gap-2">
+                                    <Button
+                                        type="submit"
+                                        size="sm"
+                                        class="h-8 text-xs"
+                                        :disabled="headerNameForm.processing"
+                                    >
+                                        Save Name
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        class="h-8 text-xs"
+                                        @click="editingHeaderName = false"
+                                    >
+                                        Cancel
+                                    </Button>
+                                </div>
+                            </div>
+                            <p v-if="headerNameForm.errors.first_name" class="text-red-600">
+                                {{ headerNameForm.errors.first_name }}
+                            </p>
+                        </form>
 
                         <!-- Inline Hire Date Editor -->
                         <form
@@ -664,6 +829,13 @@ const managerSelectOptions = computed(() =>
                     </select>
                     <Button size="sm" variant="outline" @click="changeStatus"
                         >Update Status</Button
+                    >
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        class="text-red-600 border-red-200 hover:bg-red-50"
+                        @click="deleteThisEmployee"
+                        >Delete Employee</Button
                     >
                     <Button
                         v-if="employment.status.code === 'probation'"

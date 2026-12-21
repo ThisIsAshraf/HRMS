@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,7 @@ const props = defineProps<{
         uuid: string;
         employee_number: string;
         first_name: string;
+        middle_name?: string | null;
         last_name: string | null;
         preferred_name?: string | null;
         marital_status?: string | null;
@@ -85,11 +86,25 @@ const passwordForm = useForm({
     password_confirmation: "",
 });
 
+const nameForm = useForm({
+    first_name: props.myEmployment?.first_name ?? "",
+    middle_name: props.myEmployment?.middle_name ?? "",
+    last_name: props.myEmployment?.last_name ?? "",
+    preferred_name: props.myEmployment?.preferred_name ?? "",
+});
+
+watch(
+    () => props.myEmployment,
+    (emp) => {
+        if (!emp) return;
+        nameForm.first_name = emp.first_name ?? "";
+        nameForm.middle_name = emp.middle_name ?? "";
+        nameForm.last_name = emp.last_name ?? "";
+        nameForm.preferred_name = emp.preferred_name ?? "";
+    },
+);
+
 const profileForm = useForm({
-    preferred_name:
-        props.myEmployment?.preferred_name ??
-        props.myEmployment?.first_name ??
-        "",
     marital_status: props.myEmployment?.marital_status ?? "",
     blood_group: props.myEmployment?.blood_group ?? "",
     personal_email: props.contacts.personal_email ?? "",
@@ -158,7 +173,7 @@ const submitBankForm = (): void => {
 const removeBankAccount = (acct: BankAccountRow): void => {
     if (
         !confirm(
-            `Remove ${acct.bank_name} (${acct.masked_account_number}) from your active payroll accounts?`,
+            `Submit removal request for ${acct.bank_name} (${acct.masked_account_number})?`,
         )
     ) {
         return;
@@ -219,9 +234,7 @@ const familyForm = useForm({
                             Vault
                         </CardTitle>
                         <CardDescription>
-                            Update your profile photo, personal email, mobile,
-                            addresses, bank details, family contacts, documents,
-                            and password.
+                            Name and Profile Photo update immediately. Contact, address, banking, and family changes require Global HR or Manager approval.
                         </CardDescription>
                     </div>
                 </div>
@@ -268,155 +281,221 @@ const familyForm = useForm({
             </div>
         </CardHeader>
 
-        <CardContent class="text-xs space-y-4">
-            <!-- 1. PERSONAL DETAILS & ADDRESSES -->
-            <form
-                v-if="profileTab === 'personal'"
-                class="space-y-4"
-                @submit.prevent="profileForm.post('/ess/profile')"
-            >
-                <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
-                    <div>
-                        <Label>Preferred Display Name</Label>
-                        <Input
-                            v-model="profileForm.preferred_name"
-                            class="mt-1"
-                        />
-                    </div>
-                    <div>
-                        <Label>Marital Status</Label>
-                        <select
-                            v-model="profileForm.marital_status"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2"
-                        >
-                            <option value="">Select</option>
-                            <option value="single">Single</option>
-                            <option value="married">Married</option>
-                            <option value="divorced">Divorced</option>
-                            <option value="widowed">Widowed</option>
-                        </select>
-                    </div>
-                    <div>
-                        <Label>Blood Group</Label>
-                        <select
-                            v-model="profileForm.blood_group"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2"
-                        >
-                            <option value="">Select</option>
-                            <option
-                                v-for="bg in [
-                                    'A+',
-                                    'A-',
-                                    'B+',
-                                    'B-',
-                                    'O+',
-                                    'O-',
-                                    'AB+',
-                                    'AB-',
-                                ]"
-                                :key="bg"
-                                :value="bg"
-                            >
-                                {{ bg }}
-                            </option>
-                        </select>
-                    </div>
-                    <div>
-                        <Label>Personal Email</Label>
-                        <Input
-                            v-model="profileForm.personal_email"
-                            type="email"
-                            placeholder="you@gmail.com"
-                            class="mt-1"
-                        />
-                    </div>
-                    <div>
-                        <Label>Personal Mobile</Label>
-                        <Input
-                            v-model="profileForm.phone"
-                            placeholder="+88017..."
-                            class="mt-1"
-                        />
-                    </div>
-                </div>
-
-                <div
-                    class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t"
+        <CardContent class="text-xs space-y-5">
+            <!-- 1. NAME (IMMEDIATE) + PERSONAL DETAILS & ADDRESSES (APPROVAL REQUIRED) -->
+            <div v-if="profileTab === 'personal'" class="space-y-5">
+                <!-- Immediate Name Update Form (No Approval Required) -->
+                <form
+                    class="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-3"
+                    @submit.prevent="
+                        nameForm.post('/ess/profile', { preserveScroll: true })
+                    "
                 >
-                    <div class="space-y-2">
-                        <p class="font-semibold text-slate-800">
-                            Present Address
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <p class="font-semibold text-slate-900">
+                            My Name (Updates Immediately — No Approval Required)
                         </p>
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <select
-                                v-model="profileForm.present_country_id"
-                                class="rounded-md border border-slate-300 px-2 py-2"
-                            >
-                                <option
-                                    v-for="c in countries"
-                                    :key="c.id"
-                                    :value="c.id"
-                                >
-                                    {{ c.name }}
-                                </option>
-                            </select>
+                        <Badge variant="outline" class="bg-white text-emerald-700 border-emerald-300">
+                            Direct Update
+                        </Badge>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
+                        <div>
+                            <Label>First Name *</Label>
                             <Input
-                                v-model="profileForm.present_city"
-                                placeholder="City / Area"
-                            />
-                            <Input
-                                v-model="profileForm.present_postal_code"
-                                placeholder="Postal Code"
+                                v-model="nameForm.first_name"
+                                class="mt-1 bg-white"
+                                required
                             />
                         </div>
-                        <Input
-                            v-model="profileForm.present_address"
-                            placeholder="Street Address / Apartment"
-                        />
-                    </div>
-
-                    <div class="space-y-2">
-                        <p class="font-semibold text-slate-800">
-                            Permanent Address
-                        </p>
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <select
-                                v-model="profileForm.permanent_country_id"
-                                class="rounded-md border border-slate-300 px-2 py-2"
-                            >
-                                <option
-                                    v-for="c in countries"
-                                    :key="c.id"
-                                    :value="c.id"
-                                >
-                                    {{ c.name }}
-                                </option>
-                            </select>
+                        <div>
+                            <Label>Middle Name</Label>
                             <Input
-                                v-model="profileForm.permanent_city"
-                                placeholder="City / Area"
-                            />
-                            <Input
-                                v-model="profileForm.permanent_postal_code"
-                                placeholder="Postal Code"
+                                v-model="nameForm.middle_name"
+                                placeholder="Optional"
+                                class="mt-1 bg-white"
                             />
                         </div>
-                        <Input
-                            v-model="profileForm.permanent_address"
-                            placeholder="Permanent Street Address"
-                        />
+                        <div>
+                            <Label>Last Name</Label>
+                            <Input
+                                v-model="nameForm.last_name"
+                                placeholder="Optional"
+                                class="mt-1 bg-white"
+                            />
+                        </div>
+                        <div>
+                            <Label>Preferred Display Name</Label>
+                            <Input
+                                v-model="nameForm.preferred_name"
+                                placeholder="Optional"
+                                class="mt-1 bg-white"
+                            />
+                        </div>
                     </div>
-                </div>
+                    <Button
+                        type="submit"
+                        size="sm"
+                        :disabled="nameForm.processing || !myEmployment"
+                    >
+                        Save Name Immediately
+                    </Button>
+                </form>
 
-                <Button
-                    type="submit"
-                    :disabled="profileForm.processing || !myEmployment"
+                <!-- Approval-Governed Personal Details, Contacts & Addresses -->
+                <form
+                    class="space-y-4 rounded-lg border p-3.5"
+                    @submit.prevent="
+                        profileForm.post('/ess/profile', {
+                            preserveScroll: true,
+                        })
+                    "
                 >
-                    Save Personal &amp; Address Details
-                </Button>
-            </form>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <p class="font-semibold text-slate-900">
+                            Personal Bio, Contact &amp; Addresses
+                        </p>
+                        <Badge variant="secondary">
+                            Requires Global HR / Manager Approval
+                        </Badge>
+                    </div>
 
-            <!-- 2. BANK DETAILS (ADD PRIMARY, EDIT EXISTING, SWITCH PRIMARY, OR REMOVE OLD) -->
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <div>
+                            <Label>Marital Status</Label>
+                            <select
+                                v-model="profileForm.marital_status"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 bg-white"
+                            >
+                                <option value="">Select</option>
+                                <option value="single">Single</option>
+                                <option value="married">Married</option>
+                                <option value="divorced">Divorced</option>
+                                <option value="widowed">Widowed</option>
+                            </select>
+                        </div>
+                        <div>
+                            <Label>Blood Group</Label>
+                            <select
+                                v-model="profileForm.blood_group"
+                                class="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 bg-white"
+                            >
+                                <option value="">Select</option>
+                                <option
+                                    v-for="bg in [
+                                        'A+',
+                                        'A-',
+                                        'B+',
+                                        'B-',
+                                        'O+',
+                                        'O-',
+                                        'AB+',
+                                        'AB-',
+                                    ]"
+                                    :key="bg"
+                                    :value="bg"
+                                >
+                                    {{ bg }}
+                                </option>
+                            </select>
+                        </div>
+                        <div>
+                            <Label>Personal Email</Label>
+                            <Input
+                                v-model="profileForm.personal_email"
+                                type="email"
+                                placeholder="you@gmail.com"
+                                class="mt-1"
+                            />
+                        </div>
+                        <div>
+                            <Label>Personal Mobile</Label>
+                            <Input
+                                v-model="profileForm.phone"
+                                placeholder="+88017..."
+                                class="mt-1"
+                            />
+                        </div>
+                    </div>
+
+                    <div
+                        class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t"
+                    >
+                        <div class="space-y-2">
+                            <p class="font-semibold text-slate-800">
+                                Present Address
+                            </p>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <select
+                                    v-model="profileForm.present_country_id"
+                                    class="rounded-md border border-slate-300 px-2 py-2 bg-white"
+                                >
+                                    <option
+                                        v-for="c in countries"
+                                        :key="c.id"
+                                        :value="c.id"
+                                    >
+                                        {{ c.name }}
+                                    </option>
+                                </select>
+                                <Input
+                                    v-model="profileForm.present_city"
+                                    placeholder="City / Area"
+                                />
+                                <Input
+                                    v-model="profileForm.present_postal_code"
+                                    placeholder="Postal Code"
+                                />
+                            </div>
+                            <Input
+                                v-model="profileForm.present_address"
+                                placeholder="Street Address / Apartment"
+                            />
+                        </div>
+
+                        <div class="space-y-2">
+                            <p class="font-semibold text-slate-800">
+                                Permanent Address
+                            </p>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <select
+                                    v-model="profileForm.permanent_country_id"
+                                    class="rounded-md border border-slate-300 px-2 py-2 bg-white"
+                                >
+                                    <option
+                                        v-for="c in countries"
+                                        :key="c.id"
+                                        :value="c.id"
+                                    >
+                                        {{ c.name }}
+                                    </option>
+                                </select>
+                                <Input
+                                    v-model="profileForm.permanent_city"
+                                    placeholder="City / Area"
+                                />
+                                <Input
+                                    v-model="profileForm.permanent_postal_code"
+                                    placeholder="Postal Code"
+                                />
+                            </div>
+                            <Input
+                                v-model="profileForm.permanent_address"
+                                placeholder="Permanent Street Address"
+                            />
+                        </div>
+                    </div>
+
+                    <Button
+                        type="submit"
+                        :disabled="profileForm.processing || !myEmployment"
+                    >
+                        Submit Contact &amp; Address Update for Approval
+                    </Button>
+                </form>
+            </div>
+
+            <!-- 2. BANK DETAILS (APPROVAL REQUIRED) -->
             <div
                 v-else-if="profileTab === 'bank'"
                 class="grid grid-cols-1 lg:grid-cols-2 gap-6"
@@ -426,8 +505,8 @@ const familyForm = useForm({
                         <p class="font-semibold text-slate-800">
                             {{
                                 editingBankId !== null
-                                    ? "Edit Registered Bank Account"
-                                    : "Add New Primary Payroll Bank Account"
+                                    ? "Request Bank Account Update"
+                                    : "Request New Primary Payroll Bank Account"
                             }}
                         </p>
                         <button
@@ -503,8 +582,8 @@ const familyForm = useForm({
                         >
                             {{
                                 editingBankId !== null
-                                    ? "Update Bank Account"
-                                    : "Save as Primary Bank Account"
+                                    ? "Submit Bank Update for Approval"
+                                    : "Submit New Bank Account for Approval"
                             }}
                         </Button>
                     </div>
@@ -601,7 +680,7 @@ const familyForm = useForm({
                         <Label>Document Category *</Label>
                         <select
                             v-model="docForm.document_type_id"
-                            class="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2"
+                            class="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 bg-white"
                             required
                         >
                             <option
@@ -652,7 +731,7 @@ const familyForm = useForm({
                 </form>
             </div>
 
-            <!-- 4. EMERGENCY CONTACTS & DEPENDENTS -->
+            <!-- 4. EMERGENCY CONTACTS & DEPENDENTS (APPROVAL REQUIRED) -->
             <div
                 v-else-if="profileTab === 'family'"
                 class="grid grid-cols-1 lg:grid-cols-2 gap-6"
@@ -671,12 +750,12 @@ const familyForm = useForm({
                     "
                 >
                     <p class="font-semibold text-slate-800">
-                        Add Emergency Contact or Dependent
+                        Request Emergency Contact or Dependent Addition
                     </p>
                     <div class="grid grid-cols-2 gap-2">
                         <select
                             v-model="familyForm.type"
-                            class="rounded-md border border-slate-300 px-2.5 py-2"
+                            class="rounded-md border border-slate-300 px-2.5 py-2 bg-white"
                         >
                             <option value="emergency">Emergency Contact</option>
                             <option value="dependent">
@@ -685,7 +764,7 @@ const familyForm = useForm({
                         </select>
                         <select
                             v-model="familyForm.relationship_id"
-                            class="rounded-md border border-slate-300 px-2.5 py-2"
+                            class="rounded-md border border-slate-300 px-2.5 py-2 bg-white"
                         >
                             <option
                                 v-for="r in relationships"
@@ -715,7 +794,7 @@ const familyForm = useForm({
                     <Button
                         type="submit"
                         :disabled="familyForm.processing || !myEmployment"
-                        >Add Record</Button
+                        >Submit for Approval</Button
                     >
                 </form>
 
@@ -770,7 +849,7 @@ const familyForm = useForm({
                 </div>
             </div>
 
-            <!-- 5. PROFILE PHOTO & PASSWORD -->
+            <!-- 5. PROFILE PHOTO (IMMEDIATE) & PASSWORD -->
             <div v-else class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <form
                     class="space-y-3"
@@ -781,9 +860,14 @@ const familyForm = useForm({
                         })
                     "
                 >
-                    <p class="font-semibold text-slate-800">
-                        Upload Profile Photo / Avatar
-                    </p>
+                    <div class="flex items-center justify-between">
+                        <p class="font-semibold text-slate-800">
+                            Upload Profile Photo / Avatar
+                        </p>
+                        <Badge variant="outline" class="text-emerald-700 border-emerald-300">
+                            Direct Update
+                        </Badge>
+                    </div>
                     <FileDropzone
                         v-model="avatarForm.avatar"
                         accept=".jpg,.jpeg,.png,.webp"
