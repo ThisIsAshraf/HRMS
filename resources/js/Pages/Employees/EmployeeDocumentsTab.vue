@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { router, useForm, usePage } from "@inertiajs/vue3";
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ const configuredPerPage = computed(() => {
 });
 
 const search = ref("");
+const typeFilter = ref<string>("all");
 const statusFilter = ref("all");
 const page = ref(1);
 const pageSize = ref<number>(configuredPerPage.value);
@@ -30,7 +31,34 @@ watch(configuredPerPage, (val) => {
     if (val > 0) pageSize.value = val;
 });
 
-// Preview state (uses authenticated fetch -> Blob Object URL so it NEVER triggers auto-download)
+// Resolve document's type id reliably (supports either document_type_id or document_type_name from backend)
+const resolveDocTypeId = (doc: any): number | null => {
+    if (doc?.document_type_id !== undefined && doc?.document_type_id !== null && doc?.document_type_id !== "") {
+        return Number(doc.document_type_id);
+    }
+    const match = (props.docTypes ?? []).find((dt) => dt.name === doc?.document_type_name);
+    return match ? Number(match.id) : null;
+};
+
+const selectedUploadType = computed(() => {
+    const id = Number(props.docForm?.document_type_id);
+    if (!id) return null;
+    return (props.docTypes ?? []).find((dt) => Number(dt.id) === id) ?? null;
+});
+
+const matchingVaultDocs = computed(() => {
+    const selectedId = Number(props.docForm?.document_type_id);
+    if (!selectedId) return [];
+    return (props.documents ?? []).filter((d) => resolveDocTypeId(d) === selectedId);
+});
+
+const isMatchingUploadType = (doc: any): boolean => {
+    const selectedId = Number(props.docForm?.document_type_id);
+    if (!selectedId) return false;
+    return resolveDocTypeId(doc) === selectedId;
+};
+
+// Preview state (authenticated fetch -> Blob Object URL so it does not trigger auto-download)
 const previewLoading = ref(false);
 const previewError = ref<string | null>(null);
 const previewFrameRef = ref<HTMLIFrameElement | null>(null);
@@ -72,6 +100,9 @@ onBeforeUnmount(() => {
 const filtered = computed(() => {
     const q = search.value.trim().toLowerCase();
     return (props.documents ?? []).filter((d) => {
+        if (typeFilter.value !== "all" && resolveDocTypeId(d) !== Number(typeFilter.value)) {
+            return false;
+        }
         if (statusFilter.value !== "all" && d.verification_status !== statusFilter.value) {
             return false;
         }
@@ -91,6 +122,39 @@ const paged = computed(() => {
 
 const rangeStart = computed(() => (filtered.value.length === 0 ? 0 : (page.value - 1) * pageSize.value + 1));
 const rangeEnd = computed(() => Math.min(filtered.value.length, page.value * pageSize.value));
+
+const jumpToExistingVersionUpload = async (targetDoc: any) => {
+    if (!targetDoc) return;
+    // Reset restrictive filters if targetDoc isn't currently visible
+    const idxInFiltered = filtered.value.findIndex((d) => d.uuid === targetDoc.uuid);
+    if (idxInFiltered === -1) {
+        typeFilter.value = "all";
+        statusFilter.value = "all";
+        search.value = "";
+    }
+    await nextTick();
+    const updatedIdx = filtered.value.findIndex((d) => d.uuid === targetDoc.uuid);
+    if (updatedIdx >= 0) {
+        page.value = Math.floor(updatedIdx / pageSize.value) + 1;
+    }
+    versionUploadUuid.value = targetDoc.uuid;
+    await nextTick();
+    const el = document.getElementById(`doc-card-${targetDoc.uuid}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+};
+
+const filterVaultToSelectedUploadType = () => {
+    if (!selectedUploadType.value) return;
+    typeFilter.value = String(selectedUploadType.value.id);
+    page.value = 1;
+};
+
+const clearAllFilters = () => {
+    typeFilter.value = "all";
+    statusFilter.value = "all";
+    search.value = "";
+    page.value = 1;
+};
 
 const inferKind = (mime: string, filename: string): "pdf" | "image" | "text" | "other" => {
     const m = (mime || "").toLowerCase();
@@ -206,8 +270,7 @@ const printPreview = () => {
 
 const startEdit = (doc: any) => {
     editingDocUuid.value = doc.uuid;
-    const matchedType = (props.docTypes ?? []).find((t) => t.name === doc.document_type_name);
-    editForm.document_type_id = doc.document_type_id ?? matchedType?.id ?? props.docTypes?.[0]?.id ?? "";
+    editForm.document_type_id = resolveDocTypeId(doc) ?? props.docTypes?.[0]?.id ?? "";
     editForm.title = doc.title ?? "";
     editForm.expiry_date = doc.expiry_date ?? "";
 };
@@ -241,7 +304,7 @@ const deleteDoc = (uuid: string) => {
 
 <template>
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        <!-- Left Column: Upload Form -->
+        <!-- Left Column: Upload Form + Smart Duplicate Warning -->
         <Card>
             <CardHeader>
                 <CardTitle class="text-base">Upload Encrypted Employee Document</CardTitle>
@@ -267,6 +330,47 @@ const deleteDoc = (uuid: string) => {
                     >
                         <option v-for="dt in docTypes" :key="dt.id" :value="dt.id">{{ dt.name }}</option>
                     </select>
+
+                    <!-- Option 2: Smart Duplicate Notice when selected upload type already exists in vault -->
+                    <div
+                        v-if="matchingVaultDocs.length > 0 && selectedUploadType"
+                        class="p-2.5 rounded-lg border border-amber-300 bg-amber-50/90 text-amber-950 text-xs space-y-1.5"
+                    >
+                        <p class="font-medium">
+                            <strong>{{ selectedUploadType.name }}</strong> already has
+                            <strong>{{ matchingVaultDocs.length }}</strong>
+                            {{ matchingVaultDocs.length === 1 ? "record" : "records" }} in the vault (highlighted on the right).
+                        </p>
+                        <p class="text-amber-800 text-[11px]">
+                            To update an existing document without creating a duplicate row, upload a new version instead.
+                        </p>
+                        <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <button
+                                type="button"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-amber-400 bg-white text-amber-900 hover:bg-amber-100 transition-colors"
+                                @click="jumpToExistingVersionUpload(matchingVaultDocs[0])"
+                            >
+                                Use + Version on "{{ matchingVaultDocs[0].title }}"
+                            </button>
+                            <button
+                                v-if="typeFilter !== String(selectedUploadType.id)"
+                                type="button"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-amber-300 bg-amber-100/70 text-amber-900 hover:bg-amber-100 transition-colors"
+                                @click="filterVaultToSelectedUploadType"
+                            >
+                                Filter Vault to {{ selectedUploadType.name }}
+                            </button>
+                            <button
+                                v-else
+                                type="button"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+                                @click="typeFilter = 'all'"
+                            >
+                                Show All Types
+                            </button>
+                        </div>
+                    </div>
+
                     <Input v-model="docForm.title" placeholder="Document Title (e.g. UK Work Visa 2026)" required />
                     <div class="grid grid-cols-2 gap-2">
                         <Input v-model="docForm.document_number" placeholder="Document / Passport Number" />
@@ -287,15 +391,30 @@ const deleteDoc = (uuid: string) => {
             </CardContent>
         </Card>
 
-        <!-- Right Column: Paginated Document Vault & Dedicated Inline Preview Pane -->
+        <!-- Right Column: Paginated Document Vault (with Option 1 Type Filter) & Dedicated Inline Preview Pane -->
         <Card>
             <CardHeader class="pb-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle class="text-base">Versioned Document Vault ({{ filtered.length }})</CardTitle>
-                    <div class="flex items-center gap-2">
+                    <CardTitle class="text-base">
+                        Versioned Document Vault ({{ filtered.length }}<span v-if="filtered.length !== (documents?.length ?? 0)" class="text-slate-400 font-normal"> / {{ documents?.length ?? 0 }}</span>)
+                    </CardTitle>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <!-- Option 1: Dedicated Document Type Filter -->
+                        <select
+                            v-model="typeFilter"
+                            class="h-8 max-w-[11rem] rounded-md border border-slate-300 px-2 text-xs bg-white truncate"
+                            title="Filter by Document Type"
+                            @change="page = 1"
+                        >
+                            <option value="all">All Types</option>
+                            <option v-for="dt in docTypes" :key="dt.id" :value="String(dt.id)">
+                                {{ dt.name }}
+                            </option>
+                        </select>
                         <select
                             v-model="statusFilter"
                             class="h-8 rounded-md border border-slate-300 px-2 text-xs bg-white"
+                            title="Filter by Verification Status"
                             @change="page = 1"
                         >
                             <option value="all">All Status</option>
@@ -306,29 +425,60 @@ const deleteDoc = (uuid: string) => {
                         <Input
                             v-model="search"
                             placeholder="Search title, type, #..."
-                            class="w-44 h-8 text-xs"
+                            class="w-40 h-8 text-xs"
                             @input="page = 1"
                         />
+                        <button
+                            v-if="typeFilter !== 'all' || statusFilter !== 'all' || search.trim() !== ''"
+                            type="button"
+                            class="h-8 px-2 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                            title="Reset filters"
+                            @click="clearAllFilters"
+                        >
+                            Reset
+                        </button>
                     </div>
                 </div>
             </CardHeader>
 
             <CardContent class="space-y-3 text-xs">
-                <div v-if="paged.length === 0" class="p-4 text-center text-slate-500 border rounded-lg bg-slate-50">
-                    No documents found.
+                <div v-if="paged.length === 0" class="p-4 text-center text-slate-500 border rounded-lg bg-slate-50 space-y-2">
+                    <p>No documents match the current filters.</p>
+                    <button
+                        v-if="typeFilter !== 'all' || statusFilter !== 'all' || search.trim() !== ''"
+                        type="button"
+                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                        @click="clearAllFilters"
+                    >
+                        Clear Filters
+                    </button>
                 </div>
 
                 <div
                     v-for="doc in paged"
+                    :id="`doc-card-${doc.uuid}`"
                     :key="doc.uuid"
-                    class="p-3 rounded-lg bg-slate-50/80 border border-slate-200 space-y-2 hover:bg-slate-50 transition-colors"
+                    :class="[
+                        'p-3 rounded-lg border space-y-2 transition-colors',
+                        isMatchingUploadType(doc)
+                            ? 'bg-amber-50/50 border-amber-300 ring-1 ring-amber-200'
+                            : 'bg-slate-50/80 border-slate-200 hover:bg-slate-50',
+                    ]"
                 >
                     <div class="flex items-start justify-between gap-2">
                         <div>
-                            <p class="font-semibold text-sm text-slate-900">
-                                {{ doc.title }}
-                                <span class="text-slate-500 font-normal">({{ doc.document_type_name }})</span>
-                            </p>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <p class="font-semibold text-sm text-slate-900">
+                                    {{ doc.title }}
+                                    <span class="text-slate-500 font-normal">({{ doc.document_type_name }})</span>
+                                </p>
+                                <span
+                                    v-if="isMatchingUploadType(doc)"
+                                    class="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-amber-100 text-amber-900 border border-amber-300"
+                                >
+                                    Matches selected upload type
+                                </span>
+                            </div>
                             <p class="text-slate-500 mt-0.5">
                                 v{{ doc.current_version }} · No: {{ doc.masked_document_number ?? "N/A" }} · Expiry:
                                 {{ doc.expiry_date ?? "No Expiry" }}
