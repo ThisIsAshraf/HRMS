@@ -3,6 +3,7 @@ import { ref, watch } from "vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import DocumentTypesTab from "@/Pages/Administration/Settings/DocumentTypesTab.vue";
 import GenderOptionsTab from "@/Pages/Administration/Settings/GenderOptionsTab.vue";
+import MilestoneAlertsTab from "@/Pages/Administration/Settings/MilestoneAlertsTab.vue";
 import BrandingTab from "@/components/Settings/tabs/BrandingTab.vue";
 import OrgChartTab from "@/components/Settings/tabs/OrgChartTab.vue";
 import DateTimeCurrencyPagesTab from "@/components/Settings/tabs/DateTimeCurrencyPagesTab.vue";
@@ -19,6 +20,9 @@ const props = defineProps<{
     emailTemplates?: any[];
     documentTypes?: any[];
     genderOptions?: any[];
+    milestoneSettings?: Record<string, string>;
+    milestonePreview?: any;
+    milestoneLogs?: any[];
     companies?: Array<{
         id: number;
         code: string;
@@ -104,6 +108,7 @@ watch(
 const tabTitles: Record<string, string> = {
     "document-types": "Document Types",
     "gender-options": "Settings: Gender Options",
+    "milestone-alerts": "Settings: Milestone & Alert Rules (Anniversaries & Birthdays)",
     branding: "Settings: Branding & Theme",
     org_chart: "Settings: Org Chart & Hierarchy",
     datetime: "Settings: Date & Multi-Timezone",
@@ -151,6 +156,15 @@ const tabTitles: Record<string, string> = {
             <GenderOptionsTab
                 v-else-if="activeTab === 'gender-options'"
                 :gender-options="genderOptions ?? []"
+                :per-page="
+                    Number(settings.per_page || settings.pagination_per_page || 15)
+                "
+            />
+            <MilestoneAlertsTab
+                v-else-if="activeTab === 'milestone-alerts'"
+                :milestone-settings="milestoneSettings ?? {}"
+                :milestone-preview="milestonePreview ?? { lead_days: 14, counts: { anniversary: 0, birthday: 0, probation: 0, contract: 0, total: 0 }, items: [] }"
+                :milestone-logs="milestoneLogs ?? []"
                 :per-page="
                     Number(settings.per_page || settings.pagination_per_page || 15)
                 "

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domains\Administration\Services\MilestoneAlertService;
 use App\Domains\Administration\Services\SystemBackupService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use Illuminate\Foundation\Inspiring;
@@ -37,4 +38,21 @@ Artisan::command('hrms:backup-scheduled', function (SystemBackupService $backupS
     $this->info("Scheduled backup '{$meta['label']}' created ({$meta['tables']} tables, {$meta['rows']} rows). Pruned: {$pruned}.");
 })->purpose('Run automated HRMS database & attachment snapshot according to Admin Site Settings');
 
+Artisan::command('hrms:send-milestone-alerts {--force : Ignore send hour and daily deduplication}', function (MilestoneAlertService $alertService): void {
+    $force = (bool) $this->option('force');
+    $s = $alertService->settings();
+    $targetHour = substr((string) ($s['milestone_send_hour'] ?? '08:00'), 0, 2);
+    $now = now('UTC');
+
+    if (! $force && $now->format('H') !== $targetHour) {
+        $this->info("Skipping milestone alerts (target_hour={$targetHour} UTC, current={$now->format('H')} UTC).");
+
+        return;
+    }
+
+    $result = $alertService->dispatchDigestEmail(null, $force, null);
+    $this->info("[{$result['status']}] {$result['message']}");
+})->purpose('Send upcoming Work Anniversary, Birthday, Probation & Contract expiry email alerts to configured HR / Global Admin recipients');
+
 Schedule::command('hrms:backup-scheduled')->hourly();
+Schedule::command('hrms:send-milestone-alerts')->hourly();

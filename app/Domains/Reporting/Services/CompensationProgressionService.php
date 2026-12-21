@@ -395,7 +395,14 @@ class CompensationProgressionService
             usort($promotions, static fn (array $a, array $b): int => strcmp($a['date'], $b['date']));
 
             // 3. Initial & Current Compensation
-            $initialComp = $comps[0] ?? null;
+            $initialComp = null;
+            foreach ($comps as $c) {
+                if ((float) $c->gross_salary_amount > 0 || (float) $c->basic_salary_amount > 0) {
+                    $initialComp = $c;
+                    break;
+                }
+            }
+            $initialComp = $initialComp ?? ($comps[0] ?? null);
             $activeComp = null;
             foreach (array_reverse($comps) as $c) {
                 if ((string) $c->status === 'active') {

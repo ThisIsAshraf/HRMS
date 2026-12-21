@@ -230,6 +230,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/settings/gender-options', [\App\Http\Controllers\Administration\GenderOptionSettingsController::class, 'store'])->name('administration.settings.gender-options.store');
     Route::patch('/administration/settings/gender-options/{id}', [\App\Http\Controllers\Administration\GenderOptionSettingsController::class, 'update'])->name('administration.settings.gender-options.update');
     Route::delete('/administration/settings/gender-options/{id}', [\App\Http\Controllers\Administration\GenderOptionSettingsController::class, 'destroy'])->name('administration.settings.gender-options.destroy');
+    Route::post('/administration/settings/milestone-alerts', [\App\Http\Controllers\Administration\MilestoneAlertSettingsController::class, 'update'])->name('administration.settings.milestone-alerts.update');
+    Route::post('/administration/settings/milestone-alerts/send-now', [\App\Http\Controllers\Administration\MilestoneAlertSettingsController::class, 'sendNow'])->name('administration.settings.milestone-alerts.send-now');
+    Route::post('/dashboard/milestone-alerts/dismiss', [\App\Http\Controllers\Administration\MilestoneAlertSettingsController::class, 'dismissDashboardPopup'])->name('dashboard.milestone-alerts.dismiss');
     Route::post('/administration/settings/smtp', [SystemSettingsController::class, 'updateSmtp'])->name('administration.settings.smtp');
     Route::post('/administration/settings/smtp/test', [SystemSettingsController::class, 'sendTestEmail'])->name('administration.settings.smtp.test');
     Route::post('/administration/settings/api-clients', [SystemSettingsController::class, 'storeApiClient'])->name('administration.settings.api.store');

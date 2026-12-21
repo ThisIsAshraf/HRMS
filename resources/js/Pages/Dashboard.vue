@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import MilestoneAlertsWidget, { type MilestoneAlertItem } from '@/components/Dashboard/MilestoneAlertsWidget.vue';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 
@@ -24,6 +25,19 @@ defineProps<{
         branches_count: number;
         active_employees_count: number;
     };
+    milestoneAlerts?: {
+        popup_enabled: boolean;
+        dismissed_today: boolean;
+        lead_days: number;
+        counts: {
+            anniversary: number;
+            birthday: number;
+            probation: number;
+            contract: number;
+            total: number;
+        };
+        items: MilestoneAlertItem[];
+    };
 }>();
 </script>
 
@@ -31,7 +45,7 @@ defineProps<{
     <AppLayout>
         <div class="space-y-6">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Global Workforce & Legal Entities</h1>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Global Workforce &amp; Legal Entities</h1>
                 <p class="text-sm text-slate-500">
                     Centralized multi-company, multi-country operations with strict legal-entity isolation.
                 </p>
@@ -58,6 +72,12 @@ defineProps<{
                     </CardHeader>
                 </Card>
             </div>
+
+            <!-- Upcoming Anniversaries, Birthdays & HR Alerts (Popup + Paginated Widget) -->
+            <MilestoneAlertsWidget
+                v-if="milestoneAlerts"
+                :milestone-alerts="milestoneAlerts"
+            />
 
             <!-- Legal Entities Grid -->
             <Card>

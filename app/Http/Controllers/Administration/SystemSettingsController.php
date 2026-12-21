@@ -79,7 +79,10 @@ class SystemSettingsController extends Controller
                 ->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code', 'name', 'symbol'])->orderBy('code')->get(),
             'documentTypes' => DB::table('document_types')->orderBy('id')->get(),
-            'genderOptions' => app(\App\Domains\Administration\Services\GenderOptionService::class)->allOptionsWithUsage(),
+                        'genderOptions' => app(\App\Domains\Administration\Services\GenderOptionService::class)->allOptionsWithUsage(),
+            'milestoneSettings' => app(\App\Domains\Administration\Services\MilestoneAlertService::class)->settings(),
+            'milestonePreview' => app(\App\Domains\Administration\Services\MilestoneAlertService::class)->collectUpcomingMilestones($user),
+            'milestoneLogs' => app(\App\Domains\Administration\Services\MilestoneAlertService::class)->recentDispatchLogs(),
             'roles' => DB::table('roles')->select(['id', 'code', 'name'])->orderBy('id')->get(),
             'apiClients' => DB::table('api_clients')->orderByDesc('id')->get(),
             'apiLogs' => DB::table('audit_logs')

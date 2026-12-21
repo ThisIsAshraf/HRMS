@@ -224,6 +224,7 @@ const settingsSubItems = [
     { label: "Onboarding Packet", tab: "onboarding-packet", icon: FileText },
     { label: "Document Types", tab: "document-types", icon: FileText },
     { label: "Gender Options", tab: "gender-options", icon: Users },
+    { label: "Milestone & Alerts", tab: "milestone-alerts", icon: Inbox },
     { label: "Email Templates", tab: "email-templates", icon: Mail },
     { label: "Pages & Pagination", tab: "pages", icon: Layers },
     { label: "Outgoing SMTP Mail", tab: "smtp", icon: Mail },

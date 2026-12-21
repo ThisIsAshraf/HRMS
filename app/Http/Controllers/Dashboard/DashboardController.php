@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Dashboard;
 
+use App\Domains\Administration\Services\MilestoneAlertService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
@@ -16,6 +17,7 @@ class DashboardController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly MilestoneAlertService $milestoneAlertService,
     ) {}
 
     public function index(Request $request): Response
@@ -56,12 +58,22 @@ class DashboardController extends Controller
             ->whereNull('deleted_at')
             ->count();
 
+        $milestoneCfg = $this->milestoneAlertService->settings();
+        $milestones = $this->milestoneAlertService->collectUpcomingMilestones($user);
+
         return Inertia::render('Dashboard', [
             'legalEntities' => $legalEntities,
             'metrics' => [
                 'legal_entities_count' => $legalEntities->count(),
                 'branches_count' => $branchesCount,
                 'active_employees_count' => $activeEmployeesCount,
+            ],
+            'milestoneAlerts' => [
+                'popup_enabled' => ($milestoneCfg['milestone_dashboard_popup_enabled'] ?? '1') === '1',
+                'dismissed_today' => $this->milestoneAlertService->isPopupDismissedToday($user),
+                'lead_days' => $milestones['lead_days'],
+                'counts' => $milestones['counts'],
+                'items' => $milestones['items'],
             ],
         ]);
     }
