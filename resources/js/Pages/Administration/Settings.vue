@@ -16,6 +16,7 @@ const props = defineProps<{
     initialTab?: string;
     settings: Record<string, string>;
     emailTemplates?: any[];
+    documentTypes?: any[];
     companies?: Array<{
         id: number;
         code: string;
