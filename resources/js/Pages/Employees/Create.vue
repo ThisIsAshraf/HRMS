@@ -11,6 +11,7 @@ import {
 } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import FileDropzone from "@/components/FileDropzone.vue";
+import GenderSelect from "@/components/Employees/GenderSelect.vue";
 import SearchableSelect, { type SelectOption } from "@/components/SearchableSelect.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -454,17 +455,7 @@ const submit = (): void => {
                             </div>
                             <div>
                                 <Label>Gender</Label>
-                                <select
-                                    v-model="form.gender_code"
-                                    class="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"
-                                >
-                                    <option value="">Select</option>
-                                    <option value="male">Male</option>
-                                    <option value="female">Female</option>
-                                    <option value="non_binary">
-                                        Non-Binary
-                                    </option>
-                                </select>
+                                <GenderSelect v-model="form.gender_code" select-class="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs bg-white" />
                             </div>
                             <div>
                                 <Label>Marital Status</Label>

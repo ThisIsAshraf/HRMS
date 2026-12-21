@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import DocumentTypesTab from "@/Pages/Administration/Settings/DocumentTypesTab.vue";
+import GenderOptionsTab from "@/Pages/Administration/Settings/GenderOptionsTab.vue";
 import BrandingTab from "@/components/Settings/tabs/BrandingTab.vue";
 import OrgChartTab from "@/components/Settings/tabs/OrgChartTab.vue";
 import DateTimeCurrencyPagesTab from "@/components/Settings/tabs/DateTimeCurrencyPagesTab.vue";
@@ -17,6 +18,7 @@ const props = defineProps<{
     settings: Record<string, string>;
     emailTemplates?: any[];
     documentTypes?: any[];
+    genderOptions?: any[];
     companies?: Array<{
         id: number;
         code: string;
@@ -101,6 +103,7 @@ watch(
 
 const tabTitles: Record<string, string> = {
     "document-types": "Document Types",
+    "gender-options": "Settings: Gender Options",
     branding: "Settings: Branding & Theme",
     org_chart: "Settings: Org Chart & Hierarchy",
     datetime: "Settings: Date & Multi-Timezone",
@@ -130,10 +133,33 @@ const tabTitles: Record<string, string> = {
                 </p>
             </div>
 
-            <MaintenanceErrorTab v-if="activeTab === 'maintenance'" :settings="settings" />
-            <BrandingTab v-else-if="activeTab === 'branding'" :settings="settings" />
-            <DocumentTypesTab v-else-if="activeTab === 'document-types'" :document-types="documentTypes ?? []" :per-page="Number(settings.pagination_per_page || 15)" />
-            <OrgChartTab v-else-if="activeTab === 'org_chart'" :settings="settings" :departments="departments" />
+            <MaintenanceErrorTab
+                v-if="activeTab === 'maintenance'"
+                :settings="settings"
+            />
+            <BrandingTab
+                v-else-if="activeTab === 'branding'"
+                :settings="settings"
+            />
+            <DocumentTypesTab
+                v-else-if="activeTab === 'document-types'"
+                :document-types="documentTypes ?? []"
+                :per-page="
+                    Number(settings.per_page || settings.pagination_per_page || 15)
+                "
+            />
+            <GenderOptionsTab
+                v-else-if="activeTab === 'gender-options'"
+                :gender-options="genderOptions ?? []"
+                :per-page="
+                    Number(settings.per_page || settings.pagination_per_page || 15)
+                "
+            />
+            <OrgChartTab
+                v-else-if="activeTab === 'org_chart'"
+                :settings="settings"
+                :departments="departments"
+            />
             <DateTimeCurrencyPagesTab
                 v-else-if="
                     activeTab === 'datetime' ||

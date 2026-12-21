@@ -79,6 +79,7 @@ class SystemSettingsController extends Controller
                 ->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code', 'name', 'symbol'])->orderBy('code')->get(),
             'documentTypes' => DB::table('document_types')->orderBy('id')->get(),
+            'genderOptions' => app(\App\Domains\Administration\Services\GenderOptionService::class)->allOptionsWithUsage(),
             'roles' => DB::table('roles')->select(['id', 'code', 'name'])->orderBy('id')->get(),
             'apiClients' => DB::table('api_clients')->orderByDesc('id')->get(),
             'apiLogs' => DB::table('audit_logs')

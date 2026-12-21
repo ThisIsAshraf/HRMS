@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Domains\Administration\Services\GenderOptionService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -32,26 +34,30 @@ class HandleInertiaRequests extends Middleware
 
         return [
             ...parent::share($request),
-            
             'siteSettings' => static function (): array {
-                if (!class_exists(\App\Domains\Administration\Services\SystemSettingsService::class)) {
+                if (! class_exists(SystemSettingsService::class)) {
                     return [];
                 }
                 try {
-                    $all = app(\App\Domains\Administration\Services\SystemSettingsService::class)->allSettings();
+                    $all = app(SystemSettingsService::class)->allSettings();
+                    $genderOptions = class_exists(GenderOptionService::class)
+                        ? app(GenderOptionService::class)->activeOptions()
+                        : [];
+
                     return [
                         'date_format' => (string) ($all['date_format'] ?? 'Y-m-d'),
                         'time_format' => (string) ($all['time_format'] ?? 'h:i:s A'),
                         'default_timezone' => (string) ($all['default_timezone'] ?? 'UTC'),
                         'org_prefix' => (string) ($all['org_prefix'] ?? 'NSG'),
-                        'pagination_per_page' => (int) ($all['pagination_per_page'] ?? 15),
+                        'pagination_per_page' => (int) ($all['per_page'] ?? $all['pagination_per_page'] ?? 15),
                         'site_title' => (string) ($all['site_title'] ?? 'Enterprise HRMS'),
+                        'gender_options' => $genderOptions,
                     ];
                 } catch (\Throwable) {
                     return [];
                 }
             },
-'auth' => [
+            'auth' => [
                 'user' => $user ? [
                     'id' => $user->id,
                     'uuid' => $user->uuid,
@@ -73,7 +79,7 @@ class HandleInertiaRequests extends Middleware
                     'allowed_legal_entity_ids' => $this->scopeService->allowedLegalEntityIds($user),
                 ] : null,
             ],
-            'platformSettings' => fn () => app(\App\Domains\Administration\Services\SystemSettingsService::class)->allSettings(),
+            'platformSettings' => fn () => app(SystemSettingsService::class)->allSettings(),
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

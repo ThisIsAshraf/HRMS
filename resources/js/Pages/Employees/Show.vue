@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { router, useForm } from "@inertiajs/vue3";
+import { router, useForm, usePage } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import EmployeeSubRecordEditModal, {
     type EditableRecordKind,
@@ -8,19 +8,15 @@ import EmployeeSubRecordEditModal, {
 import EmployeeDocumentsTab from "@/Pages/Employees/EmployeeDocumentsTab.vue";
 import EmployeeContractsTab from "@/Pages/Employees/EmployeeContractsTab.vue";
 import EmployeeMobilityTab from "@/Pages/Employees/EmployeeMobilityTab.vue";
-import FileDropzone from "@/components/FileDropzone.vue";
+import EmployeePersonalTab from "@/Pages/Employees/EmployeePersonalTab.vue";
+import GenderSelect, {
+    type GenderOptionItem,
+} from "@/components/Employees/GenderSelect.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import SearchableSelect from "@/components/SearchableSelect.vue";
 
 const editModalOpen = ref(false);
 const editModalKind = ref<EditableRecordKind | null>(null);
@@ -201,6 +197,26 @@ const props = defineProps<{
     jobPositions: Array<{ id: number; title: string }>;
 }>();
 
+const inertiaPage = usePage();
+const genderOptions = computed<GenderOptionItem[]>(() => {
+    const list = ((inertiaPage.props as any)?.siteSettings?.gender_options ??
+        []) as GenderOptionItem[];
+    return Array.isArray(list) && list.length > 0
+        ? list
+        : [
+              { code: "male", name: "Male" },
+              { code: "female", name: "Female" },
+              { code: "non_binary", name: "Non-Binary" },
+              { code: "prefer_not_to_say", name: "Prefer Not to Say" },
+          ];
+});
+
+const headerGenderLabel = computed(() => {
+    const code = String(props.person.gender_code ?? "").trim();
+    if (!code) return null;
+    return genderOptions.value.find((o) => o.code === code)?.name ?? code;
+});
+
 const initialTab = new URLSearchParams(window.location.search).get("tab");
 const validTabs = [
     "overview",
@@ -224,15 +240,36 @@ const headerHireDateForm = useForm({
 });
 
 const submitHeaderHireDate = (): void => {
-    headerHireDateForm.patch(
-        `/employees/${props.employment.uuid}/hire-date`,
-        {
-            preserveScroll: true,
-            onSuccess: () => {
-                editingHeaderHireDate.value = false;
-            },
+    headerHireDateForm.patch(`/employees/${props.employment.uuid}/hire-date`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            editingHeaderHireDate.value = false;
         },
-    );
+    });
+};
+
+const editingHeaderGender = ref(false);
+const headerGenderForm = useForm({
+    gender_code: String(props.person.gender_code ?? ""),
+});
+
+const submitHeaderGender = (): void => {
+    headerGenderForm.patch(`/employees/${props.employment.uuid}/gender`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            editingHeaderGender.value = false;
+        },
+    });
+};
+
+const deleteHeaderGender = (): void => {
+    if (!confirm("Delete / clear gender from this employee record?")) return;
+    router.delete(`/employees/${props.employment.uuid}/gender`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            editingHeaderGender.value = false;
+        },
+    });
 };
 
 const currentAssignment =
@@ -246,6 +283,15 @@ const personalForm = useForm({
     marital_status: props.person.marital_status ?? "",
     blood_group: props.person.blood_group ?? "",
 });
+
+watch(
+    () => props.person.gender_code,
+    (val) => {
+        const clean = String(val ?? "");
+        headerGenderForm.gender_code = clean;
+        personalForm.gender_code = clean;
+    },
+);
 
 const contactForm = useForm({
     contact_type: "personal_email",
@@ -363,16 +409,6 @@ const submitBankAccount = (): void => {
     );
 };
 
-const uploadDocVersion = (documentUuid: string, e: Event): void => {
-    const file = (e.target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    router.post(
-        `/documents/${documentUuid}/versions`,
-        { file },
-        { forceFormData: true },
-    );
-};
-
 const splitForm = useForm({
     employee_bank_account_id: props.bankAccounts[0]?.id ?? "",
     split_type: "percentage",
@@ -402,20 +438,6 @@ const changeStatus = (): void => {
     });
 };
 
-const submitDoc = (): void => {
-    docForm.post(`/employees/${props.employment.uuid}/documents`, {
-        forceFormData: true,
-        onSuccess: () =>
-            docForm.reset(
-                "title",
-                "document_number",
-                "issue_date",
-                "expiry_date",
-                "file",
-            ),
-    });
-};
-
 const saveCustomFields = (): void => {
     router.post(`/employees/${props.employment.uuid}/custom-fields`, {
         values: cfValues.value as Record<string, string>,
@@ -433,7 +455,7 @@ const managerSelectOptions = computed(() =>
 <template>
     <AppLayout>
         <div class="space-y-6">
-            <!-- Header with Profile Photo, Inline Hire Date Edit & Status Switcher -->
+            <!-- Header with Profile Photo, Inline Hire Date Edit, Inline Gender Edit/Delete & Status Switcher -->
             <div
                 class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-5 rounded-lg border"
             >
@@ -498,7 +520,9 @@ const managerSelectOptions = computed(() =>
                                 class="inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
                                 @click="
                                     editingHeaderHireDate =
-                                        !editingHeaderHireDate
+                                        !editingHeaderHireDate;
+                                    if (editingHeaderHireDate)
+                                        editingHeaderGender = false;
                                 "
                             >
                                 {{
@@ -507,8 +531,32 @@ const managerSelectOptions = computed(() =>
                                         : "Edit Hire Date"
                                 }}
                             </button>
+                            <span>
+                                · Gender:
+                                <span class="font-semibold text-slate-800">{{
+                                    headerGenderLabel ?? "Not Set"
+                                }}</span>
+                            </span>
+                            <button
+                                type="button"
+                                class="inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+                                @click="
+                                    editingHeaderGender = !editingHeaderGender;
+                                    if (editingHeaderGender)
+                                        editingHeaderHireDate = false;
+                                "
+                            >
+                                {{
+                                    editingHeaderGender
+                                        ? "Close"
+                                        : headerGenderLabel
+                                          ? "Edit Gender"
+                                          : "Set Gender"
+                                }}
+                            </button>
                         </p>
 
+                        <!-- Inline Hire Date Editor -->
                         <form
                             v-if="editingHeaderHireDate"
                             class="mt-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex flex-wrap items-center gap-2 text-xs"
@@ -553,6 +601,49 @@ const managerSelectOptions = computed(() =>
                                 class="w-full text-red-600"
                             >
                                 {{ headerHireDateForm.errors.hire_date }}
+                            </span>
+                        </form>
+
+                        <!-- Inline Gender Editor + Delete -->
+                        <form
+                            v-if="editingHeaderGender"
+                            class="mt-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex flex-wrap items-center gap-2 text-xs"
+                            @submit.prevent="submitHeaderGender"
+                        >
+                            <GenderSelect
+                                v-model="headerGenderForm.gender_code"
+                                select-class="h-8 w-48 rounded-md border border-slate-300 px-2 text-xs bg-white"
+                            />
+                            <Button
+                                type="submit"
+                                size="sm"
+                                class="h-8 text-xs"
+                                :disabled="headerGenderForm.processing"
+                            >
+                                Save
+                            </Button>
+                            <button
+                                v-if="headerGenderLabel"
+                                type="button"
+                                class="h-8 px-2.5 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                                @click="deleteHeaderGender"
+                            >
+                                Delete
+                            </button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                class="h-8 text-xs"
+                                @click="editingHeaderGender = false"
+                            >
+                                Cancel
+                            </Button>
+                            <span
+                                v-if="headerGenderForm.errors.gender_code"
+                                class="w-full text-red-600"
+                            >
+                                {{ headerGenderForm.errors.gender_code }}
                             </span>
                         </form>
                     </div>
@@ -639,347 +730,23 @@ const managerSelectOptions = computed(() =>
                 :transfer-form="transferForm"
             />
 
-            <!-- Tab 2: Personal, Contacts, Addresses, Emergency & Dependents -->
-            <div
+            <!-- Tab 2: Personal Bio, Gender, Paginated Contacts/Addresses & Emergency/Dependents -->
+            <EmployeePersonalTab
                 v-if="activeTab === 'personal'"
-                class="grid grid-cols-1 lg:grid-cols-2 gap-6"
-            >
-                <Card>
-                    <CardHeader
-                        ><CardTitle class="text-base"
-                            >Personal Bio & Contact Details</CardTitle
-                        ></CardHeader
-                    >
-                    <CardContent class="space-y-4">
-                        <form
-                            class="space-y-2 border-b pb-3"
-                            @submit.prevent="
-                                personalForm.post(
-                                    `/employees/${employment.uuid}/personal`,
-                                )
-                            "
-                        >
-                            <div class="grid grid-cols-3 gap-2">
-                                <Input
-                                    v-model="personalForm.preferred_name"
-                                    placeholder="Preferred Name"
-                                    class="text-xs"
-                                />
-                                <Input
-                                    v-model="personalForm.blood_group"
-                                    placeholder="Blood Group (O+)"
-                                    class="text-xs"
-                                />
-                                <Input
-                                    v-model="personalForm.marital_status"
-                                    placeholder="Marital Status"
-                                    class="text-xs"
-                                />
-                            </div>
-                            <Button type="submit" size="sm"
-                                >Save Bio Details</Button
-                            >
-                        </form>
-
-                        <form
-                            class="space-y-2 border-b pb-3"
-                            @submit.prevent="
-                                contactForm.post(
-                                    `/employees/${employment.uuid}/contacts`,
-                                    {
-                                        onSuccess: () =>
-                                            contactForm.reset('value'),
-                                    },
-                                )
-                            "
-                        >
-                            <div class="grid grid-cols-2 gap-2">
-                                <select
-                                    v-model="contactForm.contact_type"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5 text-xs"
-                                >
-                                    <option value="personal_email">
-                                        Personal Email
-                                    </option>
-                                    <option value="mobile_phone">
-                                        Mobile Phone
-                                    </option>
-                                    <option value="whatsapp">WhatsApp</option>
-                                </select>
-                                <Input
-                                    v-model="contactForm.value"
-                                    placeholder="+1 555 0100 / user@mail.com"
-                                    class="text-xs"
-                                    required
-                                />
-                            </div>
-                            <Button type="submit" size="sm" variant="secondary"
-                                >Add Contact</Button
-                            >
-                        </form>
-
-                        <form
-                            class="space-y-2"
-                            @submit.prevent="
-                                addressForm.post(
-                                    `/employees/${employment.uuid}/addresses`,
-                                    {
-                                        onSuccess: () =>
-                                            addressForm.reset(
-                                                'address_line_1',
-                                                'postal_code',
-                                            ),
-                                    },
-                                )
-                            "
-                        >
-                            <div class="grid grid-cols-2 gap-2">
-                                <select
-                                    v-model="addressForm.country_id"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5 text-xs"
-                                >
-                                    <option
-                                        v-for="c in countries"
-                                        :key="c.id"
-                                        :value="c.id"
-                                    >
-                                        {{ c.name }}
-                                    </option>
-                                </select>
-                                <Input
-                                    v-model="addressForm.postal_code"
-                                    placeholder="Postal / ZIP Code"
-                                    class="text-xs"
-                                />
-                            </div>
-                            <Input
-                                v-model="addressForm.address_line_1"
-                                placeholder="Street Address"
-                                class="text-xs"
-                                required
-                            />
-                            <Button type="submit" size="sm" variant="secondary"
-                                >Add Address</Button
-                            >
-                        </form>
-
-                        <div class="text-xs space-y-1 pt-2 border-t">
-                            <div
-                                v-for="c in contacts"
-                                :key="c.id"
-                                class="px-3 py-2 rounded-lg bg-slate-50/80 border border-slate-200 flex justify-between items-center gap-3 hover:bg-slate-50 transition-colors"
-                            >
-                                <span
-                                    ><strong class="font-medium">{{
-                                        c.contact_type
-                                    }}</strong
-                                    >: {{ c.value }}</span
-                                >
-                                <div class="flex items-center gap-1.5 shrink-0">
-                                    <button
-                                        type="button"
-                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
-                                        @click="openEditModal('contact', c)"
-                                    >
-                                        Edit
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
-                                        @click="
-                                            router.delete(
-                                                `/employees/${employment.uuid}/sub/contact/${c.id}`,
-                                            )
-                                        "
-                                    >
-                                        Delete
-                                    </button>
-                                </div>
-                            </div>
-                            <div
-                                v-for="ad in addresses"
-                                :key="ad.id"
-                                class="px-3 py-2 rounded-lg bg-slate-50/80 border border-slate-200 flex justify-between items-center gap-3 hover:bg-slate-50 transition-colors"
-                            >
-                                <span
-                                    >{{ ad.address_line_1 }} ({{
-                                        ad.country_name
-                                    }}
-                                    {{ ad.postal_code }})</span
-                                >
-                                <div class="flex items-center gap-1.5 shrink-0">
-                                    <button
-                                        type="button"
-                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
-                                        @click="openEditModal('address', ad)"
-                                    >
-                                        Edit
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
-                                        @click="
-                                            router.delete(
-                                                `/employees/${employment.uuid}/sub/address/${ad.id}`,
-                                            )
-                                        "
-                                    >
-                                        Delete
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader
-                        ><CardTitle class="text-base"
-                            >Emergency Contacts & Dependents</CardTitle
-                        ></CardHeader
-                    >
-                    <CardContent class="space-y-4">
-                        <form
-                            class="space-y-2 border-b pb-3"
-                            @submit.prevent="
-                                ecForm.post(
-                                    `/employees/${employment.uuid}/emergency-contacts`,
-                                    {
-                                        onSuccess: () =>
-                                            ecForm.reset('full_name', 'phone'),
-                                    },
-                                )
-                            "
-                        >
-                            <div class="grid grid-cols-3 gap-2">
-                                <Input
-                                    v-model="ecForm.full_name"
-                                    placeholder="Emergency Name"
-                                    class="text-xs"
-                                    required
-                                />
-                                <Input
-                                    v-model="ecForm.relationship"
-                                    placeholder="Relationship"
-                                    class="text-xs"
-                                    required
-                                />
-                                <Input
-                                    v-model="ecForm.phone"
-                                    placeholder="Phone"
-                                    class="text-xs"
-                                    required
-                                />
-                            </div>
-                            <Button type="submit" size="sm"
-                                >Add Emergency Contact</Button
-                            >
-                        </form>
-                        <form
-                            class="space-y-2"
-                            @submit.prevent="
-                                depForm.post(
-                                    `/employees/${employment.uuid}/dependents`,
-                                    {
-                                        onSuccess: () =>
-                                            depForm.reset('full_name'),
-                                    },
-                                )
-                            "
-                        >
-                            <div class="grid grid-cols-3 gap-2">
-                                <Input
-                                    v-model="depForm.full_name"
-                                    placeholder="Dependent Name"
-                                    class="text-xs"
-                                    required
-                                />
-                                <Input
-                                    v-model="depForm.relationship"
-                                    placeholder="Child / Spouse"
-                                    class="text-xs"
-                                    required
-                                />
-                                <Input
-                                    v-model="depForm.date_of_birth"
-                                    type="date"
-                                    class="text-xs"
-                                />
-                            </div>
-                            <Button type="submit" size="sm" variant="secondary"
-                                >Add Dependent</Button
-                            >
-                        </form>
-                        <div class="text-xs space-y-1 pt-2 border-t">
-                            <div
-                                v-for="ec in emergencyContacts"
-                                :key="ec.id"
-                                class="px-3 py-2 rounded-lg bg-slate-50/80 border border-slate-200 flex justify-between items-center gap-3 hover:bg-slate-50 transition-colors"
-                            >
-                                <span
-                                    ><strong>{{ ec.full_name }}</strong> ({{
-                                        ec.relationship
-                                    }}) ·
-                                    <span class="font-mono">{{
-                                        ec.phone_masked
-                                    }}</span></span
-                                >
-                                <div class="flex items-center gap-1.5 shrink-0">
-                                    <button
-                                        type="button"
-                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
-                                        @click="openEditModal('emergency', ec)"
-                                    >
-                                        Edit
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
-                                        @click="
-                                            router.delete(
-                                                `/employees/${employment.uuid}/sub/emergency/${ec.id}`,
-                                            )
-                                        "
-                                    >
-                                        Delete
-                                    </button>
-                                </div>
-                            </div>
-                            <div
-                                v-for="d in dependents"
-                                :key="d.id"
-                                class="px-3 py-2 rounded-lg bg-slate-50/80 border border-slate-200 flex justify-between items-center gap-3 hover:bg-slate-50 transition-colors"
-                            >
-                                <span
-                                    ><strong>{{ d.full_name }}</strong> ({{
-                                        d.relationship
-                                    }})</span
-                                >
-                                <div class="flex items-center gap-1.5 shrink-0">
-                                    <button
-                                        type="button"
-                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
-                                        @click="openEditModal('dependent', d)"
-                                    >
-                                        Edit
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
-                                        @click="
-                                            router.delete(
-                                                `/employees/${employment.uuid}/sub/dependent/${d.id}`,
-                                            )
-                                        "
-                                    >
-                                        Delete
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
+                :employment-uuid="employment.uuid"
+                :person="person"
+                :personal-form="personalForm"
+                :contact-form="contactForm"
+                :address-form="addressForm"
+                :ec-form="ecForm"
+                :dep-form="depForm"
+                :contacts="contacts"
+                :addresses="addresses"
+                :emergency-contacts="emergencyContacts"
+                :dependents="dependents"
+                :countries="countries"
+                @edit-sub-record="openEditModal"
+            />
 
             <!-- Tab 3: Personal Documents & Expiry Tracking -->
             <EmployeeDocumentsTab

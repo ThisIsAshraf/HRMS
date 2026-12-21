@@ -139,6 +139,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{uuid}/photo', [EmployeeController::class, 'uploadPhoto'])->name('employees.photo.store');
     Route::get('/employees/{uuid}/photo', [EmployeeController::class, 'showPhoto'])->name('employees.photo.show');
     Route::post('/employees/{uuid}/personal', [EmployeeController::class, 'updatePersonal'])->name('employees.personal.update');
+    Route::match(['post', 'patch'], '/employees/{uuid}/gender', [\App\Http\Controllers\EmployeeCore\EmployeeGenderController::class, 'update'])->name('employees.gender.update');
+    Route::delete('/employees/{uuid}/gender', [\App\Http\Controllers\EmployeeCore\EmployeeGenderController::class, 'destroy'])->name('employees.gender.destroy');
     Route::post('/employees/{uuid}/contacts', [EmployeeController::class, 'storeContact'])->name('employees.contacts.store');
     Route::post('/employees/{uuid}/addresses', [EmployeeController::class, 'storeAddress'])->name('employees.addresses.store');
     Route::post('/employees/{uuid}/status', [EmployeeController::class, 'updateStatus'])->name('employees.status.update');
@@ -225,6 +227,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/settings/document-types', [DocumentTypeSettingsController::class, 'store'])->name('administration.settings.document-types.store');
     Route::patch('/administration/settings/document-types/{id}', [DocumentTypeSettingsController::class, 'update'])->name('administration.settings.document-types.update');
     Route::delete('/administration/settings/document-types/{id}', [DocumentTypeSettingsController::class, 'destroy'])->name('administration.settings.document-types.destroy');
+    Route::post('/administration/settings/gender-options', [\App\Http\Controllers\Administration\GenderOptionSettingsController::class, 'store'])->name('administration.settings.gender-options.store');
+    Route::patch('/administration/settings/gender-options/{id}', [\App\Http\Controllers\Administration\GenderOptionSettingsController::class, 'update'])->name('administration.settings.gender-options.update');
+    Route::delete('/administration/settings/gender-options/{id}', [\App\Http\Controllers\Administration\GenderOptionSettingsController::class, 'destroy'])->name('administration.settings.gender-options.destroy');
     Route::post('/administration/settings/smtp', [SystemSettingsController::class, 'updateSmtp'])->name('administration.settings.smtp');
     Route::post('/administration/settings/smtp/test', [SystemSettingsController::class, 'sendTestEmail'])->name('administration.settings.smtp.test');
     Route::post('/administration/settings/api-clients', [SystemSettingsController::class, 'storeApiClient'])->name('administration.settings.api.store');
