@@ -31,6 +31,10 @@ watch(configuredPerPage, (val) => {
     if (val > 0) pageSize.value = val;
 });
 
+const hasActiveFilters = computed(
+    () => typeFilter.value !== "all" || statusFilter.value !== "all" || search.value.trim() !== "",
+);
+
 // Resolve document's type id reliably (supports either document_type_id or document_type_name from backend)
 const resolveDocTypeId = (doc: any): number | null => {
     if (doc?.document_type_id !== undefined && doc?.document_type_id !== null && doc?.document_type_id !== "") {
@@ -58,11 +62,12 @@ const isMatchingUploadType = (doc: any): boolean => {
     return resolveDocTypeId(doc) === selectedId;
 };
 
-// Preview state (authenticated fetch -> Blob Object URL so it does not trigger auto-download)
+// Preview state (authenticated fetch -> Blob Object URL so it never triggers auto-download)
 const previewLoading = ref(false);
 const previewError = ref<string | null>(null);
 const previewFrameRef = ref<HTMLIFrameElement | null>(null);
 const previewDoc = ref<{
+    docUuid: string;
     title: string;
     versionUuid: string;
     previewApiUrl: string;
@@ -93,6 +98,12 @@ const revokeCurrentBlob = () => {
     }
 };
 
+const closePreview = () => {
+    revokeCurrentBlob();
+    previewDoc.value = null;
+    previewError.value = null;
+};
+
 onBeforeUnmount(() => {
     revokeCurrentBlob();
 });
@@ -113,6 +124,13 @@ const filtered = computed(() => {
     });
 });
 
+// Automatically close preview if the previewed document is filtered out of the vault
+watch(filtered, (list) => {
+    if (previewDoc.value && !list.some((d) => d.uuid === previewDoc.value?.docUuid)) {
+        closePreview();
+    }
+});
+
 const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)));
 const paged = computed(() => {
     const safePage = Math.min(Math.max(1, page.value), totalPages.value);
@@ -125,7 +143,6 @@ const rangeEnd = computed(() => Math.min(filtered.value.length, page.value * pag
 
 const jumpToExistingVersionUpload = async (targetDoc: any) => {
     if (!targetDoc) return;
-    // Reset restrictive filters if targetDoc isn't currently visible
     const idxInFiltered = filtered.value.findIndex((d) => d.uuid === targetDoc.uuid);
     if (idxInFiltered === -1) {
         typeFilter.value = "all";
@@ -199,6 +216,7 @@ const openPreview = async (doc: any, version: any) => {
         const blobUrl = URL.createObjectURL(typedBlob);
 
         previewDoc.value = {
+            docUuid: doc.uuid,
             title: `${doc.title} (v${version.version_number})`,
             versionUuid: version.uuid,
             previewApiUrl,
@@ -213,12 +231,6 @@ const openPreview = async (doc: any, version: any) => {
     } finally {
         previewLoading.value = false;
     }
-};
-
-const closePreview = () => {
-    revokeCurrentBlob();
-    previewDoc.value = null;
-    previewError.value = null;
 };
 
 const downloadFile = (downloadUrl: string, filename?: string) => {
@@ -297,7 +309,7 @@ const submitNewVersion = (uuid: string) => {
 
 const deleteDoc = (uuid: string) => {
     if (!confirm("Delete this document and all encrypted versions permanently?")) return;
-    if (previewDoc.value) closePreview();
+    if (previewDoc.value?.docUuid === uuid) closePreview();
     router.delete(`/documents/${uuid}`, { preserveScroll: true });
 };
 </script>
@@ -331,7 +343,7 @@ const deleteDoc = (uuid: string) => {
                         <option v-for="dt in docTypes" :key="dt.id" :value="dt.id">{{ dt.name }}</option>
                     </select>
 
-                    <!-- Option 2: Smart Duplicate Notice when selected upload type already exists in vault -->
+                    <!-- Smart Duplicate Notice when selected upload type already exists in vault -->
                     <div
                         v-if="matchingVaultDocs.length > 0 && selectedUploadType"
                         class="p-2.5 rounded-lg border border-amber-300 bg-amber-50/90 text-amber-950 text-xs space-y-1.5"
@@ -391,66 +403,74 @@ const deleteDoc = (uuid: string) => {
             </CardContent>
         </Card>
 
-        <!-- Right Column: Paginated Document Vault (with Option 1 Type Filter) & Dedicated Inline Preview Pane -->
+        <!-- Right Column: Paginated Document Vault & Dedicated Inline Preview Pane -->
         <Card>
-            <CardHeader class="pb-3">
-                <div class="flex flex-wrap items-center justify-between gap-2">
+            <CardHeader class="pb-3 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
                     <CardTitle class="text-base">
-                        Versioned Document Vault ({{ filtered.length }}<span v-if="filtered.length !== (documents?.length ?? 0)" class="text-slate-400 font-normal"> / {{ documents?.length ?? 0 }}</span>)
+                        Versioned Document Vault ({{ filtered.length }}<span
+                            v-if="hasActiveFilters"
+                            class="text-slate-400 font-normal"
+                        >
+                            of {{ documents?.length ?? 0 }}</span
+                        >)
                     </CardTitle>
-                    <div class="flex flex-wrap items-center gap-1.5">
-                        <!-- Option 1: Dedicated Document Type Filter -->
-                        <select
-                            v-model="typeFilter"
-                            class="h-8 max-w-[11rem] rounded-md border border-slate-300 px-2 text-xs bg-white truncate"
-                            title="Filter by Document Type"
-                            @change="page = 1"
-                        >
-                            <option value="all">All Types</option>
-                            <option v-for="dt in docTypes" :key="dt.id" :value="String(dt.id)">
-                                {{ dt.name }}
-                            </option>
-                        </select>
-                        <select
-                            v-model="statusFilter"
-                            class="h-8 rounded-md border border-slate-300 px-2 text-xs bg-white"
-                            title="Filter by Verification Status"
-                            @change="page = 1"
-                        >
-                            <option value="all">All Status</option>
-                            <option value="verified">Verified</option>
-                            <option value="pending">Pending</option>
-                            <option value="rejected">Rejected</option>
-                        </select>
-                        <Input
-                            v-model="search"
-                            placeholder="Search title, type, #..."
-                            class="w-40 h-8 text-xs"
-                            @input="page = 1"
-                        />
-                        <button
-                            v-if="typeFilter !== 'all' || statusFilter !== 'all' || search.trim() !== ''"
-                            type="button"
-                            class="h-8 px-2 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
-                            title="Reset filters"
-                            @click="clearAllFilters"
-                        >
-                            Reset
-                        </button>
-                    </div>
+                    <button
+                        v-if="hasActiveFilters && paged.length > 0"
+                        type="button"
+                        class="text-xs font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                        @click="clearAllFilters"
+                    >
+                        Reset filters
+                    </button>
+                </div>
+
+                <!-- Clean Full-Width 12-Column Filter Toolbar -->
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <select
+                        v-model="typeFilter"
+                        class="sm:col-span-5 h-8 w-full rounded-md border border-slate-300 px-2 text-xs bg-white truncate"
+                        title="Filter by Document Type"
+                        @change="page = 1"
+                    >
+                        <option value="all">All Document Types</option>
+                        <option v-for="dt in docTypes" :key="dt.id" :value="String(dt.id)">
+                            {{ dt.name }}
+                        </option>
+                    </select>
+                    <select
+                        v-model="statusFilter"
+                        class="sm:col-span-3 h-8 w-full rounded-md border border-slate-300 px-2 text-xs bg-white"
+                        title="Filter by Verification Status"
+                        @change="page = 1"
+                    >
+                        <option value="all">All Status</option>
+                        <option value="verified">Verified</option>
+                        <option value="pending">Pending</option>
+                        <option value="rejected">Rejected</option>
+                    </select>
+                    <Input
+                        v-model="search"
+                        placeholder="Search title, type, #..."
+                        class="sm:col-span-4 h-8 w-full text-xs"
+                        @input="page = 1"
+                    />
                 </div>
             </CardHeader>
 
             <CardContent class="space-y-3 text-xs">
-                <div v-if="paged.length === 0" class="p-4 text-center text-slate-500 border rounded-lg bg-slate-50 space-y-2">
-                    <p>No documents match the current filters.</p>
+                <!-- Clean Empty State (Single Reset CTA when filters active) -->
+                <div v-if="paged.length === 0" class="py-6 px-4 text-center text-slate-500 border rounded-lg bg-slate-50/70 space-y-2">
+                    <p class="font-medium text-slate-600">
+                        {{ hasActiveFilters ? "No documents match your active filters." : "No documents uploaded yet." }}
+                    </p>
                     <button
-                        v-if="typeFilter !== 'all' || statusFilter !== 'all' || search.trim() !== ''"
+                        v-if="hasActiveFilters"
                         type="button"
-                        class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                        class="px-3 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
                         @click="clearAllFilters"
                     >
-                        Clear Filters
+                        Reset Filters
                     </button>
                 </div>
 
@@ -546,10 +566,17 @@ const deleteDoc = (uuid: string) => {
                         <template v-for="v in doc.versions" :key="v.uuid">
                             <button
                                 type="button"
-                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
-                                @click="openPreview(doc, v)"
+                                :class="[
+                                    'px-2.5 py-1 text-xs font-medium rounded-md border transition-colors',
+                                    previewDoc?.versionUuid === v.uuid
+                                        ? 'border-slate-900 bg-slate-900 text-white'
+                                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100',
+                                ]"
+                                @click="
+                                    previewDoc?.versionUuid === v.uuid ? closePreview() : openPreview(doc, v)
+                                "
                             >
-                                Preview v{{ v.version_number }}
+                                {{ previewDoc?.versionUuid === v.uuid ? `Hide v${v.version_number}` : `Preview v${v.version_number}` }}
                             </button>
                             <button
                                 type="button"
@@ -595,8 +622,11 @@ const deleteDoc = (uuid: string) => {
                     </div>
                 </div>
 
-                <!-- Always-Visible Pagination & Rows Management Footer -->
-                <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200 text-xs text-slate-600">
+                <!-- Pagination Footer (Only rendered when there are matching documents) -->
+                <div
+                    v-if="filtered.length > 0"
+                    class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200 text-xs text-slate-600"
+                >
                     <span>
                         Showing <strong>{{ rangeStart }}–{{ rangeEnd }}</strong> of
                         <strong>{{ filtered.length }}</strong> · Page <strong>{{ page }}</strong> of
@@ -638,7 +668,7 @@ const deleteDoc = (uuid: string) => {
                     <button type="button" class="font-bold" @click="previewError = null">✕</button>
                 </div>
 
-                <!-- Dedicated Inline Document Preview Pane (No Auto-Download + Dedicated Print & Download) -->
+                <!-- Dedicated Inline Document Preview Pane -->
                 <div v-if="previewDoc && !previewLoading" class="mt-3 rounded-lg border border-slate-300 bg-white overflow-hidden shadow-sm">
                     <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-100 border-b border-slate-200">
                         <div class="min-w-0">
