@@ -904,7 +904,7 @@ const managerSelectOptions = computed(() =>
                 v-if="activeTab === 'documents'"
                 :employment-uuid="employment.uuid"
                 :documents="documents"
-                :doc-types="docTypes"
+                :doc-types="documentTypes"
                 :doc-form="docForm"
             />
 
