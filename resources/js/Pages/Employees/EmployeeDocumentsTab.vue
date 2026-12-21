@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { router } from "@inertiajs/vue3";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { router, useForm, usePage } from "@inertiajs/vue3";
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,46 +15,233 @@ const props = defineProps<{
     perPage?: number;
 }>();
 
+const inertiaPage = usePage();
+const configuredPerPage = computed(() => {
+    const shared = Number((inertiaPage.props as any)?.systemSettings?.pagination_per_page || 0);
+    return props.perPage || (shared > 0 ? shared : 15);
+});
+
 const search = ref("");
+const statusFilter = ref("all");
 const page = ref(1);
-const pageSize = computed(() => props.perPage ?? 15);
-const previewDoc = ref<{ title: string; url: string; filename: string } | null>(null);
+const pageSize = ref<number>(configuredPerPage.value);
+
+watch(configuredPerPage, (val) => {
+    if (val > 0) pageSize.value = val;
+});
+
+// Preview state (uses authenticated fetch -> Blob Object URL so it NEVER triggers auto-download)
+const previewLoading = ref(false);
+const previewError = ref<string | null>(null);
+const previewFrameRef = ref<HTMLIFrameElement | null>(null);
+const previewDoc = ref<{
+    title: string;
+    versionUuid: string;
+    previewApiUrl: string;
+    downloadUrl: string;
+    blobUrl: string;
+    mimeType: string;
+    filename: string;
+} | null>(null);
+
+// Inline Edit metadata state
+const editingDocUuid = ref<string | null>(null);
+const editForm = useForm({
+    document_type_id: "" as number | string,
+    title: "",
+    expiry_date: "",
+});
+
+// New Version upload state
+const versionUploadUuid = ref<string | null>(null);
+const versionForm = useForm({
+    expiry_date: "",
+    file: null as File | null,
+});
+
+const revokeCurrentBlob = () => {
+    if (previewDoc.value?.blobUrl) {
+        URL.revokeObjectURL(previewDoc.value.blobUrl);
+    }
+};
+
+onBeforeUnmount(() => {
+    revokeCurrentBlob();
+});
 
 const filtered = computed(() => {
     const q = search.value.trim().toLowerCase();
-    if (!q) return props.documents ?? [];
-    return (props.documents ?? []).filter((d) =>
-        `${d.title} ${d.document_type_name} ${d.masked_document_number ?? ""} ${d.verification_status}`
+    return (props.documents ?? []).filter((d) => {
+        if (statusFilter.value !== "all" && d.verification_status !== statusFilter.value) {
+            return false;
+        }
+        if (!q) return true;
+        return `${d.title} ${d.document_type_name} ${d.masked_document_number ?? ""} ${d.verification_status}`
             .toLowerCase()
-            .includes(q),
-    );
+            .includes(q);
+    });
 });
 
 const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)));
 const paged = computed(() => {
-    const start = (Math.min(page.value, totalPages.value) - 1) * pageSize.value;
+    const safePage = Math.min(Math.max(1, page.value), totalPages.value);
+    const start = (safePage - 1) * pageSize.value;
     return filtered.value.slice(start, start + pageSize.value);
 });
 
-const openPreview = (doc: any, version: any) => {
-    previewDoc.value = {
-        title: `${doc.title} (v${version.version_number})`,
-        url: `/documents/versions/${version.uuid}/signed-url`,
-        filename: version.original_filename ?? "",
-    };
+const rangeStart = computed(() => (filtered.value.length === 0 ? 0 : (page.value - 1) * pageSize.value + 1));
+const rangeEnd = computed(() => Math.min(filtered.value.length, page.value * pageSize.value));
+
+const inferKind = (mime: string, filename: string): "pdf" | "image" | "text" | "other" => {
+    const m = (mime || "").toLowerCase();
+    const f = (filename || "").toLowerCase();
+    if (m.includes("pdf") || f.endsWith(".pdf")) return "pdf";
+    if (m.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(f)) return "image";
+    if (m.startsWith("text/") || /\.(txt|csv|log)$/i.test(f)) return "text";
+    return "other";
 };
 
-const isImage = (name: string) => /\.(png|jpe?g|gif|webp)$/i.test(name);
+const previewKind = computed(() =>
+    previewDoc.value ? inferKind(previewDoc.value.mimeType, previewDoc.value.filename) : "other",
+);
+
+const openPreview = async (doc: any, version: any) => {
+    previewError.value = null;
+    previewLoading.value = true;
+    revokeCurrentBlob();
+
+    const previewApiUrl = `/documents/versions/${version.uuid}/preview`;
+    const downloadUrl = `/documents/versions/${version.uuid}/signed-url`;
+    const filename = version.original_filename ?? `${doc.title}.pdf`;
+
+    try {
+        const res = await fetch(previewApiUrl, {
+            method: "GET",
+            credentials: "same-origin",
+            headers: { Accept: "*/*" },
+        });
+        if (!res.ok) {
+            throw new Error(`Unable to load preview (HTTP ${res.status})`);
+        }
+        const rawBlob = await res.blob();
+        const headerMime = res.headers.get("Content-Type") || rawBlob.type || "";
+        const kind = inferKind(headerMime, filename);
+        const normalizedMime =
+            kind === "pdf"
+                ? "application/pdf"
+                : headerMime || "application/octet-stream";
+
+        const typedBlob = new Blob([rawBlob], { type: normalizedMime });
+        const blobUrl = URL.createObjectURL(typedBlob);
+
+        previewDoc.value = {
+            title: `${doc.title} (v${version.version_number})`,
+            versionUuid: version.uuid,
+            previewApiUrl,
+            downloadUrl,
+            blobUrl,
+            mimeType: normalizedMime,
+            filename,
+        };
+    } catch (err: any) {
+        previewDoc.value = null;
+        previewError.value = err?.message ?? "Failed to load document preview.";
+    } finally {
+        previewLoading.value = false;
+    }
+};
+
+const closePreview = () => {
+    revokeCurrentBlob();
+    previewDoc.value = null;
+    previewError.value = null;
+};
+
+const downloadFile = (downloadUrl: string, filename?: string) => {
+    const a = document.createElement("a");
+    a.href = downloadUrl;
+    if (filename) a.setAttribute("download", filename);
+    a.target = "_blank";
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+};
+
+const printPreview = () => {
+    if (!previewDoc.value) return;
+
+    if (previewKind.value === "pdf" && previewFrameRef.value?.contentWindow) {
+        try {
+            previewFrameRef.value.contentWindow.focus();
+            previewFrameRef.value.contentWindow.print();
+            return;
+        } catch {
+            // Fallback to dedicated print window below
+        }
+    }
+
+    if (previewKind.value === "image") {
+        const win = window.open("", "_blank", "width=900,height=700");
+        if (!win) return;
+        win.document.write(`
+            <!DOCTYPE html>
+            <html>
+            <head><title>${previewDoc.value.title}</title>
+            <style>body{margin:0;display:flex;justify-content:center;align-items:center;}img{max-width:100%;max-height:100vh;}</style>
+            </head>
+            <body><img src="${previewDoc.value.blobUrl}" onload="window.focus();window.print();" /></body>
+            </html>
+        `);
+        win.document.close();
+        return;
+    }
+
+    const win = window.open(previewDoc.value.blobUrl, "_blank");
+    win?.addEventListener("load", () => {
+        win.focus();
+        win.print();
+    });
+};
+
+const startEdit = (doc: any) => {
+    editingDocUuid.value = doc.uuid;
+    const matchedType = (props.docTypes ?? []).find((t) => t.name === doc.document_type_name);
+    editForm.document_type_id = doc.document_type_id ?? matchedType?.id ?? props.docTypes?.[0]?.id ?? "";
+    editForm.title = doc.title ?? "";
+    editForm.expiry_date = doc.expiry_date ?? "";
+};
+
+const submitEdit = (uuid: string) => {
+    editForm.patch(`/documents/${uuid}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            editingDocUuid.value = null;
+        },
+    });
+};
+
+const submitNewVersion = (uuid: string) => {
+    versionForm.post(`/documents/${uuid}/versions`, {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            versionUploadUuid.value = null;
+            versionForm.reset();
+        },
+    });
+};
 
 const deleteDoc = (uuid: string) => {
-    if (!confirm("Delete this document permanently?")) return;
-    if (previewDoc.value?.url?.includes(uuid)) previewDoc.value = null;
+    if (!confirm("Delete this document and all encrypted versions permanently?")) return;
+    if (previewDoc.value) closePreview();
     router.delete(`/documents/${uuid}`, { preserveScroll: true });
 };
 </script>
 
 <template>
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <!-- Left Column: Upload Form -->
         <Card>
             <CardHeader>
                 <CardTitle class="text-base">Upload Encrypted Employee Document</CardTitle>
@@ -68,13 +255,14 @@ const deleteDoc = (uuid: string) => {
                     @submit.prevent="
                         docForm.post(`/employees/${employmentUuid}/documents`, {
                             forceFormData: true,
+                            preserveScroll: true,
                             onSuccess: () => docForm.reset('title', 'document_number', 'expiry_date', 'file'),
                         })
                     "
                 >
                     <select
                         v-model="docForm.document_type_id"
-                        class="w-full rounded-md border border-slate-300 px-2.5 py-2 text-sm"
+                        class="w-full rounded-md border border-slate-300 px-2.5 py-2 text-sm bg-white"
                         required
                     >
                         <option v-for="dt in docTypes" :key="dt.id" :value="dt.id">{{ dt.name }}</option>
@@ -86,29 +274,45 @@ const deleteDoc = (uuid: string) => {
                     </div>
                     <FileDropzone
                         v-model="docForm.file"
-                        accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
+                        accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx"
                         label="Upload Encrypted Document Attachment"
-                        hint="Passport, NID, Visa, Contract, Offer Letter, Degree (Max 10 MB)"
+                        hint="PDF, PNG, JPG, JPEG, WEBP, DOC, DOCX (Max 10 MB)"
                         compact
                         required
                     />
-                    <Button type="submit" size="sm">Upload Encrypted Document</Button>
+                    <Button type="submit" size="sm" :disabled="docForm.processing">
+                        Upload Encrypted Document
+                    </Button>
                 </form>
             </CardContent>
         </Card>
 
+        <!-- Right Column: Paginated Document Vault & Dedicated Inline Preview Pane -->
         <Card>
             <CardHeader class="pb-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle class="text-base">Versioned Document Vault ({{ filtered.length }})</CardTitle>
-                    <Input
-                        v-model="search"
-                        placeholder="Search documents..."
-                        class="w-48 h-8 text-xs"
-                        @input="page = 1"
-                    />
+                    <div class="flex items-center gap-2">
+                        <select
+                            v-model="statusFilter"
+                            class="h-8 rounded-md border border-slate-300 px-2 text-xs bg-white"
+                            @change="page = 1"
+                        >
+                            <option value="all">All Status</option>
+                            <option value="verified">Verified</option>
+                            <option value="pending">Pending</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                        <Input
+                            v-model="search"
+                            placeholder="Search title, type, #..."
+                            class="w-44 h-8 text-xs"
+                            @input="page = 1"
+                        />
+                    </div>
                 </div>
             </CardHeader>
+
             <CardContent class="space-y-3 text-xs">
                 <div v-if="paged.length === 0" class="p-4 text-center text-slate-500 border rounded-lg bg-slate-50">
                     No documents found.
@@ -138,74 +342,218 @@ const deleteDoc = (uuid: string) => {
                         </div>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/70">
+                    <!-- Inline Edit Form -->
+                    <form
+                        v-if="editingDocUuid === doc.uuid"
+                        class="p-2.5 rounded-md bg-white border border-slate-200 space-y-2"
+                        @submit.prevent="submitEdit(doc.uuid)"
+                    >
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <select
+                                v-model="editForm.document_type_id"
+                                class="rounded-md border border-slate-300 px-2 py-1.5 text-xs bg-white"
+                                required
+                            >
+                                <option v-for="dt in docTypes" :key="dt.id" :value="dt.id">{{ dt.name }}</option>
+                            </select>
+                            <Input v-model="editForm.title" placeholder="Document Title" class="h-8 text-xs" required />
+                            <Input v-model="editForm.expiry_date" type="date" class="h-8 text-xs" />
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <Button type="submit" size="sm" :disabled="editForm.processing">Save</Button>
+                            <Button type="button" size="sm" variant="outline" @click="editingDocUuid = null">
+                                Cancel
+                            </Button>
+                        </div>
+                    </form>
+
+                    <!-- Upload New Version Form -->
+                    <form
+                        v-if="versionUploadUuid === doc.uuid"
+                        class="p-2.5 rounded-md bg-white border border-slate-200 space-y-2"
+                        @submit.prevent="submitNewVersion(doc.uuid)"
+                    >
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                            <input
+                                type="file"
+                                accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx"
+                                class="text-xs"
+                                required
+                                @change="(e: any) => (versionForm.file = e.target.files?.[0] ?? null)"
+                            />
+                            <Input v-model="versionForm.expiry_date" type="date" class="h-8 text-xs" />
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <Button type="submit" size="sm" :disabled="versionForm.processing">Upload New Version</Button>
+                            <Button type="button" size="sm" variant="outline" @click="versionUploadUuid = null">
+                                Cancel
+                            </Button>
+                        </div>
+                    </form>
+
+                    <!-- Action Bar -->
+                    <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-200/70">
                         <template v-for="v in doc.versions" :key="v.uuid">
                             <button
                                 type="button"
-                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
                                 @click="openPreview(doc, v)"
                             >
                                 Preview v{{ v.version_number }}
                             </button>
-                            <a
-                                :href="`/documents/versions/${v.uuid}/signed-url`"
-                                target="_blank"
-                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            <button
+                                type="button"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
+                                @click="downloadFile(`/documents/versions/${v.uuid}/signed-url`, v.original_filename)"
                             >
-                                Download
-                            </a>
+                                Download v{{ v.version_number }}
+                            </button>
                         </template>
+
                         <button
                             v-if="doc.verification_status !== 'verified'"
                             type="button"
-                            class="px-2.5 py-1 text-xs font-medium rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                            @click="router.post(`/documents/${doc.uuid}/verify`, { status: 'verified' })"
+                            class="px-2.5 py-1 text-xs font-medium rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
+                            @click="router.post(`/documents/${doc.uuid}/verify`, { status: 'verified' }, { preserveScroll: true })"
                         >
                             Verify
                         </button>
-                        <button
-                            type="button"
-                            class="ml-auto px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50"
-                            @click="deleteDoc(doc.uuid)"
+
+                        <div class="ml-auto flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+                                @click="versionUploadUuid = versionUploadUuid === doc.uuid ? null : doc.uuid"
+                            >
+                                + Version
+                            </button>
+                            <button
+                                type="button"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+                                @click="startEdit(doc)"
+                            >
+                                Edit
+                            </button>
+                            <button
+                                type="button"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
+                                @click="deleteDoc(doc.uuid)"
+                            >
+                                Delete
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Always-Visible Pagination & Rows Management Footer -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200 text-xs text-slate-600">
+                    <span>
+                        Showing <strong>{{ rangeStart }}–{{ rangeEnd }}</strong> of
+                        <strong>{{ filtered.length }}</strong> · Page <strong>{{ page }}</strong> of
+                        <strong>{{ totalPages }}</strong>
+                    </span>
+                    <div class="flex items-center gap-1.5">
+                        <select
+                            v-model.number="pageSize"
+                            class="h-7 rounded border border-slate-300 px-1.5 text-xs bg-white"
+                            @change="page = 1"
                         >
-                            Delete
-                        </button>
+                            <option :value="5">5 / page</option>
+                            <option :value="10">10 / page</option>
+                            <option :value="15">15 / page</option>
+                            <option :value="25">25 / page</option>
+                            <option :value="50">50 / page</option>
+                        </select>
+                        <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs" :disabled="page <= 1" @click="page--">
+                            Prev
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            class="h-7 px-2.5 text-xs"
+                            :disabled="page >= totalPages"
+                            @click="page++"
+                        >
+                            Next
+                        </Button>
                     </div>
                 </div>
 
-                <!-- Pagination -->
-                <div v-if="totalPages > 1" class="flex items-center justify-between pt-2 border-t text-xs text-slate-600">
-                    <span>Page {{ page }} of {{ totalPages }}</span>
-                    <div class="flex gap-1.5">
-                        <Button size="sm" variant="outline" :disabled="page <= 1" @click="page--">Prev</Button>
-                        <Button size="sm" variant="outline" :disabled="page >= totalPages" @click="page++">Next</Button>
-                    </div>
+                <!-- Loading / Error Banner for Preview -->
+                <div v-if="previewLoading" class="p-4 rounded-lg border border-slate-200 bg-slate-50 text-center text-slate-600">
+                    Loading encrypted document preview...
+                </div>
+                <div v-if="previewError" class="p-3 rounded-lg border border-red-200 bg-red-50 text-red-700 flex justify-between items-center">
+                    <span>{{ previewError }}</span>
+                    <button type="button" class="font-bold" @click="previewError = null">✕</button>
                 </div>
 
-                <!-- Inline Document Preview Pane -->
-                <div v-if="previewDoc" class="mt-3 rounded-lg border border-slate-300 bg-white overflow-hidden">
-                    <div class="flex items-center justify-between px-3 py-2 bg-slate-100 border-b">
-                        <span class="font-semibold text-slate-800 truncate">Preview: {{ previewDoc.title }}</span>
-                        <div class="flex items-center gap-2 shrink-0">
-                            <a :href="previewDoc.url" target="_blank" class="text-blue-600 underline">Open Tab</a>
-                            <button type="button" class="text-slate-600 hover:text-slate-900 font-bold" @click="previewDoc = null">
+                <!-- Dedicated Inline Document Preview Pane (No Auto-Download + Dedicated Print & Download) -->
+                <div v-if="previewDoc && !previewLoading" class="mt-3 rounded-lg border border-slate-300 bg-white overflow-hidden shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-100 border-b border-slate-200">
+                        <div class="min-w-0">
+                            <p class="font-semibold text-slate-800 truncate">Preview: {{ previewDoc.title }}</p>
+                            <p class="text-[11px] text-slate-500 truncate">{{ previewDoc.filename }}</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button
+                                type="button"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                                @click="printPreview"
+                            >
+                                Print
+                            </button>
+                            <button
+                                type="button"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                @click="downloadFile(previewDoc.downloadUrl, previewDoc.filename)"
+                            >
+                                Download
+                            </button>
+                            <a
+                                :href="previewDoc.blobUrl"
+                                target="_blank"
+                                rel="noopener"
+                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                            >
+                                Open Tab
+                            </a>
+                            <button
+                                type="button"
+                                class="px-2 py-1 text-xs font-bold rounded-md text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                                title="Close preview"
+                                @click="closePreview"
+                            >
                                 ✕
                             </button>
                         </div>
                     </div>
+
                     <div class="p-2 bg-slate-50">
                         <img
-                            v-if="isImage(previewDoc.filename)"
-                            :src="previewDoc.url"
+                            v-if="previewKind === 'image'"
+                            :src="previewDoc.blobUrl"
                             :alt="previewDoc.title"
-                            class="max-h-96 mx-auto rounded border bg-white"
+                            class="max-h-[32rem] mx-auto rounded border bg-white object-contain"
                         />
                         <iframe
-                            v-else
-                            :src="previewDoc.url"
-                            class="w-full h-96 rounded border bg-white"
+                            v-else-if="previewKind === 'pdf' || previewKind === 'text'"
+                            ref="previewFrameRef"
+                            :src="previewDoc.blobUrl"
+                            class="w-full h-[32rem] rounded border bg-white"
                             title="Document Preview"
                         />
+                        <div
+                            v-else
+                            class="p-6 text-center space-y-2 rounded border bg-white text-slate-600"
+                        >
+                            <p class="font-medium text-slate-800">
+                                Inline browser preview is not supported for "{{ previewDoc.filename }}".
+                            </p>
+                            <p class="text-xs text-slate-500">
+                                Use the dedicated Download button above to open it in Word / Office.
+                            </p>
+                        </div>
                     </div>
                 </div>
             </CardContent>

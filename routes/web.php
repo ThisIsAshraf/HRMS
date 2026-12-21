@@ -159,10 +159,12 @@ Route::middleware('auth')->group(function (): void {
     // Personal Documents & Signed Downloads
     Route::post('/employees/{employmentUuid}/documents', [DocumentController::class, 'store'])->name('documents.store');
     Route::post('/documents/{documentUuid}/versions', [DocumentController::class, 'uploadNewVersion'])->name('documents.versions.store');
+    Route::get('/documents/versions/{versionUuid}/preview', [DocumentController::class, 'previewVersion'])->name('documents.versions.preview');
     Route::get('/documents/versions/{versionUuid}/signed-url', [DocumentController::class, 'signedUrl'])->name('documents.versions.signed-url');
     Route::get('/documents/versions/{versionUuid}/download', [DocumentController::class, 'downloadVersion'])
         ->middleware('signed')
         ->name('documents.versions.download');
+    Route::patch('/documents/{documentUuid}', [DocumentController::class, 'update'])->name('documents.update');
     Route::post('/documents/{documentUuid}/verify', [DocumentController::class, 'verify'])->name('documents.verify');
     Route::delete('/documents/{documentUuid}', [DocumentController::class, 'destroy'])->name('documents.destroy');
 
