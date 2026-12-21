@@ -170,6 +170,11 @@ const submitBankForm = (): void => {
     }
 };
 
+const removeMyAvatar = (): void => {
+    if (!confirm("Remove your profile photo?")) return;
+    router.delete("/ess/profile/avatar", { preserveScroll: true });
+};
+
 const removeBankAccount = (acct: BankAccountRow): void => {
     if (
         !confirm(
@@ -875,11 +880,21 @@ const familyForm = useForm({
                         label="Choose Photo (JPG/PNG/WebP)"
                         required
                     />
-                    <Button
-                        type="submit"
-                        :disabled="avatarForm.processing || !avatarForm.avatar"
-                        >Update Profile Photo</Button
-                    >
+                    <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                            type="submit"
+                            :disabled="avatarForm.processing || !avatarForm.avatar"
+                            >Update Profile Photo</Button
+                        >
+                        <Button
+                            v-if="avatarUrl"
+                            type="button"
+                            variant="outline"
+                            class="text-red-600 border-red-200 hover:bg-red-50"
+                            @click="removeMyAvatar"
+                            >Remove Photo</Button
+                        >
+                    </div>
                 </form>
 
                 <form

@@ -10,6 +10,7 @@ import EmployeeDocumentsTab from "@/Pages/Employees/EmployeeDocumentsTab.vue";
 import EmployeeContractsTab from "@/Pages/Employees/EmployeeContractsTab.vue";
 import EmployeeMobilityTab from "@/Pages/Employees/EmployeeMobilityTab.vue";
 import EmployeePersonalTab from "@/Pages/Employees/EmployeePersonalTab.vue";
+import EmployeeAvatarControl from "@/components/Employees/EmployeeAvatarControl.vue";
 import GenderSelect, {
     type GenderOptionItem,
 } from "@/components/Employees/GenderSelect.vue";
@@ -467,16 +468,6 @@ const cfValues = ref<Record<string, unknown>>(
     ),
 );
 
-const uploadAvatar = (e: Event): void => {
-    const file = (e.target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    router.post(
-        `/employees/${props.employment.uuid}/photo`,
-        { photo: file },
-        { forceFormData: true },
-    );
-};
-
 const changeStatus = (): void => {
     router.post(`/employees/${props.employment.uuid}/status`, {
         status_code: statusCode.value,
@@ -505,32 +496,12 @@ const managerSelectOptions = computed(() =>
                 class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-5 rounded-lg border"
             >
                 <div class="flex items-start sm:items-center gap-4">
-                    <div class="relative shrink-0">
-                        <img
-                            v-if="person.has_photo"
-                            :src="`/employees/${employment.uuid}/photo`"
-                            alt="Profile Photo"
-                            class="h-16 w-16 rounded-full object-cover border"
-                        />
-                        <div
-                            v-else
-                            class="h-16 w-16 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-lg"
-                        >
-                            {{ person.first_name[0]
-                            }}{{ person.last_name?.[0] ?? "" }}
-                        </div>
-                        <label
-                            class="block mt-1 text-[11px] text-emerald-700 font-medium cursor-pointer hover:underline text-center"
-                        >
-                            Upload Photo
-                            <input
-                                type="file"
-                                accept="image/*"
-                                class="hidden"
-                                @change="uploadAvatar"
-                            />
-                        </label>
-                    </div>
+                    <EmployeeAvatarControl
+                        :employment-uuid="employment.uuid"
+                        :first-name="person.first_name"
+                        :last-name="person.last_name"
+                        :has-photo="person.has_photo"
+                    />
                     <div>
                         <div class="flex flex-wrap items-center gap-2">
                             <h1 class="text-2xl font-bold text-slate-900">

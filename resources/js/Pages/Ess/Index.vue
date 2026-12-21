@@ -284,15 +284,31 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                             label="Choose Photo (JPG/PNG/WebP)"
                             required
                         />
-                        <Button
-                            type="submit"
-                            size="sm"
-                            :disabled="
-                                avatarForm.processing || !avatarForm.avatar
-                            "
-                        >
-                            Update Photo
-                        </Button>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <Button
+                                type="submit"
+                                size="sm"
+                                :disabled="
+                                    avatarForm.processing || !avatarForm.avatar
+                                "
+                            >
+                                Update Photo
+                            </Button>
+                            <Button
+                                v-if="avatarUrl"
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                class="text-red-600 border-red-200 hover:bg-red-50"
+                                @click="
+                                    router.delete('/ess/profile/avatar', {
+                                        preserveScroll: true,
+                                    })
+                                "
+                            >
+                                Remove Photo
+                            </Button>
+                        </div>
                     </form>
 
                     <form

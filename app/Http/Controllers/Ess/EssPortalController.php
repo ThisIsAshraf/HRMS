@@ -603,6 +603,47 @@ class EssPortalController extends Controller
         return redirect()->back()->with('success', 'Profile photo updated immediately across ESS and Admin directory.');
     }
 
+    public function destroyAvatar(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $emp = $this->resolveOwnedEmployment($user);
+        $now = now('UTC');
+
+        $oldPublicPath = (string) (DB::table('system_settings')
+            ->where('group', 'user_profile')
+            ->where('key', "user_{$user->id}_avatar")
+            ->value('value') ?? '');
+
+        if ($oldPublicPath !== '' && Storage::disk('public')->exists($oldPublicPath)) {
+            Storage::disk('public')->delete($oldPublicPath);
+        }
+
+        DB::table('system_settings')
+            ->where('group', 'user_profile')
+            ->where('key', "user_{$user->id}_avatar")
+            ->delete();
+
+        if ($emp !== null) {
+            $personId = (int) $emp->person_id;
+            $oldPersonPhoto = (string) (DB::table('persons')->where('id', $personId)->value('profile_photo_path') ?? '');
+            if ($oldPersonPhoto !== '' && Storage::disk('local')->exists($oldPersonPhoto)) {
+                Storage::disk('local')->delete($oldPersonPhoto);
+            }
+
+            DB::table('persons')->where('id', $personId)->update([
+                'profile_photo_path' => null,
+                'updated_at' => $now,
+            ]);
+
+            $this->essNotifier->notifyChange($user, $emp, 'profile', 'Employee Profile Photo Removed', [
+                'Action' => 'Removed by employee via ESS',
+            ]);
+        }
+
+        return redirect()->back()->with('success', 'Profile photo removed immediately across ESS and Admin directory.');
+    }
+
     public function updatePassword(Request $request): RedirectResponse
     {
         /** @var User $user */

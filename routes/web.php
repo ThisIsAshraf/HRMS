@@ -72,6 +72,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/ess/requests/{uuid}/resolve', [EssPortalController::class, 'resolveHrRequest'])->name('ess.requests.resolve');
     Route::post('/ess/profile', [EssPortalController::class, 'updateProfile'])->name('ess.profile.update');
     Route::post('/ess/profile/avatar', [EssPortalController::class, 'updateAvatar'])->name('ess.profile.avatar');
+    Route::delete('/ess/profile/avatar', [EssPortalController::class, 'destroyAvatar'])->name('ess.profile.avatar.destroy');
     Route::post('/ess/profile/password', [EssPortalController::class, 'updatePassword'])->name('ess.profile.password');
     Route::post('/ess/profile/bank', [EssPortalController::class, 'updateBankDetails'])->name('ess.profile.bank');
     Route::patch('/ess/profile/bank/{id}', [EssPortalController::class, 'editBankAccount'])->name('ess.profile.bank.update');
@@ -137,8 +138,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/bulk-import', [EmployeeController::class, 'bulkImport'])->name('employees.bulk-import');
     Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
     Route::get('/employees/{uuid}', [EmployeeController::class, 'show'])->name('employees.show');
-    Route::post('/employees/{uuid}/photo', [EmployeeController::class, 'uploadPhoto'])->name('employees.photo.store');
+    Route::post('/employees/{uuid}/photo', [\App\Http\Controllers\EmployeeCore\EmployeePhotoController::class, 'store'])->name('employees.photo.store');
     Route::get('/employees/{uuid}/photo', [EmployeeController::class, 'showPhoto'])->name('employees.photo.show');
+    Route::delete('/employees/{uuid}/photo', [\App\Http\Controllers\EmployeeCore\EmployeePhotoController::class, 'destroy'])->name('employees.photo.destroy');
     Route::post('/employees/{uuid}/personal', [EmployeeController::class, 'updatePersonal'])->name('employees.personal.update');
     Route::match(['post', 'patch'], '/employees/{uuid}/gender', [\App\Http\Controllers\EmployeeCore\EmployeeGenderController::class, 'update'])->name('employees.gender.update');
     Route::delete('/employees/{uuid}/gender', [\App\Http\Controllers\EmployeeCore\EmployeeGenderController::class, 'destroy'])->name('employees.gender.destroy');
