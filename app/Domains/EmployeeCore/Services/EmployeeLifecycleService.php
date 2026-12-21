@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domains\EmployeeCore\Services;
 
+use App\Domains\Compensation\Models\EmployeeCompensation;
+use App\Domains\Compensation\Models\SalaryStructure;
 use App\Domains\EmployeeCore\Models\AssignmentManager;
 use App\Domains\EmployeeCore\Models\EmployeeAssignment;
 use App\Domains\EmployeeCore\Models\EmployeeTermination;
@@ -14,6 +16,7 @@ use App\Domains\Identity\Models\PersonIdentifier;
 use App\Domains\Organization\Models\LegalEntity;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -74,15 +77,15 @@ class EmployeeLifecycleService
                 $workEmailTypeId = (int) DB::table('contact_types')->where('code', 'work_email')->value('id');
                 if ($workEmailTypeId > 0) {
                     if (! DB::table('person_contact_details')->where('person_id', $person->id)->where('contact_type_id', $workEmailTypeId)->whereRaw('LOWER(TRIM(value)) = ?', [strtolower(trim((string) $payload['work_email']))])->exists()) {
-                    DB::table('person_contact_details')->insert([
-                        'person_id' => $person->id,
-                        'contact_type_id' => $workEmailTypeId,
-                        'value' => strtolower(trim((string) $payload['work_email'])),
-                        'is_primary' => true,
-                        'is_verified' => true,
-                        'created_at' => now('UTC'),
-                        'updated_at' => now('UTC'),
-                    ]);
+                        DB::table('person_contact_details')->insert([
+                            'person_id' => $person->id,
+                            'contact_type_id' => $workEmailTypeId,
+                            'value' => strtolower(trim((string) $payload['work_email'])),
+                            'is_primary' => true,
+                            'is_verified' => true,
+                            'created_at' => now('UTC'),
+                            'updated_at' => now('UTC'),
+                        ]);
                     }
                 }
             }
@@ -191,13 +194,13 @@ class EmployeeLifecycleService
     }
 
     /**
-     * Effective-dated transfer or promotion within the same legal entity.
+     * Effective-dated transfer or promotion within the same legal entity (with optional linked salary raise).
      *
      * @param  array<string, mixed>  $changes
      */
     public function changeAssignment(Employment $employment, array $changes, ?int $actorUserId = null): EmployeeAssignment
     {
-        return DB::transaction(function () use ($employment, $changes): EmployeeAssignment {
+        return DB::transaction(function () use ($employment, $changes, $actorUserId): EmployeeAssignment {
             $effectiveFrom = CarbonImmutable::parse((string) $changes['effective_from']);
 
             /** @var EmployeeAssignment|null $current */
@@ -217,6 +220,10 @@ class EmployeeLifecycleService
                     ->update(['effective_to' => $effectiveFrom->subDay()->toDateString()]);
             }
 
+            $eventType = strtolower(trim((string) ($changes['event_type'] ?? '')));
+            $rawReason = trim((string) ($changes['change_reason'] ?? ''));
+            $isPromotion = $eventType === 'promotion' || str_contains(strtolower($rawReason), 'promot');
+
             $newAssignment = EmployeeAssignment::create([
                 'employment_id' => $employment->id,
                 'legal_entity_id' => $employment->legal_entity_id,
@@ -230,7 +237,7 @@ class EmployeeLifecycleService
                 'is_primary' => true,
                 'allocation_percentage' => 100.00,
                 'effective_from' => $effectiveFrom->toDateString(),
-                'change_reason' => (string) ($changes['change_reason'] ?? 'transfer_or_promotion'),
+                'change_reason' => $rawReason !== '' ? $rawReason : ($isPromotion ? 'promotion' : 'transfer_or_promotion'),
             ]);
 
             $managerId = $changes['manager_employment_id']
@@ -245,7 +252,7 @@ class EmployeeLifecycleService
                 ]);
             }
 
-            if (($changes['change_reason'] ?? '') === 'promotion' && $current !== null) {
+            if ($isPromotion && $current !== null) {
                 DB::table('employee_promotions')->insert([
                     'uuid' => (string) Str::uuid(),
                     'employment_id' => $employment->id,
@@ -255,10 +262,94 @@ class EmployeeLifecycleService
                     'to_job_grade_id' => $newAssignment->job_grade_id,
                     'effective_date' => $effectiveFrom->toDateString(),
                     'status' => 'applied',
-                    'justification' => $changes['justification'] ?? null,
+                    'justification' => $changes['justification'] ?? ($rawReason !== '' ? $rawReason : 'Promotion'),
                     'created_at' => now('UTC'),
                     'updated_at' => now('UTC'),
                 ]);
+            }
+
+            // Optional linked salary raise during promotion / assignment update
+            $includeRaise = ! empty($changes['include_salary_raise'])
+                && isset($changes['new_gross_salary'])
+                && is_numeric($changes['new_gross_salary']);
+
+            if ($includeRaise) {
+                $newGross = (float) $changes['new_gross_salary'];
+                $newBasic = (isset($changes['new_basic_salary']) && is_numeric($changes['new_basic_salary']))
+                    ? (float) $changes['new_basic_salary']
+                    : $newGross;
+
+                if ($newGross < $newBasic) {
+                    $newBasic = $newGross;
+                }
+
+                /** @var LegalEntity $entity */
+                $entity = LegalEntity::findOrFail($employment->legal_entity_id);
+                $monthlyFreqId = (int) (DB::table('pay_frequencies')->where('code', 'monthly')->value('id')
+                    ?? DB::table('pay_frequencies')->value('id'));
+
+                $previousComp = EmployeeCompensation::where('employment_id', $employment->id)
+                    ->where('status', 'active')
+                    ->orderByDesc('id')
+                    ->first();
+
+                if ($previousComp !== null) {
+                    EmployeeCompensation::where('employment_id', $employment->id)
+                        ->where('status', 'active')
+                        ->update([
+                            'effective_to' => $effectiveFrom->subDay()->toDateString(),
+                            'status' => 'superseded',
+                        ]);
+                }
+
+                $structure = SalaryStructure::firstOrCreate(
+                    ['legal_entity_id' => $entity->id, 'code' => "STD-{$entity->code}"],
+                    [
+                        'pay_frequency_id' => $monthlyFreqId,
+                        'currency_id' => $entity->base_currency_id,
+                        'name' => "{$entity->legal_name} Standard Monthly Structure",
+                        'is_active' => true,
+                    ]
+                );
+
+                $newComp = EmployeeCompensation::create([
+                    'employment_id' => $employment->id,
+                    'legal_entity_id' => $entity->id,
+                    'salary_structure_id' => $structure->id,
+                    'pay_frequency_id' => $monthlyFreqId,
+                    'currency_id' => $entity->base_currency_id,
+                    'basic_salary_amount' => $newBasic,
+                    'gross_salary_amount' => $newGross,
+                    'effective_from' => $effectiveFrom->toDateString(),
+                    'status' => 'active',
+                ]);
+
+                if (Schema::hasTable('salary_revision_history')) {
+                    $prevGross = $previousComp !== null ? (float) $previousComp->gross_salary_amount : null;
+                    $incPct = null;
+                    if ($prevGross !== null && $prevGross > 0) {
+                        $rawPct = (($newGross - $prevGross) / $prevGross) * 100;
+                        $incPct = round(max(-9999.9999, min(9999.9999, $rawPct)), 4);
+                    }
+
+                    $revReason = $isPromotion
+                        ? ($rawReason !== '' ? "Promotion: {$rawReason}" : 'Promotion With Raise')
+                        : ($rawReason !== '' ? $rawReason : 'Assignment Salary Revision');
+
+                    DB::table('salary_revision_history')->insert([
+                        'employment_id' => $employment->id,
+                        'previous_compensation_id' => $previousComp?->id,
+                        'new_compensation_id' => $newComp->id,
+                        'revision_reason' => substr($revReason, 0, 100),
+                        'previous_gross_amount' => $prevGross,
+                        'new_gross_amount' => $newGross,
+                        'increment_percentage' => $incPct,
+                        'effective_date' => $effectiveFrom->toDateString(),
+                        'approved_by_user_id' => $actorUserId,
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+                }
             }
 
             return $newAssignment;

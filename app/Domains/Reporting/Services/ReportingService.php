@@ -22,6 +22,8 @@ class ReportingService
         'profile_completeness' => 'HR Profile Completeness & Data Audit',
         'span_of_control' => 'Manager Span of Control & Hierarchy',
         'attrition_retention' => 'Attrition, Separations & Rehire Eligibility',
+        'compensation_progression' => 'Initial vs. Current Salary & Promotion Growth',
+        'promotion_raise_events' => 'Promotions (With / Without Raise) & Salary Revision Ledger',
         'payroll_summary' => 'Payroll & Statutory Expenses',
         'leave_balances' => 'Leave Balances & Entitlements',
         'absences' => 'Leave & Absence History',
@@ -38,6 +40,7 @@ class ReportingService
         private readonly SecurityAuditService $securityAudit,
         private readonly SystemSettingsService $settingsService,
         private readonly WorkforceAnalyticsService $analyticsService,
+        private readonly CompensationProgressionService $compensationService,
     ) {}
 
     /**
@@ -134,6 +137,10 @@ class ReportingService
             'span_of_control' => $this->analyticsService->buildSpanOfControlDataset($user, $filterEntityId),
 
             'attrition_retention' => $this->analyticsService->buildAttritionDataset($user, $filterEntityId),
+
+            'compensation_progression' => $this->compensationService->buildProgressionDataset($user, $filterEntityId),
+
+            'promotion_raise_events' => $this->compensationService->buildEventsDataset($user, $filterEntityId),
 
             'payroll_summary' => DB::table('payroll_runs')
                 ->join('legal_entities', 'legal_entities.id', '=', 'payroll_runs.legal_entity_id')

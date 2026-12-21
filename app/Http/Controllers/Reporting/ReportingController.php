@@ -8,6 +8,7 @@ use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use App\Domains\Reporting\Services\ReportingService;
+use App\Domains\Reporting\Services\CompensationProgressionService;
 use App\Domains\Reporting\Services\WorkforceAnalyticsService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -24,6 +25,7 @@ class ReportingController extends Controller
         private readonly ScopeAuthorizationService $scopeService,
         private readonly ReportingService $reportingService,
         private readonly WorkforceAnalyticsService $analyticsService,
+        private readonly CompensationProgressionService $compensationService,
         private readonly SystemSettingsService $settingsService,
     ) {}
 
@@ -70,6 +72,8 @@ class ReportingController extends Controller
             'profile_completeness' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'country', 'department', 'job_title', 'has_dob', 'has_gender', 'has_bank_account', 'has_gov_id', 'has_emergency_contact', 'has_manager', 'completeness_pct', 'missing_fields'],
             'span_of_control' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'country', 'department', 'job_title', 'direct_reports', 'status'],
             'attrition_retention' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'country', 'department', 'job_title', 'hire_date', 'last_working_date', 'termination_effective_date', 'tenure_at_exit', 'termination_reason', 'rehire_eligible', 'status'],
+            'compensation_progression' => ['employee_number', 'first_name', 'last_name', 'country', 'legal_entity', 'department', 'initial_job_title', 'job_title', 'currency', 'initial_gross', 'current_gross', 'current_gross_base', 'total_raise_pct', 'promotions_with_raise', 'promotions_without_raise', 'last_promotion_date', 'last_raise_pct'],
+            'promotion_raise_events' => ['event_ref', 'event_date', 'event_type', 'employee_number', 'first_name', 'last_name', 'legal_entity', 'department', 'previous_title', 'new_title', 'currency', 'previous_gross', 'new_gross', 'raise_amount', 'raise_pct', 'reason'],
             'payroll_summary' => ['run_number', 'legal_entity', 'period', 'currency', 'total_gross_amount', 'total_deductions_amount', 'total_net_amount', 'total_employer_cost_amount', 'status'],
             'leave_balances' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'leave_type', 'leave_year', 'entitled_days', 'carried_forward_days', 'used_days', 'available_balance_days'],
             'absences' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'leave_type', 'start_date', 'end_date', 'total_days', 'status'],
@@ -97,6 +101,9 @@ class ReportingController extends Controller
         ]);
 
         $analytics = $this->analyticsService->buildExecutiveSummary($user, $filterEntityId);
+        $compensationBundle = $this->compensationService->buildAll($user, $filterEntityId);
+        $fxTotalMonthly = (float) ($compensationBundle['fxSummary']['total_monthly_base'] ?? 0);
+        $analytics['kpis']['monthly_payroll_total'] = number_format($fxTotalMonthly, 2);
 
         $recruitmentAnalytics = DB::table('applications')
             ->join('application_stages', 'application_stages.id', '=', 'applications.current_stage_id')
@@ -144,7 +151,7 @@ class ReportingController extends Controller
             'selectedColumns' => $selectedColumns ?? $availableColumns,
             'perPage' => $perPage,
             'baseCurrency' => (string) ($cfg['base_reporting_currency'] ?? 'USD'),
-            'compensationNote' => $monthlyPayrollRaw <= 0 ? 'Unconverted / pending compensation records' : 'Active compensation sum (pre-FX)',
+            'compensationNote' => $fxTotalMonthly <= 0 ? 'Pending compensation records' : 'FX-normalized via Site Settings rates',
             'filters' => [
                 'legal_entity_id' => $filterEntityId ?? '',
                 'branch' => $branchFilter,
@@ -183,6 +190,10 @@ class ReportingController extends Controller
             'tenureRows' => $analytics['tenureRows'],
             'completenessSummary' => $analytics['completenessSummary'],
             'expiryRadar' => $analytics['expiryRadar'],
+            'progressionRows' => $compensationBundle['progressionRows'],
+            'promotionRaiseEvents' => $compensationBundle['eventRows'],
+            'fxSummary' => $compensationBundle['fxSummary'],
+            'compensationStats' => $compensationBundle['stats'],
             'recruitmentAnalytics' => $recruitmentAnalytics,
             'kpis' => $analytics['kpis'],
         ]);

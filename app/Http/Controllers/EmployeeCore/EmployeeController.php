@@ -2146,7 +2146,11 @@ class EmployeeController extends Controller
             'custom_job_title' => ['nullable', 'string', 'max:150'],
             'effective_from' => ['required', 'date'],
             'change_reason' => ['nullable', 'string', 'max:100'],
-            'justification' => ['nullable', 'string'],
+                        'justification' => ['nullable', 'string'],
+            'event_type' => ['nullable', 'in:transfer,promotion,title_change'],
+            'include_salary_raise' => ['nullable', 'boolean'],
+            'new_basic_salary' => ['nullable', 'numeric', 'min:0'],
+            'new_gross_salary' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $customTitle = trim((string) ($validated['custom_job_title'] ?? ''));

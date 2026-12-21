@@ -538,6 +538,7 @@ class PayrollController extends Controller
             'basic_salary_amount' => ['required', 'numeric', 'min:0'],
             'gross_salary_amount' => ['required', 'numeric', 'gte:basic_salary_amount'],
             'effective_from' => ['required', 'date'],
+            'revision_reason' => ['nullable', 'string', 'max:100'],
         ]);
 
         $employment = Employment::findOrFail((int) $validated['employment_id']);
@@ -547,7 +548,12 @@ class PayrollController extends Controller
         $entity = LegalEntity::findOrFail($employment->legal_entity_id);
         $monthlyFreqId = (int) DB::table('pay_frequencies')->where('code', 'monthly')->value('id');
 
-        DB::transaction(function () use ($employment, $entity, $monthlyFreqId, $validated): void {
+        DB::transaction(function () use ($employment, $entity, $monthlyFreqId, $validated, $user): void {
+            $previousComp = EmployeeCompensation::where('employment_id', $employment->id)
+                ->where('status', 'active')
+                ->orderByDesc('id')
+                ->first();
+
             $prevDay = CarbonImmutable::parse((string) $validated['effective_from'])->subDay()->toDateString();
             EmployeeCompensation::where('employment_id', $employment->id)
                 ->where('status', 'active')
@@ -566,7 +572,7 @@ class PayrollController extends Controller
                 ]
             );
 
-            EmployeeCompensation::create([
+            $newComp = EmployeeCompensation::create([
                 'employment_id' => $employment->id,
                 'legal_entity_id' => $entity->id,
                 'salary_structure_id' => $structure->id,
@@ -577,6 +583,36 @@ class PayrollController extends Controller
                 'effective_from' => $validated['effective_from'],
                 'status' => 'active',
             ]);
+
+            if (\Illuminate\Support\Facades\Schema::hasTable('salary_revision_history')) {
+                $prevGross = $previousComp !== null ? (float) $previousComp->gross_salary_amount : null;
+                $newGross = (float) $validated['gross_salary_amount'];
+                $incPct = null;
+                if ($prevGross !== null && $prevGross > 0) {
+                    $rawPct = (($newGross - $prevGross) / $prevGross) * 100;
+                    $incPct = round(max(-9999.9999, min(9999.9999, $rawPct)), 4);
+                }
+                $reason = trim((string) ($validated['revision_reason'] ?? ''));
+                if ($reason === '') {
+                    $reason = $prevGross === null
+                        ? 'Initial Salary Package'
+                        : ($newGross > $prevGross ? 'Salary Raise / Revision' : ($newGross < $prevGross ? 'Salary Adjustment' : 'Structure Update'));
+                }
+
+                DB::table('salary_revision_history')->insert([
+                    'employment_id' => $employment->id,
+                    'previous_compensation_id' => $previousComp?->id,
+                    'new_compensation_id' => $newComp->id,
+                    'revision_reason' => substr($reason, 0, 100),
+                    'previous_gross_amount' => $prevGross,
+                    'new_gross_amount' => $newGross,
+                    'increment_percentage' => $incPct,
+                    'effective_date' => $validated['effective_from'],
+                    'approved_by_user_id' => $user->id,
+                    'created_at' => now('UTC'),
+                    'updated_at' => now('UTC'),
+                ]);
+            }
         });
 
         return redirect()->back()->with('success', 'Employee salary revision saved and previous package archived.');
