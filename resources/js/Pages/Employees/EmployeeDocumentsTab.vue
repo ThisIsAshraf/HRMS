@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { router, useForm, usePage } from "@inertiajs/vue3";
 import FileDropzone from "@/components/FileDropzone.vue";
+import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,7 @@ const props = defineProps<{
 }>();
 
 const inertiaPage = usePage();
+const { formatDate } = useDateTimeFormat();
 const configuredPerPage = computed(() => {
     const shared = Number(((inertiaPage.props as any)?.siteSettings?.pagination_per_page ?? (inertiaPage.props as any)?.systemSettings?.pagination_per_page) || 0);
     return props.perPage || (shared > 0 ? shared : 15);
@@ -501,7 +503,7 @@ const deleteDoc = (uuid: string) => {
                             </div>
                             <p class="text-slate-500 mt-0.5">
                                 v{{ doc.current_version }} · No: {{ doc.masked_document_number ?? "N/A" }} · Expiry:
-                                {{ doc.expiry_date ?? "No Expiry" }}
+                                {{ doc.expiry_date ? formatDate(doc.expiry_date) : "No Expiry" }}
                             </p>
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0">

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { router, useForm, usePage } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
+import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import EmployeeSubRecordEditModal, {
     type EditableRecordKind,
 } from "@/Pages/Employees/EmployeeSubRecordEditModal.vue";
@@ -198,6 +199,7 @@ const props = defineProps<{
 }>();
 
 const inertiaPage = usePage();
+const { formatDate, formatDateTime } = useDateTimeFormat();
 const genderOptions = computed<GenderOptionItem[]>(() => {
     const list = ((inertiaPage.props as any)?.siteSettings?.gender_options ??
         []) as GenderOptionItem[];
@@ -509,9 +511,7 @@ const managerSelectOptions = computed(() =>
                                 <span
                                     class="font-mono font-semibold text-slate-800"
                                     >{{
-                                        String(
-                                            employment.hire_date ?? "",
-                                        ).slice(0, 10)
+                                        formatDate(employment.hire_date)
                                     }}</span
                                 >
                             </span>
@@ -918,9 +918,7 @@ const managerSelectOptions = computed(() =>
                                     {{ bh.old_masked_number ?? "None" }} →
                                     {{ bh.new_masked_number ?? "N/A" }}</span
                                 >
-                                <span class="font-mono text-slate-500">{{
-                                    bh.created_at
-                                }}</span>
+                                <span class="font-mono text-slate-500">{{ formatDateTime(bh.created_at) }}</span>
                             </div>
                         </div>
                     </CardContent>

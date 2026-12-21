@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { router, useForm, usePage } from "@inertiajs/vue3";
 import SearchableSelect from "@/components/SearchableSelect.vue";
+import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +20,7 @@ const props = defineProps<{
 }>();
 
 const inertiaPage = usePage();
+const { formatDate } = useDateTimeFormat();
 const siteSettings = computed(() => ((inertiaPage.props as any)?.siteSettings ?? {}) as Record<string, any>);
 const orgPrefix = computed(() => String(siteSettings.value.org_prefix || "NSG").trim().toUpperCase());
 const configuredPerPage = computed(() => {
@@ -258,8 +260,8 @@ const deleteManager = (id: number) => {
                                     </span>
                                 </p>
                                 <p class="text-[11px] text-slate-500 mt-0.5">
-                                    Start: {{ c.start_date ?? "N/A" }}
-                                    <span v-if="c.end_date"> · End: {{ c.end_date }}</span>
+                                    Start: {{ c.start_date ? formatDate(c.start_date) : "N/A" }}
+                                    <span v-if="c.end_date"> · End: {{ formatDate(c.end_date) }}</span>
                                 </p>
                             </div>
                             <div class="flex items-center gap-1.5 shrink-0">

@@ -5,6 +5,7 @@ import GenderSelect, {
     type GenderOptionItem,
 } from "@/components/Employees/GenderSelect.vue";
 import type { EditableRecordKind } from "@/Pages/Employees/EmployeeSubRecordEditModal.vue";
+import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,6 +65,7 @@ const emit = defineEmits<{
 }>();
 
 const inertiaPage = usePage();
+const { formatDate } = useDateTimeFormat();
 const siteSettings = computed(
     () => ((inertiaPage.props as any)?.siteSettings ?? {}) as Record<string, any>,
 );
@@ -253,10 +255,6 @@ const rightRangeEnd = computed(() =>
                             <Badge v-else variant="outline" class="text-slate-500">
                                 Not Set
                             </Badge>
-                            <Link
-                                v-if="false"
-                                href="/administration/settings?tab=gender-options"
-                            />
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0">
                             <button
@@ -702,7 +700,7 @@ const rightRangeEnd = computed(() =>
                             >
                                 · DOB:
                                 {{
-                                    String(item.raw.date_of_birth).slice(0, 10)
+                                    formatDate(item.raw.date_of_birth)
                                 }}</span
                             >
                         </span>

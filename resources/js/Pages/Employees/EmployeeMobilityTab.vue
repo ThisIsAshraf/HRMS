@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useForm, usePage } from "@inertiajs/vue3";
+import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,6 +40,7 @@ const props = defineProps<{
 }>();
 
 const inertiaPage = usePage();
+const { formatDate } = useDateTimeFormat();
 const configuredPerPage = computed(() => {
     const pageProps = (inertiaPage.props as any) ?? {};
     const shared = Number(
@@ -125,7 +127,7 @@ const historyRangeEnd = computed(() =>
                         </CardDescription>
                     </div>
                     <Badge variant="outline" class="font-mono text-xs">
-                        Current Hire Date: {{ String(hireDate ?? "").slice(0, 10) }}
+                        Current Hire Date: {{ formatDate(hireDate) }}
                     </Badge>
                 </div>
             </CardHeader>
@@ -290,8 +292,8 @@ const historyRangeEnd = computed(() =>
                             </p>
                             <p class="text-slate-500">
                                 {{ a.branch?.name }} ·
-                                {{ a.effective_from }} →
-                                {{ a.effective_to ?? "Present" }}
+                                {{ formatDate(a.effective_from) }} →
+                                {{ a.effective_to ? formatDate(a.effective_to) : "Present" }}
                             </p>
                             <p
                                 v-if="a.change_reason"
