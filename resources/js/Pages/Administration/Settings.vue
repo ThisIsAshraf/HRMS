@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
+import DocumentTypesTab from "@/Pages/Administration/Settings/DocumentTypesTab.vue";
 import BrandingTab from "@/components/Settings/tabs/BrandingTab.vue";
 import OrgChartTab from "@/components/Settings/tabs/OrgChartTab.vue";
 import DateTimeCurrencyPagesTab from "@/components/Settings/tabs/DateTimeCurrencyPagesTab.vue";
@@ -98,6 +99,7 @@ watch(
 );
 
 const tabTitles: Record<string, string> = {
+    "document-types": "Document Types",
     branding: "Settings: Branding & Theme",
     org_chart: "Settings: Org Chart & Hierarchy",
     datetime: "Settings: Date & Multi-Timezone",
@@ -129,6 +131,7 @@ const tabTitles: Record<string, string> = {
 
             <MaintenanceErrorTab v-if="activeTab === 'maintenance'" :settings="settings" />
             <BrandingTab v-else-if="activeTab === 'branding'" :settings="settings" />
+            <DocumentTypesTab v-else-if="activeTab === 'document-types'" :document-types="documentTypes ?? []" :per-page="Number(settings.pagination_per_page || 15)" />
             <OrgChartTab v-else-if="activeTab === 'org_chart'" :settings="settings" :departments="departments" />
             <DateTimeCurrencyPagesTab
                 v-else-if="
