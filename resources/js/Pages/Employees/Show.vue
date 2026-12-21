@@ -12,6 +12,11 @@ const openEditModal = (kind: EditableRecordKind, record: Record<string, any>): v
     editModalRecord.value = record;
     editModalOpen.value = true;
 };
+const deleteBankAccount = (uuid: string): void => {
+    if (!confirm("Delete this bank account permanently?")) return;
+    router.delete(`/bank-accounts/`, { preserveScroll: true });
+};
+
 const cleanDisplayText = (val: unknown): string => String(val ?? "").replace(/^s:\d+:"(.*)";$/s, "$1").replace(/(\d+)\.0+$/, "$1");
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
@@ -1319,6 +1324,12 @@ const managerSelectOptions = computed(() =>
                                     variant="outline"
                                     @click="openEditModal('bank', b)"
                                 >Edit</Button>
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    class="text-red-600 border-red-200 hover:bg-red-50"
+                                    @click="deleteBankAccount(b.uuid)"
+                                >Delete</Button>
                             </div>
                         </div>
 
