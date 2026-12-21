@@ -747,7 +747,7 @@ const managerSelectOptions = computed(() =>
                             <div
                                 v-for="c in contacts"
                                 :key="c.id"
-                                class="p-1.5 rounded bg-slate-50 border flex justify-between items-center"
+                                class="px-3 py-2 rounded-lg bg-slate-50/80 border border-slate-200 flex justify-between items-center gap-3 hover:bg-slate-50 transition-colors"
                             >
                                 <span
                                     ><strong class="font-medium">{{
@@ -755,23 +755,15 @@ const managerSelectOptions = computed(() =>
                                     }}</strong
                                     >: {{ c.value }}</span
                                 >
-                                <button
-                                    type="button"
-                                    class="text-red-600 underline"
-                                    @click="
-                                        router.delete(
-                                            `/employees/${employment.uuid}/sub/contact/${c.id}`,
-                                        )
-                                    "
-                                >
-                                    Delete
-                                </button>
-                                    <button type="button" class="text-blue-600 underline ml-2" @click="openEditModal('contact', c)">Edit</button>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors" @click="openEditModal('contact', c)">Edit</button>
+                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors" @click="router.delete(`/employees/${employment.uuid}/sub/contact/${c.id}`)">Delete</button>
+                                </div>
                             </div>
                             <div
                                 v-for="ad in addresses"
                                 :key="ad.id"
-                                class="p-1.5 rounded bg-slate-50 border flex justify-between items-center"
+                                class="px-3 py-2 rounded-lg bg-slate-50/80 border border-slate-200 flex justify-between items-center gap-3 hover:bg-slate-50 transition-colors"
                             >
                                 <span
                                     >{{ ad.address_line_1 }} ({{
@@ -779,18 +771,10 @@ const managerSelectOptions = computed(() =>
                                     }}
                                     {{ ad.postal_code }})</span
                                 >
-                                <button
-                                    type="button"
-                                    class="text-red-600 underline"
-                                    @click="
-                                        router.delete(
-                                            `/employees/${employment.uuid}/sub/address/${ad.id}`,
-                                        )
-                                    "
-                                >
-                                    Delete
-                                </button>
-                                    <button type="button" class="text-blue-600 underline ml-2" @click="openEditModal('address', ad)">Edit</button>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors" @click="openEditModal('address', ad)">Edit</button>
+                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors" @click="router.delete(`/employees/${employment.uuid}/sub/address/${ad.id}`)">Delete</button>
+                                </div>
                             </div>
                         </div>
                     </CardContent>
@@ -878,7 +862,7 @@ const managerSelectOptions = computed(() =>
                             <div
                                 v-for="ec in emergencyContacts"
                                 :key="ec.id"
-                                class="p-2 rounded bg-slate-50 border flex justify-between items-center"
+                                class="px-3 py-2 rounded-lg bg-slate-50/80 border border-slate-200 flex justify-between items-center gap-3 hover:bg-slate-50 transition-colors"
                             >
                                 <span
                                     ><strong>{{ ec.full_name }}</strong> ({{
@@ -888,41 +872,25 @@ const managerSelectOptions = computed(() =>
                                         ec.phone_masked
                                     }}</span></span
                                 >
-                                <button
-                                    type="button"
-                                    class="text-red-600 underline"
-                                    @click="
-                                        router.delete(
-                                            `/employees/${employment.uuid}/sub/emergency/${ec.id}`,
-                                        )
-                                    "
-                                >
-                                    Delete
-                                </button>
-                                    <button type="button" class="text-blue-600 underline ml-2" @click="openEditModal('emergency', ec)">Edit</button>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors" @click="openEditModal('emergency', ec)">Edit</button>
+                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors" @click="router.delete(`/employees/${employment.uuid}/sub/emergency/${ec.id}`)">Delete</button>
+                                </div>
                             </div>
                             <div
                                 v-for="d in dependents"
                                 :key="d.id"
-                                class="p-2 rounded bg-slate-50 border flex justify-between items-center"
+                                class="px-3 py-2 rounded-lg bg-slate-50/80 border border-slate-200 flex justify-between items-center gap-3 hover:bg-slate-50 transition-colors"
                             >
                                 <span
                                     ><strong>{{ d.full_name }}</strong> ({{
                                         d.relationship
                                     }})</span
                                 >
-                                <button
-                                    type="button"
-                                    class="text-red-600 underline"
-                                    @click="
-                                        router.delete(
-                                            `/employees/${employment.uuid}/sub/dependent/${d.id}`,
-                                        )
-                                    "
-                                >
-                                    Delete
-                                </button>
-                                    <button type="button" class="text-blue-600 underline ml-2" @click="openEditModal('dependent', d)">Edit</button>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors" @click="openEditModal('dependent', d)">Edit</button>
+                                    <button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors" @click="router.delete(`/employees/${employment.uuid}/sub/dependent/${d.id}`)">Delete</button>
+                                </div>
                             </div>
                         </div>
                     </CardContent>
@@ -1297,7 +1265,7 @@ const managerSelectOptions = computed(() =>
                         <div
                             v-for="b in bankAccounts"
                             :key="b.uuid"
-                            class="p-2.5 rounded bg-slate-50 border flex items-center justify-between"
+                            class="px-3.5 py-2.5 rounded-lg bg-slate-50/80 border border-slate-200 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50 transition-colors"
                         >
                             <span
                                 ><strong>{{ b.bank_name }}</strong> ·
@@ -1343,7 +1311,7 @@ const managerSelectOptions = computed(() =>
                             <div
                                 v-for="bh in bankHistory"
                                 :key="bh.id"
-                                class="p-1.5 rounded bg-amber-50/60 border flex justify-between"
+                                class="px-3 py-1.5 rounded-md bg-amber-50/70 border border-amber-200/70 flex justify-between items-center gap-2 text-slate-700"
                             >
                                 <span
                                     >{{ bh.action }}:
@@ -1421,7 +1389,7 @@ const managerSelectOptions = computed(() =>
                             >
                                 <span
                                     >{{ sp.bank_name }} ({{
-                                        sp.account_number_masked
+                                        cleanDisplayText(sp.account_number_masked)
                                     }})</span
                                 >
                                 <Badge variant="secondary"
