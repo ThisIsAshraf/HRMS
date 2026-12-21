@@ -6,6 +6,7 @@ use App\Http\Controllers\Administration\AuditController;
 use App\Http\Controllers\Administration\BackupController;
 use App\Http\Controllers\Administration\FormsAndCertificatesController;
 use App\Http\Controllers\Administration\SystemSettingsController;
+use App\Http\Controllers\Administration\DocumentTypeSettingsController;
 use App\Http\Controllers\Administration\UserAccessController;
 use App\Http\Controllers\Administration\WorkflowAndConfigController;
 use App\Http\Controllers\Auth\LoginController;
@@ -215,6 +216,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/settings/api-clients/{uuid}/test-webhook', [SystemSettingsController::class, 'testApiWebhook'])->name('administration.settings.api.test-webhook');
     Route::get('/administration/settings/api-logs/export', [SystemSettingsController::class, 'exportApiLogsCsv'])->name('administration.settings.api.export');
     Route::post('/administration/settings/modules', [SystemSettingsController::class, 'updateModulesAndPagination'])->name('administration.settings.modules');
+    Route::post('/administration/settings/document-types', [DocumentTypeSettingsController::class, 'store'])->name('administration.settings.document-types.store');
+    Route::patch('/administration/settings/document-types/{id}', [DocumentTypeSettingsController::class, 'update'])->name('administration.settings.document-types.update');
+    Route::delete('/administration/settings/document-types/{id}', [DocumentTypeSettingsController::class, 'destroy'])->name('administration.settings.document-types.destroy');
     Route::post('/administration/settings/smtp', [SystemSettingsController::class, 'updateSmtp'])->name('administration.settings.smtp');
     Route::post('/administration/settings/smtp/test', [SystemSettingsController::class, 'sendTestEmail'])->name('administration.settings.smtp.test');
     Route::post('/administration/settings/api-clients', [SystemSettingsController::class, 'storeApiClient'])->name('administration.settings.api.store');
