@@ -3,6 +3,8 @@ import { computed,  ref  } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import EmployeeSubRecordEditModal, { type EditableRecordKind } from '@/Pages/Employees/EmployeeSubRecordEditModal.vue';
+import EmployeeDocumentsTab from '@/Pages/Employees/EmployeeDocumentsTab.vue';
+import EmployeeContractsTab from '@/Pages/Employees/EmployeeContractsTab.vue';
 
 const editModalOpen = ref(false);
 const editModalKind = ref<EditableRecordKind | null>(null);
@@ -898,279 +900,25 @@ const managerSelectOptions = computed(() =>
             </div>
 
             <!-- Tab 3: Personal Documents & Expiry Tracking -->
-            <div
+            <EmployeeDocumentsTab
                 v-if="activeTab === 'documents'"
-                class="grid grid-cols-1 lg:grid-cols-2 gap-6"
-            >
-                <Card>
-                    <CardHeader>
-                        <CardTitle class="text-base"
-                            >Upload Encrypted Employee Document</CardTitle
-                        >
-                        <CardDescription
-                            >Passport, NID, Driving Licence, CV, Degree,
-                            Contract, Offer Letter, Visa, Tax, or Reference
-                            Letter.</CardDescription
-                        >
-                    </CardHeader>
-                    <CardContent>
-                        <form class="space-y-2.5" @submit.prevent="submitDoc">
-                            <select
-                                v-model="docForm.document_type_id"
-                                class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-                            >
-                                <option
-                                    v-for="dt in documentTypes"
-                                    :key="dt.id"
-                                    :value="dt.id"
-                                >
-                                    {{ dt.name }}
-                                </option>
-                            </select>
-                            <Input
-                                v-model="docForm.title"
-                                placeholder="Document Title (e.g. UK Work Visa 2026)"
-                                required
-                            />
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input
-                                    v-model="docForm.document_number"
-                                    placeholder="Document / Passport Number"
-                                />
-                                <Input
-                                    v-model="docForm.expiry_date"
-                                    type="date"
-                                />
-                            </div>
-                            <FileDropzone
-                                v-model="docForm.file"
-                                accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
-                                label="Upload Encrypted Document Attachment"
-                                hint="Passport, NID, Visa, Contract, Offer Letter, Degree (Max 10 MB)"
-                                compact
-                                required
-                            />
-                            <Button type="submit" size="sm"
-                                >Upload Encrypted Document</Button
-                            >
-                        </form>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader
-                        ><CardTitle class="text-base"
-                            >Versioned Document Vault & Expiry
-                            Tracker</CardTitle
-                        ></CardHeader
-                    >
-                    <CardContent class="space-y-2.5 text-xs">
-                        <div
-                            v-for="doc in documents"
-                            :key="doc.uuid"
-                            class="p-3 rounded bg-slate-50 border space-y-1.5"
-                        >
-                            <div class="flex items-center justify-between">
-                                <div>
-                                    <p class="font-semibold text-sm">
-                                        {{ doc.title }}
-                                        <span class="text-slate-500 font-normal"
-                                            >({{
-                                                doc.document_type_name
-                                            }})</span
-                                        >
-                                    </p>
-                                    <p class="text-slate-500">
-                                        Version: v{{ doc.current_version }} ·
-                                        No:
-                                        {{
-                                            doc.masked_document_number ?? "N/A"
-                                        }}
-                                        · Expiry:
-                                        {{ doc.expiry_date ?? "No Expiry" }}
-                                    </p>
-                                </div>
-                                <div class="flex items-center gap-1.5">
-                                    <Badge
-                                        v-if="doc.is_expiring_soon"
-                                        variant="destructive"
-                                        >Expiring ({{
-                                            doc.days_until_expiry
-                                        }}d)</Badge
-                                    >
-                                    <Badge>{{ doc.verification_status }}</Badge>
-                                </div>
-                            </div>
-                            <div class="flex flex-wrap gap-2 pt-1">
-                                <a
-                                    v-for="v in doc.versions"
-                                    :key="v.uuid"
-                                    :href="`/documents/versions/${v.uuid}/signed-url`"
-                                    target="_blank"
-                                    class="text-emerald-700 font-medium underline"
-                                >
-                                    Download v{{ v.version_number }} ({{
-                                        v.original_filename
-                                    }})
-                                </a>
-                                <Button
-                                    v-if="
-                                        doc.verification_status !== 'verified'
-                                    "
-                                    size="sm"
-                                    variant="outline"
-                                    @click="
-                                        router.post(
-                                            `/documents/${doc.uuid}/verify`,
-                                            { status: 'verified' },
-                                        )
-                                    "
-                                >
-                                    Verify
-                                </Button>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
+                :employment-uuid="employment.uuid"
+                :documents="documents"
+                :doc-types="docTypes"
+                :doc-form="docForm"
+            />
 
             <!-- Tab 4: Contracts & Managers -->
-            <div
+            <EmployeeContractsTab
                 v-if="activeTab === 'contracts'"
-                class="grid grid-cols-1 lg:grid-cols-2 gap-6"
-            >
-                <Card>
-                    <CardHeader
-                        ><CardTitle class="text-base"
-                            >Employment Contracts</CardTitle
-                        ></CardHeader
-                    >
-                    <CardContent class="space-y-3">
-                        <form
-                            class="space-y-2"
-                            @submit.prevent="
-                                contractForm.post(
-                                    `/employees/${employment.uuid}/contracts`,
-                                )
-                            "
-                        >
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input
-                                    v-model="contractForm.contract_number"
-                                    placeholder="CTR-001"
-                                    required
-                                />
-                                <select
-                                    v-model="contractForm.contract_type"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-                                >
-                                    <option value="permanent">Permanent</option>
-                                    <option value="fixed_term">
-                                        Fixed Term
-                                    </option>
-                                    <option value="probationary">
-                                        Probationary
-                                    </option>
-                                </select>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <Input
-                                    v-model="contractForm.start_date"
-                                    type="date"
-                                    required
-                                />
-                                <Input
-                                    v-model="contractForm.notice_period_days"
-                                    type="number"
-                                    required
-                                />
-                            </div>
-                            <Button type="submit" size="sm"
-                                >Issue Contract</Button
-                            >
-                        </form>
-                        <div class="border-t pt-2 space-y-1.5 text-xs">
-                            <div
-                                v-for="c in contracts"
-                                :key="c.id"
-                                class="p-2 rounded bg-slate-50 border flex justify-between"
-                            >
-                                <span
-                                    ><strong>{{ c.contract_number }}</strong>
-                                    ({{ c.contract_type }} ·
-                                    {{ c.notice_period_days }}d notice)</span
-                                >
-                                <Badge>{{ c.status }}</Badge>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader
-                        ><CardTitle class="text-base"
-                            >Reporting Line & Dotted-Line Managers</CardTitle
-                        ></CardHeader
-                    >
-                    <CardContent class="space-y-3">
-                        <form
-                            class="space-y-2"
-                            @submit.prevent="
-                                mgrForm.post(
-                                    `/employees/${employment.uuid}/managers`,
-                                )
-                            "
-                        >
-                            <div class="grid grid-cols-2 gap-2">
-                                <SearchableSelect
-                                    v-model="mgrForm.manager_employment_id"
-                                    :options="managerSelectOptions"
-                                    placeholder="Select reporting manager..."
-                                    search-placeholder="Search name or emp #..."
-                                />
-                                <select
-                                    v-model="mgrForm.manager_type"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-                                >
-                                    <option value="primary">
-                                        Primary Line Manager
-                                    </option>
-                                    <option value="dotted_line">
-                                        Dotted-Line / Matrix
-                                    </option>
-                                    <option value="functional">
-                                        Functional Lead
-                                    </option>
-                                </select>
-                            </div>
-                            <Button
-                                type="submit"
-                                size="sm"
-                                :disabled="availableManagers.length === 0"
-                                >Assign Manager</Button
-                            >
-                        </form>
-                        <div class="border-t pt-2 space-y-1.5 text-xs">
-                            <div
-                                v-for="m in managers"
-                                :key="m.id"
-                                class="p-2 rounded bg-slate-50 border flex justify-between"
-                            >
-                                <span
-                                    ><strong
-                                        >{{ m.first_name }}
-                                        {{ m.last_name }}</strong
-                                    >
-                                    ({{ m.employee_number }})</span
-                                >
-                                <Badge variant="outline">{{
-                                    m.manager_type
-                                }}</Badge>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
+                :employment-uuid="employment.uuid"
+                :contracts="contracts"
+                :managers="managers"
+                :contract-form="contractForm"
+                :mgr-form="mgrForm"
+                :manager-select-options="managerSelectOptions"
+                :available-managers="availableManagers"
+            />
 
             <!-- Tab 5: Banking & Split Payments -->
             <div
