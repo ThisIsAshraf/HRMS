@@ -39,6 +39,20 @@ const reportCatalog = [
         bestFor: "Turnover tracking and retention reviews.",
     },
     {
+        key: "compensation_progression",
+        title: "Initial vs. Current Salary & Promotion Growth",
+        sources: "employee_compensations, salary_revision_history, employee_promotions, employee_assignments",
+        pulls: "Initial basic/gross salary, current salary, FX-normalized base salary, total raise %, count of promotions with/without raise, and latest raise details.",
+        bestFor: "Career growth audits, pay equity analysis, and compensation benchmarking.",
+    },
+    {
+        key: "promotion_raise_events",
+        title: "Promotions (With / Without Raise) & Salary Revision Ledger",
+        sources: "employee_promotions, salary_revision_history, employee_compensations, job_positions",
+        pulls: "Chronological ledger classifying Promotion With Raise, Promotion Without Raise (0%), and Merit Raises with org-prefixed event references and raise %.",
+        bestFor: "HR leadership reviews, promotion governance, and budget reconciliation.",
+    },
+    {
         key: "payroll_summary",
         title: "Payroll & Statutory Expenses",
         sources: "payroll_runs, payroll_periods, currencies, legal_entities",

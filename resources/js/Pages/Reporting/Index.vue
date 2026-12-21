@@ -5,6 +5,7 @@ import AppLayout from "@/Layouts/AppLayout.vue";
 import AnalyticsChartsTab from "@/Pages/Reporting/AnalyticsChartsTab.vue";
 import WorkforceBreakdownsTab from "@/Pages/Reporting/WorkforceBreakdownsTab.vue";
 import TenureAndAuditTab from "@/Pages/Reporting/TenureAndAuditTab.vue";
+import CompensationProgressionTab from "@/Pages/Reporting/CompensationProgressionTab.vue";
 import ReportingGuideDrawer from "@/Pages/Reporting/ReportingGuideDrawer.vue";
 import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,10 @@ const props = defineProps<{
     tenureRows?: any[];
     completenessSummary?: any;
     expiryRadar?: any;
+    progressionRows?: Array<Record<string, any>>;
+    promotionRaiseEvents?: Array<Record<string, any>>;
+    fxSummary?: any;
+    compensationStats?: any;
     recruitmentAnalytics: Array<{ stage_name: string; candidate_count: number }>;
     kpis?: {
         total_workforce: number;
@@ -101,6 +106,7 @@ const pinChartsAbove = ref(false);
 const activeSubTab = ref<
     | "register"
     | "tenure"
+    | "compensation"
     | "charts"
     | "countries"
     | "departments"
@@ -254,7 +260,7 @@ const printReport = (): void => {
                         HR Reports &amp; Workforce Analytics
                     </h1>
                     <p class="text-sm text-slate-500">
-                        Multi-country headcount (Country, Entity, Dept, Title, Gender), tenure &amp; milestones, compliance audits, and instant Excel (.xls), CSV &amp; PDF exports.
+                        Multi-country headcount (Country, Entity, Dept, Title, Gender), tenure &amp; milestones, salary progression &amp; promotions, compliance audits, and instant Excel (.xls), CSV &amp; PDF exports.
                     </p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
@@ -664,6 +670,18 @@ const printReport = (): void => {
                     type="button"
                     class="rounded-md border px-3 py-2 font-semibold transition"
                     :class="
+                        activeSubTab === 'compensation'
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 hover:bg-slate-50'
+                    "
+                    @click="activeSubTab = 'compensation'"
+                >
+                    Salary, Promotions &amp; FX Cost ({{ (promotionRaiseEvents ?? []).length }})
+                </button>
+                <button
+                    type="button"
+                    class="rounded-md border px-3 py-2 font-semibold transition"
+                    :class="
                         activeSubTab === 'charts'
                             ? 'bg-slate-900 text-white border-slate-900'
                             : 'bg-white text-slate-700 hover:bg-slate-50'
@@ -880,6 +898,17 @@ const printReport = (): void => {
                 @open-dataset="openDatasetInRegister"
             />
 
+            <!-- SUB-TAB 2B: INITIAL SALARY, PROMOTIONS (WITH/WITHOUT RAISE) & FX COST -->
+            <CompensationProgressionTab
+                v-if="activeSubTab === 'compensation' && fxSummary && compensationStats"
+                :progression-rows="progressionRows ?? []"
+                :event-rows="promotionRaiseEvents ?? []"
+                :fx-summary="fxSummary"
+                :stats="compensationStats"
+                :per-page="rowsPerPage"
+                @open-dataset="openDatasetInRegister"
+            />
+
             <!-- SUB-TAB 3: VISUAL ANALYTICS & CHARTS -->
             <AnalyticsChartsTab
                 v-if="activeSubTab === 'charts'"
@@ -972,17 +1001,18 @@ const printReport = (): void => {
                             >
                         </p>
                         <p>
+                            Promotions (With / Without Raise):
+                            <strong
+                                >{{ compensationStats?.promotions_with_raise ?? 0 }} /
+                                {{ compensationStats?.promotions_without_raise ?? 0 }}</strong
+                            >
+                        </p>
+                        <p>
                             Expired / Expiring Docs (60d):
                             <strong
                                 >{{ expiryRadar?.documents_expired ?? 0 }} /
                                 {{ expiryRadar?.documents_expiring_60d ?? 0 }}</strong
                             >
-                        </p>
-                        <p>
-                            Contracts Ending (60d):
-                            <strong>{{
-                                expiryRadar?.contracts_expiring_60d ?? 0
-                            }}</strong>
                         </p>
                     </div>
                 </CardContent>
