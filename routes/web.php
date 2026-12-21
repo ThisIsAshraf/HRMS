@@ -149,7 +149,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{uuid}/emergency-contacts', [EmployeeController::class, 'storeEmergencyContact'])->name('employees.emergency-contacts.store');
     Route::post('/employees/{uuid}/dependents', [EmployeeController::class, 'storeDependent'])->name('employees.dependents.store');
     Route::post('/employees/{uuid}/contracts', [EmployeeController::class, 'storeContract'])->name('employees.contracts.store');
+    Route::delete('/employees/{uuid}/contracts/{id}', [EmployeeController::class, 'destroyContract'])->name('employees.contracts.destroy');
     Route::post('/employees/{uuid}/managers', [EmployeeController::class, 'assignManager'])->name('employees.managers.store');
+    Route::delete('/employees/{uuid}/managers/{id}', [EmployeeController::class, 'destroyManager'])->name('employees.managers.destroy');
     Route::post('/employees/{uuid}/split-payments', [EmployeeController::class, 'storeSplitPayment'])->name('employees.split-payments.store');
     Route::post('/employees/{uuid}/custom-fields', [EmployeeController::class, 'saveCustomFields'])->name('employees.custom-fields.store');
 
@@ -161,6 +163,7 @@ Route::middleware('auth')->group(function (): void {
         ->middleware('signed')
         ->name('documents.versions.download');
     Route::post('/documents/{documentUuid}/verify', [DocumentController::class, 'verify'])->name('documents.verify');
+    Route::delete('/documents/{documentUuid}', [DocumentController::class, 'destroy'])->name('documents.destroy');
 
     // International Bank Accounts
     Route::post('/employees/{employmentUuid}/bank-accounts', [BankingController::class, 'store'])->name('banking.store');
