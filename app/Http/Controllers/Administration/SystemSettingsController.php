@@ -627,6 +627,16 @@ class SystemSettingsController extends Controller
             ]
         );
 
+                $ssoPolicy = [];
+        if ($request->has('sso_auto_provision')) {
+            $ssoPolicy['sso_auto_provision'] = $request->input('sso_auto_provision') === '1' ? '1' : '0';
+        }
+        if ($request->filled('sso_default_role_code')) {
+            $ssoPolicy['sso_default_role_code'] = trim((string) $request->input('sso_default_role_code'));
+        }
+        if ($ssoPolicy !== []) {
+            $this->settingsService->upsertMany('sso', $ssoPolicy);
+        }
         return redirect()->back()->with('success', "SSO provider '{$validated['display_name']}' saved.");
     }
 
