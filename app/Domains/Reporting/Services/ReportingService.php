@@ -6,7 +6,9 @@ namespace App\Domains\Reporting\Services;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SecurityAuditService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -16,6 +18,10 @@ class ReportingService
 {
     public const DATASETS = [
         'employees' => 'Employee Master & Demographics',
+        'tenure_milestones' => 'Tenure, Anniversaries & Project Duration',
+        'profile_completeness' => 'HR Profile Completeness & Data Audit',
+        'span_of_control' => 'Manager Span of Control & Hierarchy',
+        'attrition_retention' => 'Attrition, Separations & Rehire Eligibility',
         'payroll_summary' => 'Payroll & Statutory Expenses',
         'leave_balances' => 'Leave Balances & Entitlements',
         'absences' => 'Leave & Absence History',
@@ -30,6 +36,8 @@ class ReportingService
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SecurityAuditService $securityAudit,
+        private readonly SystemSettingsService $settingsService,
+        private readonly WorkforceAnalyticsService $analyticsService,
     ) {}
 
     /**
@@ -54,17 +62,24 @@ class ReportingService
                 : array_values(array_intersect($allowedEntityIds, [$filterEntityId]));
         }
 
+        $genderMap = $this->analyticsService->genderLabelMap();
+        $today = CarbonImmutable::now('UTC')->startOfDay();
+
         $rows = match ($dataset) {
             'employees' => DB::table('employments')
                 ->join('persons', 'persons.id', '=', 'employments.person_id')
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
+                ->leftJoin('companies', 'companies.id', '=', 'legal_entities.company_id')
                 ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
                 ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
                 ->leftJoin('employee_assignments as ea', static function ($join): void {
-                    $join->on('ea.employment_id', '=', 'employments.id')->where('ea.is_primary', '=', true)->whereNull('ea.effective_to');
+                    $join->on('ea.employment_id', '=', 'employments.id')
+                        ->where('ea.is_primary', '=', true)
+                        ->whereNull('ea.effective_to');
                 })
                 ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
                 ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
+                ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
                 ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
                 ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
                 ->whereNull('employments.deleted_at')
@@ -73,18 +88,52 @@ class ReportingService
                     'persons.first_name',
                     'persons.last_name',
                     'persons.gender_code as gender',
+                    'persons.date_of_birth',
+                    'companies.name as company',
                     'legal_entities.code as legal_entity',
                     'countries.name as country',
                     'branches.name as branch',
                     'departments.name as department',
+                    'job_positions.title as job_title',
                     'employment_statuses.name as status',
                     'employments.hire_date',
                     'employments.work_timezone',
                 ])
                 ->orderBy('employments.id')
                 ->get()
-                ->map(static fn ($row): array => (array) $row)
+                ->map(function ($row) use ($genderMap, $today): array {
+                    $arr = (array) $row;
+                    $arr['gender'] = $this->analyticsService->formatGenderLabel($arr['gender'] ?? null, $genderMap);
+                    $hireStr = substr((string) ($arr['hire_date'] ?? ''), 0, 10);
+                    $arr['hire_date'] = $hireStr;
+                    $arr['date_of_birth'] = ! empty($arr['date_of_birth']) ? substr((string) $arr['date_of_birth'], 0, 10) : '';
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $hireStr) === 1) {
+                        $h = CarbonImmutable::createFromFormat('Y-m-d', $hireStr, 'UTC')->startOfDay();
+                        if ($h->lte($today)) {
+                            $diff = $h->diff($today);
+                            $arr['tenure'] = $diff->y > 0 ? "{$diff->y}y {$diff->m}m" : "{$diff->m}m {$diff->d}d";
+                        } else {
+                            $arr['tenure'] = 'Future Hire';
+                        }
+                    } else {
+                        $arr['tenure'] = '—';
+                    }
+
+                    return $arr;
+                })
                 ->all(),
+
+            'tenure_milestones' => array_map(static function (array $r): array {
+                unset($r['employment_uuid']);
+
+                return $r;
+            }, $this->analyticsService->buildTenureDataset($user, $filterEntityId)),
+
+            'profile_completeness' => $this->analyticsService->buildProfileCompletenessDataset($user, $filterEntityId),
+
+            'span_of_control' => $this->analyticsService->buildSpanOfControlDataset($user, $filterEntityId),
+
+            'attrition_retention' => $this->analyticsService->buildAttritionDataset($user, $filterEntityId),
 
             'payroll_summary' => DB::table('payroll_runs')
                 ->join('legal_entities', 'legal_entities.id', '=', 'payroll_runs.legal_entity_id')
@@ -114,6 +163,7 @@ class ReportingService
                 ->join('leave_types', 'leave_types.id', '=', 'leave_entitlements.leave_type_id')
                 ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
                 ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->whereNull('employments.deleted_at')
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
@@ -138,6 +188,7 @@ class ReportingService
                 ->join('leave_types', 'leave_types.id', '=', 'leave_requests.leave_type_id')
                 ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
                 ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->whereNull('employments.deleted_at')
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
@@ -160,6 +211,7 @@ class ReportingService
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
                 ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
                 ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->whereNull('employments.deleted_at')
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
@@ -204,6 +256,7 @@ class ReportingService
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
                 ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
                 ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->whereNull('employments.deleted_at')
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
@@ -226,6 +279,7 @@ class ReportingService
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
                 ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
                 ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->whereNull('employments.deleted_at')
                 ->select([
                     'employments.employee_number',
                     'persons.first_name',
@@ -248,6 +302,7 @@ class ReportingService
                 ->join('currencies', 'currencies.id', '=', 'expense_claims.currency_id')
                 ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
                 ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->whereNull('employments.deleted_at')
                 ->select([
                     'expense_claims.claim_number',
                     'employments.employee_number',
@@ -271,6 +326,7 @@ class ReportingService
                 ->join('document_types', 'document_types.id', '=', 'employee_documents.document_type_id')
                 ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
                 ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+                ->whereNull('employments.deleted_at')
                 ->whereNotNull('employee_documents.expiry_date')
                 ->whereNull('employee_documents.deleted_at')
                 ->select([
@@ -284,7 +340,24 @@ class ReportingService
                 ])
                 ->orderBy('employee_documents.expiry_date')
                 ->get()
-                ->map(static fn ($row): array => (array) $row)
+                ->map(static function ($row) use ($today): array {
+                    $arr = (array) $row;
+                    $exp = substr((string) ($arr['expiry_date'] ?? ''), 0, 10);
+                    $arr['expiry_date'] = $exp;
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $exp) === 1) {
+                        $days = (int) $today->diffInDays(CarbonImmutable::createFromFormat('Y-m-d', $exp, 'UTC'), false);
+                        $arr['days_until_expiry'] = $days;
+                        $arr['urgency'] = match (true) {
+                            $days < 0 => 'Expired',
+                            $days <= 30 => 'Critical (<=30d)',
+                            $days <= 60 => 'Warning (31–60d)',
+                            $days <= 90 => 'Upcoming (61–90d)',
+                            default => 'Valid (>90d)',
+                        };
+                    }
+
+                    return $arr;
+                })
                 ->all(),
 
             default => throw new InvalidArgumentException("Unsupported report dataset: {$dataset}"),
@@ -292,21 +365,35 @@ class ReportingService
 
         $branchFilter = strtolower(trim((string) ($filters['branch'] ?? '')));
         $deptFilter = strtolower(trim((string) ($filters['department'] ?? '')));
+        $jobTitleFilter = strtolower(trim((string) ($filters['job_title'] ?? '')));
+        $genderFilter = strtolower(trim((string) ($filters['gender'] ?? '')));
         $statusFilter = strtolower(trim((string) ($filters['status'] ?? '')));
         $dateFrom = trim((string) ($filters['date_from'] ?? ''));
         $dateTo = trim((string) ($filters['date_to'] ?? ''));
 
-        if ($branchFilter !== '' || $deptFilter !== '' || $statusFilter !== '' || $dateFrom !== '' || $dateTo !== '') {
-            $rows = array_values(array_filter($rows, static function (array $row) use ($branchFilter, $deptFilter, $statusFilter, $dateFrom, $dateTo): bool {
+        if ($branchFilter !== '' || $deptFilter !== '' || $jobTitleFilter !== '' || $genderFilter !== '' || $statusFilter !== '' || $dateFrom !== '' || $dateTo !== '') {
+            $rows = array_values(array_filter($rows, static function (array $row) use ($branchFilter, $deptFilter, $jobTitleFilter, $genderFilter, $statusFilter, $dateFrom, $dateTo): bool {
                 if ($branchFilter !== '' && array_key_exists('branch', $row)) {
                     $branchVal = strtolower(trim((string) ($row['branch'] ?? '')));
-                    if ($branchVal !== '' && ! str_contains($branchVal, $branchFilter) && ! str_contains($branchFilter, $branchVal)) {
+                    if ($branchVal === '' || (! str_contains($branchVal, $branchFilter) && ! str_contains($branchFilter, $branchVal))) {
                         return false;
                     }
                 }
                 if ($deptFilter !== '' && array_key_exists('department', $row)) {
                     $deptVal = strtolower(trim((string) ($row['department'] ?? '')));
                     if ($deptVal === '' || ! str_contains($deptVal, $deptFilter)) {
+                        return false;
+                    }
+                }
+                if ($jobTitleFilter !== '' && array_key_exists('job_title', $row)) {
+                    $titleVal = strtolower(trim((string) ($row['job_title'] ?? '')));
+                    if ($titleVal === '' || ! str_contains($titleVal, $jobTitleFilter)) {
+                        return false;
+                    }
+                }
+                if ($genderFilter !== '' && array_key_exists('gender', $row)) {
+                    $gVal = strtolower(trim((string) ($row['gender'] ?? '')));
+                    if ($gVal !== $genderFilter) {
                         return false;
                     }
                 }
@@ -364,6 +451,26 @@ class ReportingService
         return $rows;
     }
 
+    private function reportPrefix(): string
+    {
+        $prefix = strtoupper(trim((string) ($this->settingsService->allSettings()['org_prefix'] ?? 'NSG')));
+
+        return $prefix !== '' ? $prefix : 'NSG';
+    }
+
+    private function formatExportCell(mixed $val): string
+    {
+        if ($val === null) {
+            return '';
+        }
+        $str = (string) $val;
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $str) === 1) {
+            return $this->settingsService->formatDate($str);
+        }
+
+        return $str;
+    }
+
     /**
      * @param  array<int, string>|null  $selectedColumns
      * @param  array<string, string>  $filters
@@ -379,9 +486,9 @@ class ReportingService
         $rows = $this->runDataset($user, $dataset, $filterEntityId, $search, $selectedColumns, $filters);
 
         $this->securityAudit->recordSensitiveDataAccess($user->id, null, "report_{$dataset}", null, 'export_csv');
-        $filename = sprintf('hrms-%s-%s.csv', $dataset, now('UTC')->format('Ymd-His'));
+        $filename = sprintf('%s-RPT-%s-%s.csv', $this->reportPrefix(), $dataset, now('UTC')->format('Ymd-His'));
 
-        return response()->streamDownload(static function () use ($rows): void {
+        return response()->streamDownload(function () use ($rows): void {
             $out = fopen('php://output', 'w');
             if ($out === false) {
                 return;
@@ -389,7 +496,7 @@ class ReportingService
             if ($rows !== []) {
                 fputcsv($out, array_keys($rows[0]));
                 foreach ($rows as $row) {
-                    fputcsv($out, array_map(static fn ($v): string => $v === null ? '' : (string) $v, $row));
+                    fputcsv($out, array_map(fn ($v): string => $this->formatExportCell($v), $row));
                 }
             } else {
                 fputcsv($out, ['message']);
@@ -416,9 +523,9 @@ class ReportingService
         $rows = $this->runDataset($user, $dataset, $filterEntityId, $search, $selectedColumns, $filters);
 
         $this->securityAudit->recordSensitiveDataAccess($user->id, null, "report_{$dataset}", null, 'export_excel');
-        $filename = sprintf('hrms-%s-%s.xls', $dataset, now('UTC')->format('Ymd-His'));
+        $filename = sprintf('%s-RPT-%s-%s.xls', $this->reportPrefix(), $dataset, now('UTC')->format('Ymd-His'));
 
-        return response()->streamDownload(static function () use ($rows, $dataset): void {
+        return response()->streamDownload(function () use ($rows, $dataset): void {
             echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
             echo "<?mso-application progid=\"Excel.Sheet\"?>\n";
             echo "<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\">\n";
@@ -434,8 +541,8 @@ class ReportingService
                 foreach ($rows as $row) {
                     echo "<Row>";
                     foreach ($row as $val) {
-                        $str = $val === null ? '' : (string) $val;
-                        $type = is_numeric($val) ? 'Number' : 'String';
+                        $str = $this->formatExportCell($val);
+                        $type = is_numeric($val) && ! is_string($val) ? 'Number' : 'String';
                         echo "<Cell><Data ss:Type=\"{$type}\">".htmlspecialchars($str)."</Data></Cell>";
                     }
                     echo "</Row>\n";

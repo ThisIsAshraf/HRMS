@@ -8,6 +8,7 @@ use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use App\Domains\Reporting\Services\ReportingService;
+use App\Domains\Reporting\Services\WorkforceAnalyticsService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,6 +23,7 @@ class ReportingController extends Controller
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly ReportingService $reportingService,
+        private readonly WorkforceAnalyticsService $analyticsService,
         private readonly SystemSettingsService $settingsService,
     ) {}
 
@@ -32,7 +34,6 @@ class ReportingController extends Controller
         $this->scopeService->authorizePermission($user, 'reports.view');
 
         $isManagerOnly = $this->scopeService->isManagerOnly($user);
-        $managedIds = $isManagerOnly ? $this->scopeService->managedEmploymentIds($user) : [];
         $allowedEntityIds = $isManagerOnly ? null : $this->scopeService->allowedLegalEntityIds($user);
 
         $dataset = (string) $request->query('dataset', 'employees');
@@ -43,6 +44,8 @@ class ReportingController extends Controller
         $filterEntityId = $request->query('legal_entity_id') ? (int) $request->query('legal_entity_id') : null;
         $branchFilter = (string) $request->query('branch', '');
         $deptFilter = (string) $request->query('department', '');
+        $jobTitleFilter = (string) $request->query('job_title', '');
+        $genderFilter = (string) $request->query('gender', '');
         $statusFilter = (string) $request->query('status', '');
         $dateFrom = (string) $request->query('date_from', '');
         $dateTo = (string) $request->query('date_to', '');
@@ -53,6 +56,8 @@ class ReportingController extends Controller
         $granularFilters = [
             'branch' => $branchFilter,
             'department' => $deptFilter,
+            'job_title' => $jobTitleFilter,
+            'gender' => $genderFilter,
             'status' => $statusFilter,
             'date_from' => $dateFrom,
             'date_to' => $dateTo,
@@ -60,7 +65,11 @@ class ReportingController extends Controller
 
         $allUnfiltered = $this->reportingService->runDataset($user, $dataset, $filterEntityId, '', null);
         $defaultDatasetColumns = [
-            'employees' => ['employee_number', 'first_name', 'last_name', 'gender', 'legal_entity', 'country', 'branch', 'department', 'status', 'hire_date', 'work_timezone'],
+            'employees' => ['employee_number', 'first_name', 'last_name', 'gender', 'date_of_birth', 'company', 'legal_entity', 'country', 'branch', 'department', 'job_title', 'status', 'hire_date', 'tenure', 'work_timezone'],
+            'tenure_milestones' => ['employee_number', 'first_name', 'last_name', 'gender', 'company', 'legal_entity', 'country', 'department', 'job_title', 'hire_date', 'tenure_display', 'tenure_band', 'next_anniversary_date', 'days_until_anniversary', 'customer_or_project', 'project_tenure'],
+            'profile_completeness' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'country', 'department', 'job_title', 'has_dob', 'has_gender', 'has_bank_account', 'has_gov_id', 'has_emergency_contact', 'has_manager', 'completeness_pct', 'missing_fields'],
+            'span_of_control' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'country', 'department', 'job_title', 'direct_reports', 'status'],
+            'attrition_retention' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'country', 'department', 'job_title', 'hire_date', 'last_working_date', 'termination_effective_date', 'tenure_at_exit', 'termination_reason', 'rehire_eligible', 'status'],
             'payroll_summary' => ['run_number', 'legal_entity', 'period', 'currency', 'total_gross_amount', 'total_deductions_amount', 'total_net_amount', 'total_employer_cost_amount', 'status'],
             'leave_balances' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'leave_type', 'leave_year', 'entitled_days', 'carried_forward_days', 'used_days', 'available_balance_days'],
             'absences' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'leave_type', 'start_date', 'end_date', 'total_days', 'status'],
@@ -69,7 +78,7 @@ class ReportingController extends Controller
             'performance' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'cycle', 'self_rating', 'manager_rating', 'final_rating', 'status'],
             'training' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'certification_name', 'issuing_authority', 'issued_date', 'expiry_date'],
             'expenses' => ['claim_number', 'employee_number', 'first_name', 'legal_entity', 'title', 'currency', 'total_claimed_amount', 'total_approved_amount', 'status'],
-            'documents_expiry' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'document_type', 'title', 'expiry_date'],
+            'documents_expiry' => ['employee_number', 'first_name', 'last_name', 'legal_entity', 'document_type', 'title', 'expiry_date', 'days_until_expiry', 'urgency'],
         ];
         $availableColumns = $allUnfiltered !== []
             ? array_keys($allUnfiltered[0])
@@ -87,68 +96,13 @@ class ReportingController extends Controller
             'query' => $request->query(),
         ]);
 
-        $headcountByCountry = DB::table('employments')
-            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-            ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
-            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
-            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-            ->whereNull('employments.deleted_at')
-            ->select(['countries.name as country_name', 'legal_entities.code as entity_code', 'legal_entities.legal_name', DB::raw('COUNT(employments.id) as headcount')])
-            ->groupBy('countries.name', 'legal_entities.code', 'legal_entities.legal_name')
-            ->get();
-
-        $departmentBreakdown = DB::table('employee_assignments')
-            ->join('departments', 'departments.id', '=', 'employee_assignments.department_id')
-            ->join('employments', 'employments.id', '=', 'employee_assignments.employment_id')
-            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
-            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-            ->where('employee_assignments.is_primary', true)
-            ->whereNull('employee_assignments.effective_to')
-            ->select(['departments.code as department_code', 'departments.name as department_name', DB::raw('COUNT(employee_assignments.id) as staff_count')])
-            ->groupBy('departments.code', 'departments.name')
-            ->get();
-
-        $demographics = DB::table('persons')
-            ->join('employments', 'employments.person_id', '=', 'persons.id')
-            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
-            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-            ->select([DB::raw("COALESCE(persons.gender_code, 'unspecified') as gender"), DB::raw('COUNT(persons.id) as total')])
-            ->groupBy('persons.gender_code')
-            ->get();
+        $analytics = $this->analyticsService->buildExecutiveSummary($user, $filterEntityId);
 
         $recruitmentAnalytics = DB::table('applications')
             ->join('application_stages', 'application_stages.id', '=', 'applications.current_stage_id')
             ->select(['application_stages.name as stage_name', DB::raw('COUNT(applications.id) as candidate_count')])
             ->groupBy('application_stages.name')
             ->get();
-
-        $activeCount = DB::table('employments')
-            ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
-            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
-            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-            ->where('employment_statuses.code', 'active')
-            ->count();
-
-        $probationCount = DB::table('employments')
-            ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
-            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
-            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-            ->where('employment_statuses.code', 'probation')
-            ->count();
-
-        $separatedCount = DB::table('employments')
-            ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
-            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
-            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-            ->whereIn('employment_statuses.code', ['terminated', 'resigned'])
-            ->count();
-
-        $monthlyPayrollTotal = (float) DB::table('employee_compensations')
-            ->join('employments', 'employments.id', '=', 'employee_compensations.employment_id')
-            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
-            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-            ->where('employee_compensations.status', 'active')
-            ->sum('employee_compensations.gross_salary_amount');
 
         $savedReports = DB::table('saved_reports')
             ->where(function ($q) use ($user, $allowedEntityIds): void {
@@ -167,6 +121,21 @@ class ReportingController extends Controller
             ->get();
 
         $cfg = $this->settingsService->allSettings();
+        $monthlyPayrollRaw = (float) ($analytics['kpis']['monthly_payroll_raw'] ?? 0);
+
+        $jobPositions = DB::table('job_positions')
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
+            ->whereNull('deleted_at')
+            ->select(['title'])
+            ->distinct()
+            ->orderBy('title')
+            ->pluck('title')
+            ->all();
+
+        $genderLabels = array_values(array_unique(array_merge(
+            array_values($this->analyticsService->genderLabelMap()),
+            ['Unspecified']
+        )));
 
         return Inertia::render('Reporting/Index', [
             'activeDataset' => $dataset,
@@ -175,11 +144,13 @@ class ReportingController extends Controller
             'selectedColumns' => $selectedColumns ?? $availableColumns,
             'perPage' => $perPage,
             'baseCurrency' => (string) ($cfg['base_reporting_currency'] ?? 'USD'),
-            'compensationNote' => $monthlyPayrollTotal <= 0 ? 'Unconverted / pending compensation records' : 'Active compensation sum (pre-FX)',
+            'compensationNote' => $monthlyPayrollRaw <= 0 ? 'Unconverted / pending compensation records' : 'Active compensation sum (pre-FX)',
             'filters' => [
                 'legal_entity_id' => $filterEntityId ?? '',
                 'branch' => $branchFilter,
                 'department' => $deptFilter,
+                'job_title' => $jobTitleFilter,
+                'gender' => $genderFilter,
                 'status' => $statusFilter,
                 'date_from' => $dateFrom,
                 'date_to' => $dateTo,
@@ -199,19 +170,21 @@ class ReportingController extends Controller
                 ->whereNull('deleted_at')
                 ->select(['id', 'code', 'name'])
                 ->get(),
+            'jobPositions' => $jobPositions,
+            'genderLabels' => $genderLabels,
             'paginatedRows' => $paginator,
             'savedReports' => $savedReports,
-            'headcountByCountry' => $headcountByCountry,
-            'departmentBreakdown' => $departmentBreakdown,
-            'demographics' => $demographics,
+            'countrySummary' => $analytics['countrySummary'],
+            'headcountByCountry' => $analytics['headcountByCountry'],
+            'departmentBreakdown' => $analytics['departmentBreakdown'],
+            'jobTitleBreakdown' => $analytics['jobTitleBreakdown'],
+            'demographics' => $analytics['demographics'],
+            'tenureBands' => $analytics['tenureBands'],
+            'tenureRows' => $analytics['tenureRows'],
+            'completenessSummary' => $analytics['completenessSummary'],
+            'expiryRadar' => $analytics['expiryRadar'],
             'recruitmentAnalytics' => $recruitmentAnalytics,
-            'kpis' => [
-                'total_workforce' => $activeCount + $probationCount + $separatedCount,
-                'active_count' => $activeCount,
-                'probation_count' => $probationCount,
-                'separated_count' => $separatedCount,
-                'monthly_payroll_total' => number_format($monthlyPayrollTotal, 2),
-            ],
+            'kpis' => $analytics['kpis'],
         ]);
     }
 
@@ -228,6 +201,8 @@ class ReportingController extends Controller
         $filters = [
             'branch' => (string) $request->query('branch', ''),
             'department' => (string) $request->query('department', ''),
+            'job_title' => (string) $request->query('job_title', ''),
+            'gender' => (string) $request->query('gender', ''),
             'status' => (string) $request->query('status', ''),
             'date_from' => (string) $request->query('date_from', ''),
             'date_to' => (string) $request->query('date_to', ''),
@@ -249,6 +224,8 @@ class ReportingController extends Controller
         $filters = [
             'branch' => (string) $request->query('branch', ''),
             'department' => (string) $request->query('department', ''),
+            'job_title' => (string) $request->query('job_title', ''),
+            'gender' => (string) $request->query('gender', ''),
             'status' => (string) $request->query('status', ''),
             'date_from' => (string) $request->query('date_from', ''),
             'date_to' => (string) $request->query('date_to', ''),
