@@ -136,7 +136,21 @@ class SystemSettingsService
 
     public function formatDate(string $dateValue, ?int $legalEntityId = null): string
     {
+        $clean = trim($dateValue);
+        if ($clean === '') {
+            return '';
+        }
+
         $cfg = $this->allSettings();
+        $dateFormat = trim((string) ($cfg['date_format'] ?? 'Y-m-d')) ?: 'Y-m-d';
+
+        // Calendar date-only values (YYYY-MM-DD) must never shift across timezones
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $clean) === 1) {
+            $parsed = CarbonImmutable::createFromFormat('Y-m-d', $clean, 'UTC');
+
+            return $parsed !== false ? $parsed->format($dateFormat) : $clean;
+        }
+
         $tz = (string) ($cfg['default_timezone'] ?? 'UTC');
 
         if ($legalEntityId !== null) {
@@ -147,9 +161,7 @@ class SystemSettingsService
             }
         }
 
-        $dateFormat = trim((string) ($cfg['date_format'] ?? 'Y-m-d')) ?: 'Y-m-d';
-
-        return CarbonImmutable::parse($dateValue, 'UTC')->setTimezone($tz)->format($dateFormat);
+        return CarbonImmutable::parse($clean, 'UTC')->setTimezone($tz)->format($dateFormat);
     }
 
     public function formatDateTime(string $utcDateTime, ?int $legalEntityId = null): string

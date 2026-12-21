@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\EmployeeCore;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
@@ -19,6 +20,7 @@ class EmployeeHireDateController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly SystemSettingsService $settingsService,
     ) {}
 
     public function update(Request $request, string $uuid): RedirectResponse
@@ -44,8 +46,10 @@ class EmployeeHireDateController extends Controller
                 : substr((string) $employment->employment_end_date, 0, 10);
 
             if ($endDate !== '' && $newHireDate > $endDate) {
+                $formattedEnd = $this->settingsService->formatDate($endDate, (int) $employment->legal_entity_id);
+
                 return redirect()->back()->withErrors([
-                    'hire_date' => "Hire date cannot be later than employment end date ({$endDate}).",
+                    'hire_date' => "Hire date cannot be later than employment end date ({$formattedEnd}).",
                 ]);
             }
         }
@@ -199,6 +203,8 @@ class EmployeeHireDateController extends Controller
             }
         });
 
-        return redirect()->back()->with('success', "Hire date updated to {$newHireDate}.");
+        $formattedHireDate = $this->settingsService->formatDate($newHireDate, (int) $employment->legal_entity_id);
+
+        return redirect()->back()->with('success', "Hire date updated to {$formattedHireDate}.");
     }
 }

@@ -14,6 +14,7 @@ import {
     X,
 } from "@lucide/vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
+import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,6 +74,7 @@ const props = defineProps<{
     };
 }>();
 
+const { formatDate } = useDateTimeFormat();
 const search = ref(props.filters.search ?? "");
 const roleFilter = ref(props.filters.role ?? "");
 const departmentId = ref(props.filters.department_id ?? "");
@@ -409,7 +411,7 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                                                 <p
                                                     class="text-[11px] text-slate-500"
                                                 >
-                                                    Hired: {{ emp.hire_date }}
+                                                    Hired: {{ formatDate(emp.hire_date) }}
                                                 </p>
                                             </div>
                                         </Link>
