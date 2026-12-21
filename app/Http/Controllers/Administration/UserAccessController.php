@@ -57,8 +57,8 @@ class UserAccessController extends Controller
                         ->where('user_roles.role_id', $filterRoleId);
                 });
             })
-            ->when($filterStatus === 'active', static fn($q) => $q->where('users.is_active', true))
-            ->when($filterStatus === 'disabled', static fn($q) => $q->where('users.is_active', false))
+            ->when($filterStatus === 'active', static fn ($q) => $q->where('users.is_active', true))
+            ->when($filterStatus === 'disabled', static fn ($q) => $q->where('users.is_active', false))
             ->select([
                 'users.id',
                 'users.uuid',
@@ -75,6 +75,17 @@ class UserAccessController extends Controller
             ->paginate($perPage, ['*'], 'users_page')
             ->withQueryString()
             ->through(static function ($u): array {
+                $assignedRoles = DB::table('user_roles')
+                    ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+                    ->where('user_roles.user_id', $u->id)
+                    ->whereNull('user_roles.effective_to')
+                    ->select(['roles.id', 'roles.code', 'roles.name'])
+                    ->get();
+
+                $hasGlobalAdminRole = $assignedRoles->contains(
+                    static fn ($r): bool => in_array((string) $r->code, ScopeAuthorizationService::GLOBAL_ADMIN_ROLE_CODES, true)
+                );
+
                 $scopes = DB::table('user_scope_assignments')
                     ->leftJoin('roles', 'roles.id', '=', 'user_scope_assignments.role_id')
                     ->leftJoin('legal_entities', static function ($join): void {
@@ -91,13 +102,16 @@ class UserAccessController extends Controller
                         'legal_entities.code as legal_entity_code',
                         'user_scope_assignments.include_children',
                     ])
-                    ->get();
+                    ->get()
+                    ->map(static function ($sc) use ($hasGlobalAdminRole) {
+                        if ($hasGlobalAdminRole) {
+                            $sc->scope_type = 'global';
+                            $sc->scope_id = null;
+                            $sc->legal_entity_code = null;
+                        }
 
-                $assignedRoles = DB::table('user_roles')
-                    ->join('roles', 'roles.id', '=', 'user_roles.role_id')
-                    ->where('user_roles.user_id', $u->id)
-                    ->select(['roles.id', 'roles.code', 'roles.name'])
-                    ->get();
+                        return $sc;
+                    });
 
                 $authMode = (string) (DB::table('system_settings')
                     ->where('group', 'user_auth')
@@ -134,7 +148,7 @@ class UserAccessController extends Controller
                 $permIds = DB::table('role_permissions')
                     ->where('role_id', $r->id)
                     ->pluck('permission_id')
-                    ->map(static fn($id): int => (int) $id)
+                    ->map(static fn ($id): int => (int) $id)
                     ->all();
 
                 return [
@@ -142,7 +156,7 @@ class UserAccessController extends Controller
                     'code' => $r->code,
                     'name' => $r->name,
                     'description' => $r->description,
-                    'is_system' => in_array((string) $r->code, ['global_super_admin', 'regional_hr_manager', 'payroll_admin', 'department_manager', 'employee_ess'], true),
+                    'is_system' => in_array((string) $r->code, ['global_super_admin', 'global_hr_admin', 'regional_hr_manager', 'payroll_admin', 'department_manager', 'employee_ess'], true),
                     'permission_ids' => $permIds,
                 ];
             });
@@ -222,7 +236,10 @@ class UserAccessController extends Controller
             'signin_mode' => ['nullable', 'in:password_sso,password_only,sso_only'],
         ]);
 
-        DB::transaction(function () use ($validated): void {
+        $roleId = (int) $validated['role_id'];
+        $forceGlobal = $this->scopeService->isGlobalAdminRoleId($roleId);
+
+        DB::transaction(function () use ($validated, $roleId, $forceGlobal): void {
             $now = now('UTC');
             $personId = ! empty($validated['person_id']) ? (int) $validated['person_id'] : null;
 
@@ -237,7 +254,6 @@ class UserAccessController extends Controller
                 'is_active' => true,
             ]);
 
-            $roleId = (int) $validated['role_id'];
             DB::table('user_roles')->insert([
                 'user_id' => $user->id,
                 'role_id' => $roleId,
@@ -245,7 +261,7 @@ class UserAccessController extends Controller
                 'updated_at' => $now,
             ]);
 
-            $scopeType = $validated['scope_type'];
+            $scopeType = $forceGlobal ? 'global' : $validated['scope_type'];
             $scopeId = $scopeType === 'global' ? null : ($validated['scope_id'] ?? null);
             if ($scopeType === 'organization_group' && $scopeId === null) {
                 $scopeId = (int) DB::table('organization_groups')->value('id');
@@ -267,7 +283,9 @@ class UserAccessController extends Controller
             );
         });
 
-        return redirect()->back()->with('success', 'User account created, linked, and enabled.');
+        return redirect()->back()->with('success', $forceGlobal
+            ? 'Global Administrator account created with full Global Scope across all current and future legal entities.'
+            : 'User account created, linked, and enabled.');
     }
 
     public function updateUserAccess(Request $request, int $userId): RedirectResponse
@@ -286,6 +304,9 @@ class UserAccessController extends Controller
 
         $now = now('UTC');
         $roleId = (int) $validated['role_id'];
+        $forceGlobal = $this->scopeService->isGlobalAdminRoleId($roleId);
+        $resolvedScopeType = $forceGlobal ? 'global' : $validated['scope_type'];
+        $resolvedScopeId = $resolvedScopeType === 'global' ? null : ($validated['scope_id'] ?? null);
 
         DB::table('users')->where('id', $userId)->update([
             'timezone' => $validated['timezone'],
@@ -304,8 +325,8 @@ class UserAccessController extends Controller
         DB::table('user_scope_assignments')->insert([
             'user_id' => $userId,
             'role_id' => $roleId,
-            'scope_type' => $validated['scope_type'],
-            'scope_id' => $validated['scope_type'] === 'global' ? null : ($validated['scope_id'] ?? null),
+            'scope_type' => $resolvedScopeType,
+            'scope_id' => $resolvedScopeId,
             'include_children' => true,
             'created_at' => $now,
             'updated_at' => $now,
@@ -316,7 +337,9 @@ class UserAccessController extends Controller
             ['value' => $validated['signin_mode'], 'value_type' => 'string', 'is_encrypted' => false, 'created_at' => $now, 'updated_at' => $now]
         );
 
-        return redirect()->back()->with('success', 'User access, role, and sign-in policy updated.');
+        return redirect()->back()->with('success', $forceGlobal
+            ? 'User updated with full Global Scope across all current and future legal entities.'
+            : 'User access, role, and sign-in policy updated.');
     }
 
     public function resetUserPassword(Request $request, int $userId): RedirectResponse
@@ -391,6 +414,8 @@ class UserAccessController extends Controller
 
         $now = now('UTC');
         $roleId = (int) $validated['role_id'];
+        $forceGlobal = $this->scopeService->isGlobalAdminRoleId($roleId);
+        $resolvedScopeType = $forceGlobal ? 'global' : $validated['scope_type'];
 
         DB::table('user_roles')->updateOrInsert(
             ['user_id' => $userId, 'role_id' => $roleId],
@@ -400,8 +425,8 @@ class UserAccessController extends Controller
         DB::table('user_scope_assignments')->insert([
             'user_id' => $userId,
             'role_id' => $roleId,
-            'scope_type' => $validated['scope_type'],
-            'scope_id' => $validated['scope_type'] === 'global' ? null : ($validated['scope_id'] ?? null),
+            'scope_type' => $resolvedScopeType,
+            'scope_id' => $resolvedScopeType === 'global' ? null : ($validated['scope_id'] ?? null),
             'include_children' => (bool) ($validated['include_children'] ?? true),
             'created_at' => $now,
             'updated_at' => $now,

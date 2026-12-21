@@ -5,18 +5,21 @@ declare(strict_types=1);
 namespace App\Domains\Recruitment\Services;
 
 use App\Domains\Administration\Services\RuntimeMailerService;
+use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Banking\Models\EmployeeBankAccount;
 use App\Domains\EmployeeCore\Services\EmployeeAccountProvisioningService;
 use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
 use App\Domains\Identity\Models\Person;
 use App\Domains\Identity\Models\PersonIdentifier;
+use App\Domains\Identity\Models\User;
 use App\Domains\Organization\Models\LegalEntity;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -32,6 +35,7 @@ class OfferOnboardingIntakeService
         private readonly OfferLetterDocumentService $offerService,
         private readonly EmployeeLifecycleService $lifecycleService,
         private readonly EmployeeAccountProvisioningService $accountProvisioning,
+        private readonly OnboardingIntakeAuthorizationService $intakeAuth,
     ) {}
 
     /**
@@ -122,7 +126,7 @@ class OfferOnboardingIntakeService
             ->where('intake_id', $intake->id)
             ->orderBy('id')
             ->get()
-            ->map(static fn($f): array => [
+            ->map(static fn ($f): array => [
                 'uuid' => $f->uuid,
                 'file_category' => $f->file_category,
                 'field_key' => $f->field_key,
@@ -138,6 +142,7 @@ class OfferOnboardingIntakeService
         return [
             'intake' => [
                 'uuid' => $intake->uuid,
+                'intake_number' => $this->settingsService->formatDocumentNumber('ONB', (int) $intake->id),
                 'offer_uuid' => $intake->offer_uuid,
                 'intake_token' => $intake->intake_token,
                 'status' => $intake->status,
@@ -300,8 +305,8 @@ class OfferOnboardingIntakeService
                 strtolower(trim((string) ($offer['candidate_email'] ?? ''))),
             ])));
 
-            $existingEmpId = null;
-            if ($candidateEmails !== []) {
+            $existingEmpId = $intake->employment_id !== null ? (int) $intake->employment_id : null;
+            if ($existingEmpId === null && $candidateEmails !== []) {
                 $existingPersonId = DB::table('person_contact_details')
                     ->whereIn(DB::raw('LOWER(value)'), $candidateEmails)
                     ->value('person_id')
@@ -346,7 +351,6 @@ class OfferOnboardingIntakeService
             /** @var Person $person */
             $person = Person::findOrFail((int) $employment->person_id);
 
-            // Sync phone & address so ESS Personal & Address tab shows approved intake data
             $phoneVal = trim((string) ($payload['phone'] ?? ''));
             if ($phoneVal !== '') {
                 $phoneTypeId = DB::table('contact_types')->whereIn('code', ['personal_mobile', 'mobile', 'phone'])->value('id');
@@ -435,7 +439,6 @@ class OfferOnboardingIntakeService
                 ]);
             }
 
-            // Copy photo & attachments to private storage references if present
             $photoFile = DB::table('offer_onboarding_intake_files')
                 ->where('intake_id', $intake->id)
                 ->where('file_category', 'photo')
@@ -448,14 +451,13 @@ class OfferOnboardingIntakeService
                 DB::table('persons')->where('id', $person->id)->update(['profile_photo_path' => $avatarKey]);
             }
 
-            // Sync approved intake files (gov_id, checkbook_page) into employee_documents for ESS My Documents
             $intakeFiles = DB::table('offer_onboarding_intake_files')
                 ->where('intake_id', $intake->id)
                 ->whereIn('file_category', ['gov_id', 'checkbook_page'])
                 ->get();
 
             $defaultDocTypeId = DB::table('document_types')->orderBy('id')->value('id');
-            $verifiedStatusId = \Illuminate\Support\Facades\Schema::hasTable('document_verification_statuses')
+            $verifiedStatusId = Schema::hasTable('document_verification_statuses')
                 ? (DB::table('document_verification_statuses')->where('code', 'verified')->value('id')
                     ?? DB::table('document_verification_statuses')->orderBy('id')->value('id'))
                 : null;
@@ -486,8 +488,8 @@ class OfferOnboardingIntakeService
                         'updated_at' => now('UTC'),
                     ]);
 
-                    if (\Illuminate\Support\Facades\Schema::hasTable('employee_document_versions')) {
-                        $verCols = \Illuminate\Support\Facades\Schema::getColumnListing('employee_document_versions');
+                    if (Schema::hasTable('employee_document_versions')) {
+                        $verCols = Schema::getColumnListing('employee_document_versions');
                         $verRow = [
                             'employee_document_id' => $docId,
                             'version_number' => 1,
@@ -581,49 +583,99 @@ class OfferOnboardingIntakeService
             ->orderByDesc('id')
             ->paginate($perPage, ['*'], 'intakes_page')
             ->withQueryString()
-            ->through(function ($row): array {
-                $payload = is_string($row->payload_json) ? (json_decode($row->payload_json, true) ?? []) : [];
-                $files = DB::table('offer_onboarding_intake_files')
-                    ->where('intake_id', $row->id)
-                    ->orderBy('id')
-                    ->get()
-                    ->map(static fn($f): array => [
-                        'uuid' => $f->uuid,
-                        'file_category' => $f->file_category,
-                        'original_name' => $f->original_name,
-                        'mime_type' => $f->mime_type,
-                        'size_bytes' => (int) $f->size_bytes,
-                        'preview_url' => url("/recruitment/onboarding-intakes/files/{$f->uuid}/preview"),
-                        'download_url' => url("/recruitment/onboarding-intakes/files/{$f->uuid}/download"),
-                    ])
-                    ->all();
+            ->through(fn ($row): array => $this->formatIntakeRow($row));
+    }
 
-                return [
-                    'id' => $row->id,
-                    'uuid' => $row->uuid,
-                    'offer_uuid' => $row->offer_uuid,
-                    'intake_token' => $row->intake_token,
-                    'intake_url' => url("/offer/intake/{$row->intake_token}"),
-                    'status' => $row->status,
-                    'revision_count' => (int) $row->revision_count,
-                    'hr_remarks' => $row->hr_remarks,
-                    'submitted_at' => $row->submitted_at,
-                    'reviewed_at' => $row->reviewed_at,
-                    'full_legal_name' => (string) ($payload['full_legal_name'] ?? ''),
-                    'personal_email' => (string) ($payload['personal_email'] ?? ''),
-                    'phone' => (string) ($payload['phone'] ?? ''),
-                    'address' => (string) ($payload['address'] ?? ''),
-                    'id_type' => (string) ($payload['id_type'] ?? ''),
-                    'id_number' => (string) ($payload['id_number'] ?? ''),
-                    'bank_name' => (string) ($payload['bank_name'] ?? ''),
-                    'account_holder_name' => (string) ($payload['account_holder_name'] ?? ''),
-                    'account_number' => (string) ($payload['account_number'] ?? ''),
-                    'routing_swift' => (string) ($payload['routing_swift'] ?? ''),
-                    'file_count' => count($files),
-                    'files' => $files,
-                    'employment_id' => $row->employment_id,
-                ];
+    /**
+     * Paginated Onboarding Packet Submissions queue for Unified Approvals Inbox (/approvals),
+     * scoped to Global Admins, Global HR Admins, Recruitment HR, and Reporting Managers.
+     */
+    public function paginateForApprovalsInbox(User $user, string $search = '', string $status = 'submitted_for_review'): LengthAwarePaginator
+    {
+        $perPage = $this->settingsService->perPage();
+
+        $query = DB::table('offer_onboarding_intakes');
+
+        if (! $this->intakeAuth->canReviewAllIntakes($user)) {
+            $allowedIds = $this->intakeAuth->accessibleIntakeIdsForManager($user);
+            $query->whereIn('id', $allowedIds !== [] ? $allowedIds : [0]);
+        }
+
+        if ($status !== '' && $status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        if ($search !== '') {
+            $like = '%' . $search . '%';
+            $query->where(static function ($q) use ($like): void {
+                $q->where('payload_json', 'like', $like)
+                    ->orWhere('offer_uuid', 'like', $like)
+                    ->orWhere('uuid', 'like', $like)
+                    ->orWhere('status', 'like', $like);
             });
+        }
+
+        return $query
+            ->orderByRaw("CASE WHEN status = 'submitted_for_review' THEN 0 WHEN status = 'changes_requested' THEN 1 ELSE 2 END")
+            ->orderByDesc('id')
+            ->paginate($perPage, ['*'], 'intake_inbox_page')
+            ->withQueryString()
+            ->through(fn ($row): array => $this->formatIntakeRow($row));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatIntakeRow(object $row): array
+    {
+        $payload = is_string($row->payload_json) ? (json_decode($row->payload_json, true) ?? []) : [];
+        $files = DB::table('offer_onboarding_intake_files')
+            ->where('intake_id', $row->id)
+            ->orderBy('id')
+            ->get()
+            ->map(static fn ($f): array => [
+                'uuid' => $f->uuid,
+                'file_category' => $f->file_category,
+                'original_name' => $f->original_name,
+                'mime_type' => $f->mime_type,
+                'size_bytes' => (int) $f->size_bytes,
+                'preview_url' => url("/recruitment/onboarding-intakes/files/{$f->uuid}/preview"),
+                'download_url' => url("/recruitment/onboarding-intakes/files/{$f->uuid}/download"),
+            ])
+            ->all();
+
+        $acctNum = (string) ($payload['account_number'] ?? '');
+        $maskedAcct = $acctNum !== ''
+            ? (strlen($acctNum) > 4 ? str_repeat('*', strlen($acctNum) - 4) . substr($acctNum, -4) : '****' . $acctNum)
+            : '';
+
+        return [
+            'id' => (int) $row->id,
+            'uuid' => (string) $row->uuid,
+            'intake_number' => $this->settingsService->formatDocumentNumber('ONB', (int) $row->id),
+            'offer_uuid' => (string) $row->offer_uuid,
+            'intake_token' => (string) $row->intake_token,
+            'intake_url' => url("/offer/intake/{$row->intake_token}"),
+            'status' => (string) $row->status,
+            'revision_count' => (int) $row->revision_count,
+            'hr_remarks' => $row->hr_remarks,
+            'submitted_at' => $row->submitted_at,
+            'reviewed_at' => $row->reviewed_at,
+            'full_legal_name' => (string) ($payload['full_legal_name'] ?? ''),
+            'personal_email' => (string) ($payload['personal_email'] ?? ''),
+            'phone' => (string) ($payload['phone'] ?? ''),
+            'address' => (string) ($payload['address'] ?? ''),
+            'id_type' => (string) ($payload['id_type'] ?? ''),
+            'id_number' => (string) ($payload['id_number'] ?? ''),
+            'bank_name' => (string) ($payload['bank_name'] ?? ''),
+            'account_holder_name' => (string) ($payload['account_holder_name'] ?? ''),
+            'account_number' => $acctNum,
+            'masked_account_number' => $maskedAcct,
+            'routing_swift' => (string) ($payload['routing_swift'] ?? ''),
+            'file_count' => count($files),
+            'files' => $files,
+            'employment_id' => $row->employment_id,
+        ];
     }
 
     /**
@@ -639,7 +691,7 @@ class OfferOnboardingIntakeService
         $govId = $uploads['gov_id'] ?? null;
         $checkbook = $uploads['checkbook_page'] ?? null;
 
-        $hasExisting = static fn(string $cat): bool => DB::table('offer_onboarding_intake_files')
+        $hasExisting = static fn (string $cat): bool => DB::table('offer_onboarding_intake_files')
             ->where('intake_id', $intakeId)
             ->where('file_category', $cat)
             ->exists();
@@ -721,22 +773,91 @@ class OfferOnboardingIntakeService
      */
     private function notifyReviewersOnce(int $intakeId, array $offer, array $payload, array $policy): void
     {
+        $intakeRow = DB::table('offer_onboarding_intakes')->where('id', $intakeId)->first();
+        if ($intakeRow === null) {
+            return;
+        }
+
+        $intakeRef = $this->settingsService->formatDocumentNumber('ONB', $intakeId);
+        $candidateName = (string) ($payload['full_legal_name'] ?? 'Candidate');
+        $offerNumber = (string) ($offer['offer_number'] ?? '');
+
+        $emails = [];
         $raw = (string) ($policy['reviewer_emails'] ?? '');
-        $emails = array_values(array_filter(
-            preg_split('/[,;\s]+/', trim($raw)) ?: [],
-            static fn(string $e): bool => (bool) filter_var($e, FILTER_VALIDATE_EMAIL)
-        ));
+        foreach (preg_split('/[,;\s]+/', trim($raw)) ?: [] as $e) {
+            $clean = strtolower(trim($e));
+            if ($clean !== '' && filter_var($clean, FILTER_VALIDATE_EMAIL)) {
+                $emails[] = $clean;
+            }
+        }
+
+        // Always include active Global Super Admins & Global HR Admins + Employee's Manager
+        $globalAdmins = DB::table('users')
+            ->join('user_roles', 'user_roles.user_id', '=', 'users.id')
+            ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+            ->whereIn('roles.code', ScopeAuthorizationService::GLOBAL_ADMIN_ROLE_CODES)
+            ->where('users.is_active', true)
+            ->whereNull('users.deleted_at')
+            ->whereNull('user_roles.effective_to')
+            ->distinct()
+            ->get(['users.id', 'users.email']);
+
+        $notifyUserIds = [];
+        foreach ($globalAdmins as $ga) {
+            $notifyUserIds[] = (int) $ga->id;
+            $clean = strtolower(trim((string) $ga->email));
+            if ($clean !== '' && filter_var($clean, FILTER_VALIDATE_EMAIL)) {
+                $emails[] = $clean;
+            }
+        }
+
+        $manager = $this->intakeAuth->resolveManagerForIntake($intakeRow, $payload, $offer);
+        if (! empty($manager['user_id'])) {
+            $notifyUserIds[] = (int) $manager['user_id'];
+        }
+        if (! empty($manager['email']) && filter_var($manager['email'], FILTER_VALIDATE_EMAIL)) {
+            $emails[] = strtolower(trim((string) $manager['email']));
+        }
+
+        $emails = array_values(array_unique($emails));
+        $notifyUserIds = array_values(array_unique(array_filter($notifyUserIds)));
+
+        // Write in-app alerts so Global Admins, Global HR Admins, and Manager see instant notification on /approvals
+        if (Schema::hasTable('notification_logs') && $notifyUserIds !== []) {
+            try {
+                $now = now('UTC');
+                foreach ($notifyUserIds as $uid) {
+                    DB::table('notification_logs')->insert([
+                        'uuid' => (string) Str::uuid(),
+                        'recipient_user_id' => $uid,
+                        'template_code' => 'onboarding_packet_submitted',
+                        'channel' => 'in_app',
+                        'title' => substr("[{$intakeRef}] Onboarding Packet Ready for Review — {$candidateName}", 0, 255),
+                        'body' => "Candidate {$candidateName} submitted onboarding packet {$intakeRef}" . ($offerNumber !== '' ? " (Offer {$offerNumber})" : '') . '. Review & approve in Unified Approvals Inbox (/approvals) or Recruitment.',
+                        'data_payload' => (string) json_encode([
+                            'intake_uuid' => (string) $intakeRow->uuid,
+                            'intake_number' => $intakeRef,
+                        ]),
+                        'sent_at' => $now,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
+            } catch (Throwable) {
+                // Never block candidate intake submission
+            }
+        }
+
         if ($emails === []) {
             return;
         }
 
         try {
             app(RuntimeMailerService::class)->configureFromSettings();
-            $intakeUuid = (string) DB::table('offer_onboarding_intakes')->where('id', $intakeId)->value('uuid');
-            $reviewUrl = $intakeUuid !== '' ? url('/recruitment?intake=' . $intakeUuid) : url('/recruitment');
+            $reviewUrl = url('/approvals');
             $tpl = app(\App\Domains\Administration\Services\EmailTemplateService::class)->render('intake_ready_for_review', [
-                'candidate_name' => (string) ($payload['full_legal_name'] ?? ''),
-                'offer_number' => (string) ($offer['offer_number'] ?? ''),
+                'candidate_name' => $candidateName,
+                'offer_number' => $offerNumber !== '' ? "{$offerNumber} ({$intakeRef})" : $intakeRef,
                 'review_url' => $reviewUrl,
             ]);
             Mail::raw(

@@ -120,21 +120,21 @@ class EssChangeRequestController extends Controller
         return redirect()->back()->with('success', $isOwnerPending && ! $isHrAdmin ? 'Your pending ESS request has been withdrawn.' : 'ESS change request deleted.');
     }
 
-    private function canReviewRequest(User $user, object $reqRow, object $emp): bool
+    public function canReviewRequest(User $user, object $reqRow, object $emp): bool
     {
         if ($this->scopeService->hasGlobalScope($user)) {
             return true;
         }
 
-        if ($this->userHasPermission($user, 'employee.update')) {
-            return $this->scopeService->canAccessLegalEntity($user, (int) $emp->legal_entity_id);
+        if ($this->userHasPermission($user, 'employee.update') && $this->scopeService->canAccessLegalEntity($user, (int) $emp->legal_entity_id)) {
+            return true;
         }
 
         if ((int) ($reqRow->manager_user_id ?? 0) === (int) $user->id) {
             return true;
         }
 
-        $managedIds = $this->scopeService->managedEmploymentIds($user);
+        $managedIds = $this->scopeService->managedEmploymentIdsWithDelegations($user);
 
         return in_array((int) $emp->id, $managedIds, true);
     }
@@ -145,6 +145,7 @@ class EssChangeRequestController extends Controller
             ->join('role_permissions', 'role_permissions.role_id', '=', 'user_roles.role_id')
             ->join('permissions', 'permissions.id', '=', 'role_permissions.permission_id')
             ->where('user_roles.user_id', $user->id)
+            ->whereNull('user_roles.effective_to')
             ->where('permissions.code', $permissionCode)
             ->exists();
     }

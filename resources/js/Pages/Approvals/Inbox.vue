@@ -5,6 +5,9 @@ import AppLayout from "@/Layouts/AppLayout.vue";
 import EssChangeRequestsCard, {
     type EssChangeRequestItem,
 } from "@/components/Approvals/EssChangeRequestsCard.vue";
+import OnboardingIntakesApprovalCard, {
+    type OnboardingIntakeApprovalRow,
+} from "@/components/Approvals/OnboardingIntakesApprovalCard.vue";
 import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import {
     Card,
@@ -30,6 +33,8 @@ defineProps<{
     directReportsCount?: number | null;
     essFilters?: { ess_status?: string; ess_q?: string };
     essChangeRequests?: Paginated<EssChangeRequestItem> | null;
+    intakeFilters?: { intake_status?: string; intake_q?: string };
+    pendingOnboardingIntakes?: Paginated<OnboardingIntakeApprovalRow> | null;
     instances: Paginated<{
         id: number;
         uuid: string;
@@ -94,7 +99,7 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                     <p class="text-sm text-slate-500">
                         {{
                             isHrOrGlobalApprover
-                                ? "Entity & Global HR approval queue across ESS profile/bank changes, leave, expense, and lifecycle workflows."
+                                ? "Entity & Global HR approval queue across ESS changes, onboarding packets, leave, expense, and lifecycle workflows."
                                 : `Direct-Report Manager Queue (${directReportsCount ?? 0} assigned direct report(s) + active delegations).`
                         }}
                     </p>
@@ -107,6 +112,13 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                 :ess-change-requests="essChangeRequests"
                 :ess-filters="essFilters"
                 :is-hr-or-global-approver="isHrOrGlobalApprover"
+            />
+
+            <!-- Dedicated Onboarding Packet Review & Approval Queue -->
+            <OnboardingIntakesApprovalCard
+                v-if="pendingOnboardingIntakes"
+                :pending-onboarding-intakes="pendingOnboardingIntakes"
+                :intake-filters="intakeFilters"
             />
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 min-w-0">

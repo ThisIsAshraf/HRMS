@@ -1,0 +1,325 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { Link, router } from "@inertiajs/vue3";
+import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from "@/components/ui/card";
+
+export interface OnboardingIntakeApprovalRow {
+    id: number;
+    uuid: string;
+    intake_number: string;
+    offer_uuid: string;
+    status: string;
+    revision_count: number;
+    hr_remarks: string | null;
+    submitted_at: string | null;
+    reviewed_at: string | null;
+    full_legal_name: string;
+    personal_email: string;
+    phone: string;
+    address: string;
+    id_type: string;
+    id_number: string;
+    bank_name: string;
+    account_holder_name: string;
+    masked_account_number: string;
+    routing_swift: string;
+    file_count: number;
+    files: Array<{
+        uuid: string;
+        file_category: string;
+        original_name: string;
+        preview_url: string;
+        download_url: string;
+    }>;
+    employment_id: number | null;
+}
+
+interface Paginated<T> {
+    data: T[];
+    current_page: number;
+    last_page: number;
+    total: number;
+    links: Array<{ url: string | null; label: string; active: boolean }>;
+}
+
+const props = defineProps<{
+    pendingOnboardingIntakes: Paginated<OnboardingIntakeApprovalRow>;
+    intakeFilters?: { intake_status?: string; intake_q?: string };
+}>();
+
+const { formatDateTime } = useDateTimeFormat();
+
+const statusFilter = ref(
+    props.intakeFilters?.intake_status ?? "submitted_for_review",
+);
+const searchQuery = ref(props.intakeFilters?.intake_q ?? "");
+const remarksByUuid = ref<Record<string, string>>({});
+
+const applyFilter = (): void => {
+    router.get(
+        "/approvals",
+        {
+            intake_status: statusFilter.value,
+            intake_q: searchQuery.value,
+        },
+        { preserveState: true, preserveScroll: true, replace: true },
+    );
+};
+
+const approveIntake = (row: OnboardingIntakeApprovalRow): void => {
+    if (
+        !confirm(
+            `Approve onboarding packet ${row.intake_number} for ${row.full_legal_name} and commit details/attachments to HRMS?`,
+        )
+    ) {
+        return;
+    }
+    router.post(
+        `/recruitment/onboarding-intakes/${row.uuid}/approve`,
+        {},
+        { preserveScroll: true },
+    );
+};
+
+const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
+    const remarks = (remarksByUuid.value[row.uuid] || "").trim();
+    if (remarks.length < 3) {
+        alert("Please enter correction remarks (at least 3 characters) before sending back to the candidate.");
+        return;
+    }
+    router.post(
+        `/recruitment/onboarding-intakes/${row.uuid}/request-changes`,
+        { hr_remarks: remarks },
+        { preserveScroll: true },
+    );
+};
+</script>
+
+<template>
+    <Card class="border-slate-300">
+        <CardHeader class="pb-3 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <CardTitle class="text-base">
+                        Onboarding Packet Submissions ({{
+                            pendingOnboardingIntakes.total
+                        }})
+                    </CardTitle>
+                    <CardDescription class="text-xs">
+                        New-hire onboarding packets &amp; document uploads reviewable by Global Admin, Global HR Admin, and the employee's Reporting Manager.
+                    </CardDescription>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <select
+                        v-model="statusFilter"
+                        class="h-8 rounded-md border border-slate-300 px-2 bg-white"
+                        @change="applyFilter"
+                    >
+                        <option value="submitted_for_review">
+                            Ready for Review
+                        </option>
+                        <option value="changes_requested">
+                            Changes Requested
+                        </option>
+                        <option value="pending_candidate">
+                            Pending Candidate
+                        </option>
+                        <option value="approved">Approved</option>
+                        <option value="all">All Statuses</option>
+                    </select>
+                    <form class="flex gap-1.5" @submit.prevent="applyFilter">
+                        <Input
+                            v-model="searchQuery"
+                            placeholder="Search candidate or email..."
+                            class="h-8 w-52 text-xs"
+                        />
+                        <Button
+                            type="submit"
+                            size="sm"
+                            variant="outline"
+                            class="h-8"
+                        >
+                            Filter
+                        </Button>
+                    </form>
+                </div>
+            </div>
+        </CardHeader>
+
+        <CardContent class="space-y-3 text-xs">
+            <div
+                v-if="pendingOnboardingIntakes.data.length === 0"
+                class="p-5 text-center text-slate-500 rounded-lg border bg-slate-50"
+            >
+                No onboarding packet submissions match this filter.
+            </div>
+
+            <div
+                v-for="row in pendingOnboardingIntakes.data"
+                :key="row.uuid"
+                class="p-3.5 rounded-lg border space-y-2.5"
+                :class="
+                    row.status === 'submitted_for_review'
+                        ? 'bg-emerald-50/40 border-emerald-200'
+                        : 'bg-slate-50 border-slate-200'
+                "
+            >
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div class="space-y-0.5">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="outline" class="font-mono text-[10px]">
+                                {{ row.intake_number }}
+                            </Badge>
+                            <span class="font-semibold text-sm text-slate-900">
+                                {{ row.full_legal_name || "Unnamed Candidate" }}
+                            </span>
+                            <span
+                                v-if="row.personal_email"
+                                class="text-slate-500"
+                            >
+                                · {{ row.personal_email }}
+                            </span>
+                        </div>
+                        <p class="text-slate-600">
+                            <span v-if="row.phone">Phone: {{ row.phone }}</span>
+                            <span v-if="row.submitted_at" class="ml-2 text-slate-400">
+                                Submitted {{ formatDateTime(row.submitted_at) }}
+                            </span>
+                        </p>
+                    </div>
+                    <Badge
+                        :variant="
+                            row.status === 'approved'
+                                ? 'default'
+                                : row.status === 'changes_requested'
+                                  ? 'destructive'
+                                  : 'secondary'
+                        "
+                    >
+                        {{ row.status.replace(/_/g, " ") }}
+                    </Badge>
+                </div>
+
+                <div
+                    class="rounded-md border bg-white p-2.5 grid grid-cols-1 md:grid-cols-2 gap-1.5 text-[11px]"
+                >
+                    <div v-if="row.address">
+                        <span class="font-semibold text-slate-700">Address:</span>
+                        {{ row.address }}
+                    </div>
+                    <div v-if="row.id_number">
+                        <span class="font-semibold text-slate-700">
+                            Govt ID ({{ (row.id_type || "ID").toUpperCase() }}):
+                        </span>
+                        <span class="font-mono">{{ row.id_number }}</span>
+                    </div>
+                    <div v-if="row.bank_name">
+                        <span class="font-semibold text-slate-700">Bank:</span>
+                        {{ row.bank_name }} ·
+                        <span class="font-mono">{{
+                            row.masked_account_number
+                        }}</span>
+                        <span v-if="row.routing_swift">
+                            ({{ row.routing_swift }})
+                        </span>
+                    </div>
+                    <div v-if="row.files && row.files.length > 0">
+                        <span class="font-semibold text-slate-700">
+                            Attachments ({{ row.files.length }}):
+                        </span>
+                        <span
+                            v-for="f in row.files"
+                            :key="f.uuid"
+                            class="inline-flex items-center gap-1 ml-2"
+                        >
+                            <a
+                                :href="f.preview_url"
+                                target="_blank"
+                                rel="noopener"
+                                class="text-blue-700 hover:underline"
+                            >
+                                {{ f.file_category }}
+                            </a>
+                            <a
+                                :href="f.download_url"
+                                class="text-slate-500 hover:underline"
+                                >(dl)</a
+                            >
+                        </span>
+                    </div>
+                </div>
+
+                <div
+                    v-if="row.status !== 'approved'"
+                    class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1"
+                >
+                    <Input
+                        v-model="remarksByUuid[row.uuid]"
+                        placeholder="Correction remarks if requesting candidate changes..."
+                        class="h-8 text-xs bg-white flex-1"
+                    />
+                    <div class="flex items-center gap-2 shrink-0">
+                        <Button size="sm" @click="approveIntake(row)">
+                            Approve &amp; Commit
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            @click="requestChanges(row)"
+                        >
+                            Request Changes
+                        </Button>
+                    </div>
+                </div>
+
+                <p
+                    v-if="row.hr_remarks"
+                    class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5"
+                >
+                    Last Remarks: {{ row.hr_remarks }}
+                </p>
+            </div>
+
+            <div
+                v-if="pendingOnboardingIntakes.last_page > 1"
+                class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-slate-600"
+            >
+                <span>
+                    Page {{ pendingOnboardingIntakes.current_page }} of
+                    {{ pendingOnboardingIntakes.last_page }} ({{
+                        pendingOnboardingIntakes.total
+                    }}
+                    total)
+                </span>
+                <div class="flex flex-wrap gap-1">
+                    <template
+                        v-for="(lnk, i) in pendingOnboardingIntakes.links"
+                        :key="i"
+                    >
+                        <Link
+                            v-if="lnk.url"
+                            :href="lnk.url"
+                            class="px-2.5 py-1 rounded border"
+                            :class="
+                                lnk.active
+                                    ? 'bg-slate-900 text-white'
+                                    : 'bg-white text-slate-700 hover:bg-slate-100'
+                            "
+                            v-html="lnk.label"
+                        />
+                    </template>
+                </div>
+            </div>
+        </CardContent>
+    </Card>
+</template>

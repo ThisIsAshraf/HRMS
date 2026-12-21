@@ -6,10 +6,11 @@ namespace App\Http\Controllers\Administration;
 
 use App\Domains\Administration\Models\CustomFieldDefinition;
 use App\Domains\Administration\Models\CustomFieldOption;
-use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\EssChangeRequestService;
+use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
+use App\Domains\Recruitment\Services\OfferOnboardingIntakeService;
 use App\Domains\Workflow\Models\Workflow;
 use App\Domains\Workflow\Models\WorkflowCondition;
 use App\Domains\Workflow\Models\WorkflowInstance;
@@ -215,26 +216,29 @@ class WorkflowAndConfigController extends Controller
         $perPage = $this->settingsService->perPage();
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
 
-        // Distinguish Entity/Global HR Admins from Direct-Report Line/Department Managers
+        // Distinguish Global/Entity HR Approvers from Direct-Report Line/Department Managers
         $isHrOrGlobalApprover = $this->scopeService->hasGlobalScope($user)
             || $this->userHasAnyPermission($user, [
                 'employee.update',
                 'workflows.manage',
                 'payroll.approve',
                 'expenses.approve.finance',
+                'recruitment.manage',
             ]);
 
-        $managedEmploymentIds = $isHrOrGlobalApprover ? null : $this->resolveManagedEmploymentIds($user);
-        $managedUserIds = $isHrOrGlobalApprover
-            ? null
-            : ($managedEmploymentIds !== []
-                ? DB::table('employments')
+        // Always compute direct/delegated reports for non-global users so cross-border HR+Managers never lose their own reports
+        $directManagedEmploymentIds = $allowedEntityIds === null
+            ? []
+            : $this->scopeService->managedEmploymentIdsWithDelegations($user);
+
+        $managedUserIds = $directManagedEmploymentIds !== []
+            ? DB::table('employments')
                 ->join('users', 'users.person_id', '=', 'employments.person_id')
-                ->whereIn('employments.id', $managedEmploymentIds)
+                ->whereIn('employments.id', $directManagedEmploymentIds)
                 ->pluck('users.id')
-                ->map(static fn($id): int => (int) $id)
+                ->map(static fn ($id): int => (int) $id)
                 ->all()
-                : []);
+            : [];
 
         $instancesQuery = DB::table('workflow_instances')
             ->join('workflow_versions', 'workflow_versions.id', '=', 'workflow_instances.workflow_version_id')
@@ -248,10 +252,14 @@ class WorkflowAndConfigController extends Controller
 
         if ($isHrOrGlobalApprover) {
             if ($allowedEntityIds !== null && Schema::hasColumn('workflow_instances', 'legal_entity_id')) {
-                $instancesQuery->whereIn('workflow_instances.legal_entity_id', $allowedEntityIds);
+                $instancesQuery->where(static function ($q) use ($allowedEntityIds, $managedUserIds): void {
+                    $q->whereIn('workflow_instances.legal_entity_id', $allowedEntityIds !== [] ? $allowedEntityIds : [0]);
+                    if ($managedUserIds !== []) {
+                        $q->orWhereIn('workflow_instances.initiated_by_user_id', $managedUserIds);
+                    }
+                });
             }
         } else {
-            // Line/Department Managers only see workflow instances initiated by their direct reports
             $instancesQuery->whereIn('workflow_instances.initiated_by_user_id', $managedUserIds !== [] ? $managedUserIds : [0]);
         }
 
@@ -277,8 +285,15 @@ class WorkflowAndConfigController extends Controller
             ->join('employments', 'employments.id', '=', 'leave_requests.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
             ->join('leave_types', 'leave_types.id', '=', 'leave_requests.leave_type_id')
-            ->when($isHrOrGlobalApprover && $allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-            ->when(! $isHrOrGlobalApprover, fn($q) => $q->whereIn('leave_requests.employment_id', $managedEmploymentIds !== [] ? $managedEmploymentIds : [0]))
+            ->when($isHrOrGlobalApprover && $allowedEntityIds !== null, static function ($q) use ($allowedEntityIds, $directManagedEmploymentIds): void {
+                $q->where(static function ($sub) use ($allowedEntityIds, $directManagedEmploymentIds): void {
+                    $sub->whereIn('employments.legal_entity_id', $allowedEntityIds !== [] ? $allowedEntityIds : [0]);
+                    if ($directManagedEmploymentIds !== []) {
+                        $sub->orWhereIn('leave_requests.employment_id', $directManagedEmploymentIds);
+                    }
+                });
+            })
+            ->when(! $isHrOrGlobalApprover, fn ($q) => $q->whereIn('leave_requests.employment_id', $directManagedEmploymentIds !== [] ? $directManagedEmploymentIds : [0]))
             ->where('leave_requests.status', 'pending')
             ->select([
                 'leave_requests.uuid',
@@ -297,8 +312,15 @@ class WorkflowAndConfigController extends Controller
         $pendingExpenses = DB::table('expense_claims')
             ->join('employments', 'employments.id', '=', 'expense_claims.employment_id')
             ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->when($isHrOrGlobalApprover && $allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-            ->when(! $isHrOrGlobalApprover, fn($q) => $q->whereIn('expense_claims.employment_id', $managedEmploymentIds !== [] ? $managedEmploymentIds : [0]))
+            ->when($isHrOrGlobalApprover && $allowedEntityIds !== null, static function ($q) use ($allowedEntityIds, $directManagedEmploymentIds): void {
+                $q->where(static function ($sub) use ($allowedEntityIds, $directManagedEmploymentIds): void {
+                    $sub->whereIn('employments.legal_entity_id', $allowedEntityIds !== [] ? $allowedEntityIds : [0]);
+                    if ($directManagedEmploymentIds !== []) {
+                        $sub->orWhereIn('expense_claims.employment_id', $directManagedEmploymentIds);
+                    }
+                });
+            })
+            ->when(! $isHrOrGlobalApprover, fn ($q) => $q->whereIn('expense_claims.employment_id', $directManagedEmploymentIds !== [] ? $directManagedEmploymentIds : [0]))
             ->where('expense_claims.status', 'submitted')
             ->select([
                 'expense_claims.uuid',
@@ -329,12 +351,20 @@ class WorkflowAndConfigController extends Controller
                 ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
                 ->leftJoin('users as reviewer', 'reviewer.id', '=', 'ecr.reviewed_by_user_id')
                 ->whereNull('employments.deleted_at')
-                ->when($isHrOrGlobalApprover && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
-                ->when(! $isHrOrGlobalApprover, static function ($q) use ($user, $managedEmploymentIds): void {
-                    $q->where(static function ($sub) use ($user, $managedEmploymentIds): void {
+                ->when($isHrOrGlobalApprover && $allowedEntityIds !== null, static function ($q) use ($allowedEntityIds, $user, $directManagedEmploymentIds): void {
+                    $q->where(static function ($sub) use ($allowedEntityIds, $user, $directManagedEmploymentIds): void {
+                        $sub->whereIn('employments.legal_entity_id', $allowedEntityIds !== [] ? $allowedEntityIds : [0])
+                            ->orWhere('ecr.manager_user_id', $user->id);
+                        if ($directManagedEmploymentIds !== []) {
+                            $sub->orWhereIn('ecr.employment_id', $directManagedEmploymentIds);
+                        }
+                    });
+                })
+                ->when(! $isHrOrGlobalApprover, static function ($q) use ($user, $directManagedEmploymentIds): void {
+                    $q->where(static function ($sub) use ($user, $directManagedEmploymentIds): void {
                         $sub->where('ecr.manager_user_id', $user->id);
-                        if ($managedEmploymentIds !== null && $managedEmploymentIds !== []) {
-                            $sub->orWhereIn('ecr.employment_id', $managedEmploymentIds);
+                        if ($directManagedEmploymentIds !== []) {
+                            $sub->orWhereIn('ecr.employment_id', $directManagedEmploymentIds);
                         }
                     });
                 })
@@ -365,14 +395,25 @@ class WorkflowAndConfigController extends Controller
                 ->through(static fn ($row): array => $essService->formatRequestForUi($row))
             : null;
 
+        $intakeStatusFilter = (string) $request->query('intake_status', 'submitted_for_review');
+        $intakeSearch = trim((string) $request->query('intake_q', ''));
+        $pendingOnboardingIntakes = Schema::hasTable('offer_onboarding_intakes')
+            ? app(OfferOnboardingIntakeService::class)->paginateForApprovalsInbox($user, $intakeSearch, $intakeStatusFilter)
+            : null;
+
         return Inertia::render('Approvals/Inbox', [
+            'isHrOrGlobalApprover' => $isHrOrGlobalApprover,
+            'directReportsCount' => $isHrOrGlobalApprover ? null : count($directManagedEmploymentIds),
             'essFilters' => [
                 'ess_status' => $essStatusFilter,
                 'ess_q' => $essSearch,
             ],
             'essChangeRequests' => $essChangeRequests,
-            'isHrOrGlobalApprover' => $isHrOrGlobalApprover,
-            'directReportsCount' => $managedEmploymentIds !== null ? count($managedEmploymentIds) : null,
+            'intakeFilters' => [
+                'intake_status' => $intakeStatusFilter,
+                'intake_q' => $intakeSearch,
+            ],
+            'pendingOnboardingIntakes' => $pendingOnboardingIntakes,
             'instances' => $instances,
             'pendingLeaves' => $pendingLeaves,
             'pendingExpenses' => $pendingExpenses,
@@ -402,14 +443,14 @@ class WorkflowAndConfigController extends Controller
             ]);
 
         if (! $isHrOrGlobalApprover) {
-            $managedEmploymentIds = $this->resolveManagedEmploymentIds($user);
+            $managedEmploymentIds = $this->scopeService->managedEmploymentIdsWithDelegations($user);
             $managedUserIds = $managedEmploymentIds !== []
                 ? DB::table('employments')
-                ->join('users', 'users.person_id', '=', 'employments.person_id')
-                ->whereIn('employments.id', $managedEmploymentIds)
-                ->pluck('users.id')
-                ->map(static fn($id): int => (int) $id)
-                ->all()
+                    ->join('users', 'users.person_id', '=', 'employments.person_id')
+                    ->whereIn('employments.id', $managedEmploymentIds)
+                    ->pluck('users.id')
+                    ->map(static fn ($id): int => (int) $id)
+                    ->all()
                 : [];
             abort_unless(in_array((int) $instance->initiated_by_user_id, $managedUserIds, true), 403, 'You can only action approval workflows for your direct reports.');
         }
@@ -525,7 +566,7 @@ class WorkflowAndConfigController extends Controller
             return true;
         }
 
-        return $this->userHasAnyPermission($user, [
+        if ($this->userHasAnyPermission($user, [
             'leave.approve',
             'attendance.approve',
             'expenses.approve.manager',
@@ -533,7 +574,12 @@ class WorkflowAndConfigController extends Controller
             'payroll.approve',
             'workflows.manage',
             'employee.update',
-        ]);
+            'recruitment.manage',
+        ])) {
+            return true;
+        }
+
+        return $this->scopeService->managedEmploymentIdsWithDelegations($user) !== [];
     }
 
     private function userHasAnyPermission(User $user, array $permissionCodes): bool
@@ -542,60 +588,8 @@ class WorkflowAndConfigController extends Controller
             ->join('role_permissions', 'role_permissions.role_id', '=', 'user_roles.role_id')
             ->join('permissions', 'permissions.id', '=', 'role_permissions.permission_id')
             ->where('user_roles.user_id', $user->id)
+            ->whereNull('user_roles.effective_to')
             ->whereIn('permissions.code', $permissionCodes)
             ->exists();
-    }
-
-    /**
-     * Resolve all employment IDs reporting directly to this manager (or delegated to this manager today).
-     *
-     * @return list<int>
-     */
-    private function resolveManagedEmploymentIds(User $user): array
-    {
-        $today = now('UTC')->toDateString();
-
-        $delegatorUserIds = DB::table('approval_delegations')
-            ->where('delegatee_user_id', $user->id)
-            ->where('is_active', true)
-            ->whereDate('start_date', '<=', $today)
-            ->whereDate('end_date', '>=', $today)
-            ->pluck('delegator_user_id')
-            ->map(static fn($id): int => (int) $id)
-            ->all();
-
-        $managerUserIds = array_values(array_unique([$user->id, ...$delegatorUserIds]));
-        $managerPersonIds = DB::table('users')
-            ->whereIn('id', $managerUserIds)
-            ->whereNotNull('person_id')
-            ->pluck('person_id')
-            ->map(static fn($id): int => (int) $id)
-            ->all();
-
-        if ($managerPersonIds === []) {
-            return [];
-        }
-
-        $managerEmploymentIds = DB::table('employments')
-            ->whereIn('person_id', $managerPersonIds)
-            ->whereNull('deleted_at')
-            ->pluck('id')
-            ->map(static fn($id): int => (int) $id)
-            ->all();
-
-        if ($managerEmploymentIds === []) {
-            return [];
-        }
-
-        return DB::table('assignment_managers')
-            ->join('employee_assignments', 'employee_assignments.id', '=', 'assignment_managers.employee_assignment_id')
-            ->whereIn('assignment_managers.manager_employment_id', $managerEmploymentIds)
-            ->whereNull('assignment_managers.effective_to')
-            ->whereNull('employee_assignments.effective_to')
-            ->pluck('employee_assignments.employment_id')
-            ->map(static fn($id): int => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
     }
 }

@@ -9,12 +9,44 @@ use Illuminate\Support\Facades\DB;
 
 class ScopeAuthorizationService
 {
+    /** @var list<string> */
+    public const GLOBAL_ADMIN_ROLE_CODES = [
+        'global_super_admin',
+        'global_hr_admin',
+    ];
+
     public function __construct(
         private readonly SecurityAuditService $securityAudit,
     ) {}
 
+    public function isGlobalAdminRoleCode(?string $roleCode): bool
+    {
+        return $roleCode !== null && in_array(strtolower(trim($roleCode)), self::GLOBAL_ADMIN_ROLE_CODES, true);
+    }
+
+    public function isGlobalAdminRoleId(int $roleId): bool
+    {
+        $code = DB::table('roles')->where('id', $roleId)->value('code');
+
+        return $this->isGlobalAdminRoleCode(is_string($code) ? $code : null);
+    }
+
+    public function hasGlobalAdminRole(User $user): bool
+    {
+        return DB::table('user_roles')
+            ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+            ->where('user_roles.user_id', $user->id)
+            ->whereNull('user_roles.effective_to')
+            ->whereIn('roles.code', self::GLOBAL_ADMIN_ROLE_CODES)
+            ->exists();
+    }
+
     public function hasGlobalScope(User $user): bool
     {
+        if ($this->hasGlobalAdminRole($user)) {
+            return true;
+        }
+
         return $user->scopeAssignments()
             ->where('scope_type', 'global')
             ->exists();
@@ -23,7 +55,7 @@ class ScopeAuthorizationService
     /**
      * Resolve all legal_entity_ids this user is authorized to access.
      *
-     * @return array<int, int>|null NULL indicates unrestricted global access
+     * @return array<int, int>|null NULL indicates unrestricted global access across all current and future legal entities
      */
     public function allowedLegalEntityIds(User $user): ?array
     {
@@ -102,7 +134,8 @@ class ScopeAuthorizationService
         return DB::table('user_roles')
             ->join('roles', 'roles.id', '=', 'user_roles.role_id')
             ->where('user_roles.user_id', $user->id)
-            ->whereIn('roles.code', ['manager', 'department_manager'])
+            ->whereNull('user_roles.effective_to')
+            ->whereIn('roles.code', ['manager', 'department_manager', 'reporting_manager'])
             ->exists();
     }
 
@@ -140,6 +173,74 @@ class ScopeAuthorizationService
                 ->where('employee_assignments.is_primary', true)
                 ->pluck('employee_assignments.employment_id')
                 ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->all();
+
+            $nextFrontier = [];
+            foreach ($directIds as $empId) {
+                if (! in_array($empId, $allManaged, true) && ! in_array($empId, $rootEmpIds, true)) {
+                    $allManaged[] = $empId;
+                    $nextFrontier[] = $empId;
+                }
+            }
+            $frontier = $nextFrontier;
+        }
+
+        return $allManaged;
+    }
+
+    /**
+     * Resolve all employment IDs managed directly or via active out-of-office approval delegations today.
+     *
+     * @return array<int, int>
+     */
+    public function managedEmploymentIdsWithDelegations(User $user): array
+    {
+        $today = now('UTC')->toDateString();
+
+        $delegatorUserIds = DB::table('approval_delegations')
+            ->where('delegatee_user_id', $user->id)
+            ->where('is_active', true)
+            ->whereDate('start_date', '<=', $today)
+            ->whereDate('end_date', '>=', $today)
+            ->pluck('delegator_user_id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        $managerUserIds = array_values(array_unique([$user->id, ...$delegatorUserIds]));
+        $managerPersonIds = DB::table('users')
+            ->whereIn('id', $managerUserIds)
+            ->whereNotNull('person_id')
+            ->pluck('person_id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        if ($managerPersonIds === []) {
+            return [];
+        }
+
+        $rootEmpIds = DB::table('employments')
+            ->whereIn('person_id', $managerPersonIds)
+            ->whereNull('deleted_at')
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        if ($rootEmpIds === []) {
+            return [];
+        }
+
+        $allManaged = [];
+        $frontier = $rootEmpIds;
+
+        while ($frontier !== []) {
+            $directIds = DB::table('assignment_managers')
+                ->join('employee_assignments', 'employee_assignments.id', '=', 'assignment_managers.employee_assignment_id')
+                ->whereIn('assignment_managers.manager_employment_id', $frontier)
+                ->whereNull('assignment_managers.effective_to')
+                ->whereNull('employee_assignments.effective_to')
+                ->pluck('employee_assignments.employment_id')
+                ->map(static fn ($id): int => (int) $id)
                 ->unique()
                 ->all();
 
