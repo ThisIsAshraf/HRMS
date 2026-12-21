@@ -36,7 +36,6 @@ watch(configuredPerPage, (val) => {
     }
 });
 
-// Generate next prefixed contract number following Site Settings org_prefix (e.g. NSG-CTR-001)
 const suggestedContractNumber = computed(() => {
     const nextSeq = (props.contracts?.length ?? 0) + 1;
     return `${orgPrefix.value}-CTR-${String(nextSeq).padStart(3, "0")}`;
@@ -70,10 +69,22 @@ const editContractForm = useForm({
     status: "active",
 });
 
+// Inline Manager Type Edit state
+const editingMgrId = ref<number | null>(null);
+const editMgrForm = useForm({
+    manager_type: "primary",
+});
+
 const normalizeContractTypeCode = (labelOrCode: string): string => {
     const v = (labelOrCode || "").trim().toLowerCase().replace(/\s+/g, "_");
     if (["permanent", "fixed_term", "probationary"].includes(v)) return v;
     return "permanent";
+};
+
+const normalizeManagerTypeCode = (labelOrCode: string): string => {
+    const v = (labelOrCode || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (["primary", "dotted_line", "functional"].includes(v)) return v;
+    return "primary";
 };
 
 const startEditContract = (c: any) => {
@@ -91,6 +102,20 @@ const submitEditContract = (id: number) => {
         preserveScroll: true,
         onSuccess: () => {
             editingContractId.value = null;
+        },
+    });
+};
+
+const startEditManager = (m: any) => {
+    editingMgrId.value = m.id;
+    editMgrForm.manager_type = normalizeManagerTypeCode(m.manager_type);
+};
+
+const submitEditManager = (id: number) => {
+    editMgrForm.patch(`/employees/${props.employmentUuid}/managers/${id}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            editingMgrId.value = null;
         },
     });
 };
@@ -256,7 +281,6 @@ const deleteManager = (id: number) => {
                             </div>
                         </div>
 
-                        <!-- Inline Edit Contract Form -->
                         <form
                             v-if="editingContractId === c.id"
                             class="p-2.5 rounded-md bg-white border border-slate-200 space-y-2"
@@ -399,22 +423,50 @@ const deleteManager = (id: number) => {
                     <div
                         v-for="m in pagedManagers"
                         :key="m.id"
-                        class="px-3 py-2.5 rounded-lg bg-slate-50/80 border border-slate-200 flex items-center justify-between gap-2"
+                        class="p-2.5 rounded-lg bg-slate-50/80 border border-slate-200 space-y-2"
                     >
-                        <span>
-                            <strong>{{ m.first_name }} {{ m.last_name }}</strong>
-                            <span class="text-slate-500 ml-1">({{ m.employee_number }})</span>
-                        </span>
-                        <div class="flex items-center gap-1.5 shrink-0">
-                            <Badge variant="outline">{{ m.manager_type }}</Badge>
-                            <button
-                                type="button"
-                                class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50"
-                                @click="deleteManager(m.id)"
-                            >
-                                Delete
-                            </button>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                                <strong>{{ m.first_name }} {{ m.last_name }}</strong>
+                                <span class="text-slate-500 ml-1">({{ m.employee_number }})</span>
+                            </span>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <Badge variant="outline">{{ m.manager_type }}</Badge>
+                                <button
+                                    type="button"
+                                    class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                                    @click="startEditManager(m)"
+                                >
+                                    Edit
+                                </button>
+                                <button
+                                    type="button"
+                                    class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                                    @click="deleteManager(m.id)"
+                                >
+                                    Delete
+                                </button>
+                            </div>
                         </div>
+
+                        <form
+                            v-if="editingMgrId === m.id"
+                            class="flex flex-wrap items-center gap-2 p-2 rounded-md bg-white border border-slate-200"
+                            @submit.prevent="submitEditManager(m.id)"
+                        >
+                            <select
+                                v-model="editMgrForm.manager_type"
+                                class="h-8 flex-1 min-w-[11rem] rounded-md border border-slate-300 px-2 text-xs bg-white"
+                            >
+                                <option value="primary">Primary Line Manager</option>
+                                <option value="dotted_line">Dotted-Line / Matrix</option>
+                                <option value="functional">Functional Lead</option>
+                            </select>
+                            <Button type="submit" size="sm" :disabled="editMgrForm.processing">Save</Button>
+                            <Button type="button" size="sm" variant="outline" @click="editingMgrId = null">
+                                Cancel
+                            </Button>
+                        </form>
                     </div>
 
                     <div

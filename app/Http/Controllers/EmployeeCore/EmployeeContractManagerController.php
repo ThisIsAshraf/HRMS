@@ -88,6 +88,47 @@ class EmployeeContractManagerController extends Controller
         return redirect()->back()->with('success', 'Employment contract deleted.');
     }
 
+    public function updateManager(Request $request, string $uuid, int $id): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employment = Employment::with('assignments')->where('uuid', $uuid)->firstOrFail();
+        $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
+
+        $validated = $request->validate([
+            'manager_type' => ['required', 'in:primary,dotted_line,functional'],
+        ]);
+
+        $assignmentIds = $employment->assignments->pluck('id')->all();
+        abort_if($assignmentIds === [], 404, 'No assignments found for this employee.');
+
+        $row = DB::table('assignment_managers')
+            ->where('id', $id)
+            ->whereIn('employee_assignment_id', $assignmentIds)
+            ->first();
+        abort_if($row === null, 404, 'Reporting manager assignment not found.');
+
+        $conflict = DB::table('assignment_managers')
+            ->where('employee_assignment_id', $row->employee_assignment_id)
+            ->where('manager_employment_id', $row->manager_employment_id)
+            ->where('reporting_type', $validated['manager_type'])
+            ->where('id', '!=', $id)
+            ->exists();
+
+        if ($conflict) {
+            DB::table('assignment_managers')->where('id', $id)->delete();
+        } else {
+            DB::table('assignment_managers')
+                ->where('id', $id)
+                ->update([
+                    'reporting_type' => $validated['manager_type'],
+                    'updated_at' => now('UTC'),
+                ]);
+        }
+
+        return redirect()->back()->with('success', 'Reporting manager type updated.');
+    }
+
     public function destroyManager(Request $request, string $uuid, int $id): RedirectResponse
     {
         /** @var User $user */

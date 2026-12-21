@@ -154,6 +154,7 @@ Route::middleware('auth')->group(function (): void {
     Route::patch('/employees/{uuid}/contracts/{id}', [EmployeeContractManagerController::class, 'updateContract'])->name('employees.contracts.update');
     Route::delete('/employees/{uuid}/contracts/{id}', [EmployeeContractManagerController::class, 'destroyContract'])->name('employees.contracts.destroy');
     Route::post('/employees/{uuid}/managers', [EmployeeController::class, 'assignManager'])->name('employees.managers.store');
+    Route::patch('/employees/{uuid}/managers/{id}', [EmployeeContractManagerController::class, 'updateManager'])->name('employees.managers.update');
     Route::delete('/employees/{uuid}/managers/{id}', [EmployeeContractManagerController::class, 'destroyManager'])->name('employees.managers.destroy');
     Route::post('/employees/{uuid}/split-payments', [EmployeeController::class, 'storeSplitPayment'])->name('employees.split-payments.store');
     Route::post('/employees/{uuid}/custom-fields', [EmployeeController::class, 'saveCustomFields'])->name('employees.custom-fields.store');
