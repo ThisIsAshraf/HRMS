@@ -44,6 +44,10 @@ const props = defineProps<{
     showEntitiesAndBulletins: boolean;
     defaultPerPage: number;
     selectedEntityId: number | null;
+    texts?: {
+        recent_hires_title?: string;
+        entities_card_title?: string;
+    };
     recentHires: RecentHireItem[];
     announcements: AnnouncementItem[];
     legalEntities: Array<{
@@ -79,7 +83,6 @@ const initialsFor = (name: string): string => {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
 
-// Left Card: Recent Hires Search & Pagination
 const hireSearch = ref("");
 const hirePage = ref(1);
 const hirePageSize = ref(Math.max(4, props.defaultPerPage || 6));
@@ -118,7 +121,6 @@ const hireRangeEnd = computed(() =>
     Math.min(filteredHires.value.length, hirePage.value * hirePageSize.value),
 );
 
-// Right Card: Tabbed Legal Entities & Corporate Bulletins (Both Paginated)
 const rightTab = ref<"entities" | "announcements">("entities");
 const entitySearch = ref("");
 const entityPage = ref(1);
@@ -201,9 +203,11 @@ watch(
                     <div>
                         <CardTitle class="text-base flex items-center gap-2">
                             <Users class="w-4 h-4 text-blue-700" />
-                            Recent Hires &amp; Workforce Directory ({{
-                                filteredHires.length
-                            }})
+                            {{
+                                texts?.recent_hires_title ||
+                                "Recent Hires & Workforce Directory"
+                            }}
+                            ({{ filteredHires.length }})
                         </CardTitle>
                         <CardDescription class="text-xs">
                             Click any employee to open their full 360° profile.
@@ -334,7 +338,10 @@ watch(
                     <div>
                         <CardTitle class="text-base flex items-center gap-2">
                             <Building2 class="w-4 h-4 text-emerald-700" />
-                            Registered Legal Entities &amp; Bulletins
+                            {{
+                                texts?.entities_card_title ||
+                                "Registered Legal Entities & Bulletins"
+                            }}
                         </CardTitle>
                         <CardDescription class="text-xs">
                             Isolated payroll, currency, timezone, and statutory
@@ -374,7 +381,6 @@ watch(
             </CardHeader>
 
             <CardContent class="space-y-3 text-xs">
-                <!-- Sub-tab A: Legal Entities Grid -->
                 <div v-if="rightTab === 'entities'" class="space-y-3">
                     <div v-if="legalEntities.length > 3" class="flex justify-end">
                         <Input
@@ -501,7 +507,6 @@ watch(
                     </div>
                 </div>
 
-                <!-- Sub-tab B: Paginated Corporate Bulletins -->
                 <div v-else class="space-y-2.5">
                     <div
                         v-if="pagedBulletins.length === 0"

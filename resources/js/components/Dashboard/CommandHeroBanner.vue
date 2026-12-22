@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Link, usePage } from "@inertiajs/vue3";
-import { Building2, Clock, Layers, Settings, ShieldCheck } from "@lucide/vue";
+import {
+    Building2,
+    Clock,
+    Globe,
+    Layers,
+    Settings,
+    ShieldCheck,
+} from "@lucide/vue";
 
 export interface QuickActionItem {
     code: string;
@@ -9,6 +16,13 @@ export interface QuickActionItem {
     description: string;
     href: string;
     accent: string;
+    is_active: boolean;
+}
+
+export interface WorldClockItem {
+    code: string;
+    label: string;
+    timezone: string;
     is_active: boolean;
 }
 
@@ -29,7 +43,31 @@ const props = defineProps<{
         dashboard_ref: string;
         hero_title: string;
         hero_subtitle: string;
-        theme_preset: "maroon" | "slate" | "emerald" | "ocean" | string;
+        theme_preset: string;
+        colors?: {
+            hero_start: string;
+            hero_via: string;
+            hero_end: string;
+            hero_text: string;
+            hero_accent: string;
+            chart_primary: string;
+            chart_secondary: string;
+        };
+        texts?: {
+            greeting_mode?: string;
+            custom_greeting?: string;
+            scope_badge_global?: string;
+            scope_badge_entity?: string;
+            filter_label?: string;
+            all_entities_label?: string;
+        };
+        clock?: {
+            timezone: string;
+            label: string;
+            format: "12h" | "24h" | string;
+            allow_switcher: boolean;
+        };
+        active_world_clocks?: WorldClockItem[];
         show_live_clock: boolean;
         show_entity_filter: boolean;
         widgets: Record<string, boolean>;
@@ -73,45 +111,211 @@ onBeforeUnmount(() => {
     if (timerId) clearInterval(timerId);
 });
 
-const greetingText = computed(() => {
-    const hr = nowTick.value.getHours();
-    const salutation =
-        hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
-    const firstName = String(authUser.value?.name || "Administrator").split(
-        " ",
-    )[0];
-    return `${salutation}, ${firstName}`;
+// Active Timezone Selection (defaults to Admin-configured primary clock timezone)
+const configuredPrimaryTz = computed(
+    () => props.config.clock?.timezone || "America/New_York",
+);
+const configuredPrimaryLabel = computed(
+    () =>
+        props.config.clock?.label ||
+        configuredPrimaryTz.value.split("/").pop()?.replace(/_/g, " ") ||
+        "UTC",
+);
+
+const activeClockTz = ref<string>(configuredPrimaryTz.value);
+const activeClockLabel = ref<string>(configuredPrimaryLabel.value);
+
+watch(
+    () => [configuredPrimaryTz.value, configuredPrimaryLabel.value],
+    ([newTz, newLbl]) => {
+        activeClockTz.value = String(newTz);
+        activeClockLabel.value = String(newLbl);
+    },
+);
+
+const selectableClocks = computed(() => {
+    const list: Array<{ code: string; label: string; timezone: string }> = [
+        {
+            code: "__primary__",
+            label: configuredPrimaryLabel.value,
+            timezone: configuredPrimaryTz.value,
+        },
+    ];
+    for (const wc of props.config.active_world_clocks ?? []) {
+        if (
+            !list.some(
+                (x) => x.timezone === wc.timezone && x.label === wc.label,
+            )
+        ) {
+            list.push({
+                code: wc.code,
+                label: wc.label,
+                timezone: wc.timezone,
+            });
+        }
+    }
+    return list;
 });
 
-const liveClockFormatted = computed(() =>
-    nowTick.value.toLocaleTimeString([], {
+const switchClockRegion = (item: { label: string; timezone: string }): void => {
+    if (props.config.clock?.allow_switcher === false) return;
+    activeClockTz.value = item.timezone;
+    activeClockLabel.value = item.label;
+};
+
+const formatZoneSnapshot = (
+    date: Date,
+    tz: string,
+    use24h: boolean,
+): { time: string; dateStr: string; offset: string; hour24: number } => {
+    const safeTz = (() => {
+        try {
+            Intl.DateTimeFormat("en-US", { timeZone: tz });
+            return tz;
+        } catch {
+            return "UTC";
+        }
+    })();
+
+    const timeStr = new Intl.DateTimeFormat("en-US", {
+        timeZone: safeTz,
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
-    }),
-);
+        hour12: !use24h,
+    }).format(date);
 
-const liveDateFormatted = computed(() =>
-    nowTick.value.toLocaleDateString([], {
+    const dateStr = new Intl.DateTimeFormat("en-US", {
+        timeZone: safeTz,
         weekday: "short",
         month: "short",
         day: "numeric",
         year: "numeric",
+    }).format(date);
+
+    let offset = safeTz === "UTC" ? "UTC" : "";
+    try {
+        const parts = new Intl.DateTimeFormat("en-US", {
+            timeZone: safeTz,
+            timeZoneName: "shortOffset",
+        }).formatToParts(date);
+        const rawOffset =
+            parts.find((p) => p.type === "timeZoneName")?.value || "";
+        offset = rawOffset === "GMT" ? "GMT+0" : rawOffset;
+    } catch {
+        offset = safeTz;
+    }
+
+    const hrParts = new Intl.DateTimeFormat("en-US", {
+        timeZone: safeTz,
+        hour: "numeric",
+        hourCycle: "h23",
+    }).formatToParts(date);
+    const hour24 = Number(
+        hrParts.find((p) => p.type === "hour")?.value ?? date.getUTCHours(),
+    );
+
+    return { time: timeStr, dateStr, offset, hour24 };
+};
+
+const is24Hour = computed(() => props.config.clock?.format === "24h");
+
+const primaryClockSnapshot = computed(() =>
+    formatZoneSnapshot(nowTick.value, activeClockTz.value, is24Hour.value),
+);
+
+const miniWorldClockSnapshots = computed(() =>
+    selectableClocks.value.map((c) => {
+        const snap = formatZoneSnapshot(
+            nowTick.value,
+            c.timezone,
+            is24Hour.value,
+        );
+        const shortTime = new Intl.DateTimeFormat("en-US", {
+            timeZone: (() => {
+                try {
+                    Intl.DateTimeFormat("en-US", { timeZone: c.timezone });
+                    return c.timezone;
+                } catch {
+                    return "UTC";
+                }
+            })(),
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: !is24Hour.value,
+        }).format(nowTick.value);
+
+        return {
+            ...c,
+            shortTime,
+            offset: snap.offset,
+            isSelected:
+                c.timezone === activeClockTz.value &&
+                c.label === activeClockLabel.value,
+        };
     }),
 );
 
-const bannerGradientClass = computed(() => {
-    switch (props.config.theme_preset) {
-        case "slate":
-            return "from-slate-900 via-slate-800 to-slate-950";
-        case "emerald":
-            return "from-emerald-950 via-emerald-900 to-slate-900";
-        case "ocean":
-            return "from-sky-950 via-blue-900 to-slate-900";
-        default:
-            return "from-[#650d1b] via-[#7f1d1d] to-slate-900";
+const greetingText = computed(() => {
+    const mode = props.config.texts?.greeting_mode ?? "auto";
+    if (mode === "none") return "";
+    const firstName = String(authUser.value?.name || "Administrator").split(
+        " ",
+    )[0];
+    if (mode === "custom") {
+        const custom = String(
+            props.config.texts?.custom_greeting || "Welcome back",
+        ).trim();
+        return `${custom}, ${firstName}`;
     }
+    const hr = primaryClockSnapshot.value.hour24;
+    const salutation =
+        hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+    return `${salutation}, ${firstName}`;
 });
+
+// Resolved Custom Color Palette & Contrast Detection
+const palette = computed(() => ({
+    hero_start: props.config.colors?.hero_start || "#650d1b",
+    hero_via: props.config.colors?.hero_via || "#7f1d1d",
+    hero_end: props.config.colors?.hero_end || "#0f172a",
+    hero_text: props.config.colors?.hero_text || "#ffffff",
+    hero_accent: props.config.colors?.hero_accent || "#fbbf24",
+}));
+
+const isLightText = computed(() => {
+    const hex = palette.value.hero_text.replace("#", "");
+    if (hex.length !== 6) return true;
+    const r = parseInt(hex.slice(0, 2), 16) / 255;
+    const g = parseInt(hex.slice(2, 4), 16) / 255;
+    const b = parseInt(hex.slice(4, 6), 16) / 255;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55;
+});
+
+const heroBannerStyle = computed(() => ({
+    background: `linear-gradient(135deg, ${palette.value.hero_start} 0%, ${palette.value.hero_via} 52%, ${palette.value.hero_end} 100%)`,
+    color: palette.value.hero_text,
+}));
+
+const glassSurfaceStyle = computed(() => ({
+    backgroundColor: isLightText.value
+        ? "rgba(255, 255, 255, 0.13)"
+        : "rgba(15, 23, 42, 0.08)",
+    borderColor: isLightText.value
+        ? "rgba(255, 255, 255, 0.22)"
+        : "rgba(15, 23, 42, 0.18)",
+    color: palette.value.hero_text,
+}));
+
+const clockCardStyle = computed(() => ({
+    backgroundColor: isLightText.value
+        ? "rgba(0, 0, 0, 0.26)"
+        : "rgba(255, 255, 255, 0.65)",
+    borderColor: isLightText.value
+        ? "rgba(255, 255, 255, 0.2)"
+        : "rgba(15, 23, 42, 0.18)",
+    color: palette.value.hero_text,
+}));
 
 const quickAccentClasses = (accent: string): string => {
     switch (accent) {
@@ -150,17 +354,15 @@ const quickDotClasses = (accent: string): string => {
 
 <template>
     <div class="space-y-4">
-        <!-- Executive Command Hero Banner -->
+        <!-- Executive Command Hero Banner (Custom Gradient, Text & Multi-Timezone Clock) -->
         <div
             v-if="config.widgets.show_hero_banner !== false"
-            class="relative overflow-hidden rounded-2xl border border-slate-800/20 bg-gradient-to-r text-white shadow-lg"
-            :class="bannerGradientClass"
+            class="relative overflow-hidden rounded-2xl border border-slate-800/15 shadow-lg transition-colors"
+            :style="heroBannerStyle"
         >
             <div
-                class="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/5 blur-2xl"
-            />
-            <div
-                class="pointer-events-none absolute right-24 bottom-0 h-32 w-32 rounded-full bg-amber-400/10 blur-xl"
+                class="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full opacity-15 blur-2xl"
+                :style="{ backgroundColor: palette.hero_accent }"
             />
 
             <div class="relative p-5 sm:p-6 space-y-5">
@@ -170,60 +372,141 @@ const quickDotClasses = (accent: string): string => {
                     <div class="space-y-1.5 max-w-3xl">
                         <div class="flex flex-wrap items-center gap-2 text-xs">
                             <span
-                                class="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold backdrop-blur-sm"
+                                class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold backdrop-blur-sm"
+                                :style="glassSurfaceStyle"
                             >
-                                <Layers class="w-3.5 h-3.5 text-amber-300" />
+                                <Layers
+                                    class="w-3.5 h-3.5"
+                                    :style="{ color: palette.hero_accent }"
+                                />
                                 {{ config.dashboard_ref }}
                             </span>
                             <span
-                                class="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 border border-emerald-300/30 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100"
+                                class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-sm"
+                                :style="glassSurfaceStyle"
                             >
-                                <ShieldCheck class="w-3.5 h-3.5" />
+                                <ShieldCheck
+                                    class="w-3.5 h-3.5"
+                                    :style="{ color: palette.hero_accent }"
+                                />
                                 {{
                                     authUser?.has_global_scope
-                                        ? "Global Multi-Country Scope"
-                                        : "Entity-Isolated Scope"
+                                        ? config.texts?.scope_badge_global ||
+                                          "Global Multi-Country Scope"
+                                        : config.texts?.scope_badge_entity ||
+                                          "Entity-Isolated Scope"
                                 }}
                             </span>
-                            <span class="text-white/75 text-xs">
+                            <span
+                                v-if="greetingText"
+                                class="opacity-85 text-xs font-medium"
+                            >
                                 · {{ greetingText }}
                             </span>
                         </div>
 
-                        <h1
-                            class="text-2xl sm:text-3xl font-bold tracking-tight text-white"
-                        >
+                        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">
                             {{ config.hero_title }}
                         </h1>
-                        <p class="text-xs sm:text-sm text-white/80">
+                        <p class="text-xs sm:text-sm opacity-85">
                             {{ config.hero_subtitle }}
                         </p>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-                        <div
-                            v-if="config.show_live_clock"
-                            class="rounded-xl bg-black/25 border border-white/15 px-3.5 py-2 text-right backdrop-blur-sm"
-                        >
+                    <!-- Right: Multi-Timezone Clock Widget + Customize Link -->
+                    <div
+                        class="flex flex-col sm:items-end gap-2 shrink-0"
+                    >
+                        <div class="flex flex-wrap items-center gap-2.5">
                             <div
-                                class="flex items-center justify-end gap-1.5 font-mono text-sm font-bold text-white"
+                                v-if="config.show_live_clock"
+                                class="rounded-xl border px-3.5 py-2 text-right backdrop-blur-sm min-w-[185px]"
+                                :style="clockCardStyle"
                             >
-                                <Clock class="w-3.5 h-3.5 text-amber-300" />
-                                {{ liveClockFormatted }}
+                                <div
+                                    class="flex items-center justify-end gap-1.5 text-[10px] font-semibold uppercase tracking-wide opacity-85"
+                                >
+                                    <Globe
+                                        class="w-3 h-3"
+                                        :style="{ color: palette.hero_accent }"
+                                    />
+                                    <span>{{ activeClockLabel }}</span>
+                                    <span
+                                        class="font-mono rounded px-1 py-0.2 text-[9px]"
+                                        :style="glassSurfaceStyle"
+                                    >
+                                        {{ primaryClockSnapshot.offset }}
+                                    </span>
+                                </div>
+                                <div
+                                    class="flex items-center justify-end gap-1.5 font-mono text-base font-bold mt-0.5"
+                                >
+                                    <Clock
+                                        class="w-3.5 h-3.5"
+                                        :style="{ color: palette.hero_accent }"
+                                    />
+                                    {{ primaryClockSnapshot.time }}
+                                </div>
+                                <p class="text-[11px] opacity-75">
+                                    {{ primaryClockSnapshot.dateStr }} ·
+                                    <span class="font-mono text-[10px]">{{
+                                        activeClockTz
+                                    }}</span>
+                                </p>
                             </div>
-                            <p class="text-[11px] text-white/70">
-                                {{ liveDateFormatted }}
-                            </p>
+
+                            <Link
+                                v-if="canManageSettings"
+                                href="/administration/settings?tab=command-dashboard"
+                                class="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition hover:opacity-90"
+                                :style="glassSurfaceStyle"
+                            >
+                                <Settings class="w-3.5 h-3.5" />
+                                Customize Dashboard
+                            </Link>
                         </div>
 
-                        <Link
-                            v-if="canManageSettings"
-                            href="/administration/settings?tab=command-dashboard"
-                            class="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 px-3.5 py-2.5 text-xs font-semibold text-white transition"
+                        <!-- World Clock Region Pills (Click to Switch Timezone on the Fly) -->
+                        <div
+                            v-if="
+                                config.show_live_clock &&
+                                miniWorldClockSnapshots.length > 1
+                            "
+                            class="flex flex-wrap items-center justify-end gap-1.5"
                         >
-                            <Settings class="w-3.5 h-3.5" />
-                            Customize Dashboard
-                        </Link>
+                            <button
+                                v-for="wc in miniWorldClockSnapshots"
+                                :key="wc.code"
+                                type="button"
+                                class="px-2 py-0.5 rounded-md border text-[10px] font-medium transition flex items-center gap-1"
+                                :class="
+                                    config.clock?.allow_switcher !== false
+                                        ? 'cursor-pointer'
+                                        : 'cursor-default'
+                                "
+                                :style="
+                                    wc.isSelected
+                                        ? {
+                                              backgroundColor:
+                                                  palette.hero_accent,
+                                              borderColor: palette.hero_accent,
+                                              color: '#0f172a',
+                                              fontWeight: '700',
+                                          }
+                                        : glassSurfaceStyle
+                                "
+                                :title="`Switch clock display to ${wc.label} (${wc.timezone})`"
+                                @click="switchClockRegion(wc)"
+                            >
+                                <span>{{ wc.label }}:</span>
+                                <span class="font-mono">{{
+                                    wc.shortTime
+                                }}</span>
+                                <span class="opacity-75 font-mono"
+                                    >({{ wc.offset }})</span
+                                >
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -232,32 +515,53 @@ const quickDotClasses = (accent: string): string => {
                     v-if="
                         config.show_entity_filter && legalEntities.length > 0
                     "
-                    class="pt-3 border-t border-white/15 flex flex-wrap items-center gap-2"
+                    class="pt-3 border-t flex flex-wrap items-center gap-2"
+                    :style="{
+                        borderColor: isLightText
+                            ? 'rgba(255,255,255,0.16)'
+                            : 'rgba(15,23,42,0.15)',
+                    }"
                 >
                     <span
-                        class="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-white/70 mr-1"
+                        class="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider opacity-75 mr-1"
                     >
                         <Building2 class="w-3.5 h-3.5" />
-                        Interactive Scope Filter:
+                        {{
+                            config.texts?.filter_label ||
+                            "Interactive Scope Filter:"
+                        }}
                     </span>
 
                     <button
                         type="button"
-                        class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
-                        :class="
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 border"
+                        :style="
                             selectedEntityId === null
-                                ? 'bg-white text-slate-900 shadow-sm'
-                                : 'bg-white/10 text-white/85 hover:bg-white/20'
+                                ? {
+                                      backgroundColor: palette.hero_text,
+                                      borderColor: palette.hero_text,
+                                      color: palette.hero_start,
+                                  }
+                                : glassSurfaceStyle
                         "
                         @click="emit('selectEntity', null)"
                     >
-                        <span>All Authorized Entities</span>
+                        <span>{{
+                            config.texts?.all_entities_label ||
+                            "All Authorized Entities"
+                        }}</span>
                         <span
                             class="rounded-full px-1.5 py-0.2 text-[10px] font-mono"
-                            :class="
+                            :style="
                                 selectedEntityId === null
-                                    ? 'bg-slate-900 text-white'
-                                    : 'bg-black/25 text-white'
+                                    ? {
+                                          backgroundColor: palette.hero_start,
+                                          color: '#ffffff',
+                                      }
+                                    : {
+                                          backgroundColor: 'rgba(0,0,0,0.28)',
+                                          color: '#ffffff',
+                                      }
                             "
                         >
                             {{ totalEmployees }}
@@ -268,11 +572,16 @@ const quickDotClasses = (accent: string): string => {
                         v-for="le in legalEntities"
                         :key="le.id"
                         type="button"
-                        class="px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5"
-                        :class="
+                        class="px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 border"
+                        :style="
                             selectedEntityId === le.id
-                                ? 'bg-white text-slate-900 font-semibold shadow-sm'
-                                : 'bg-white/10 text-white/85 hover:bg-white/20'
+                                ? {
+                                      backgroundColor: palette.hero_text,
+                                      borderColor: palette.hero_text,
+                                      color: palette.hero_start,
+                                      fontWeight: '700',
+                                  }
+                                : glassSurfaceStyle
                         "
                         @click="
                             emit(
@@ -286,10 +595,16 @@ const quickDotClasses = (accent: string): string => {
                         <span>{{ le.country_name }}</span>
                         <span
                             class="rounded-full px-1.5 py-0.2 text-[10px] font-mono"
-                            :class="
+                            :style="
                                 selectedEntityId === le.id
-                                    ? 'bg-slate-900 text-white'
-                                    : 'bg-black/25 text-white'
+                                    ? {
+                                          backgroundColor: palette.hero_start,
+                                          color: '#ffffff',
+                                      }
+                                    : {
+                                          backgroundColor: 'rgba(0,0,0,0.28)',
+                                          color: '#ffffff',
+                                      }
                             "
                         >
                             {{ le.employees_count ?? 0 }}

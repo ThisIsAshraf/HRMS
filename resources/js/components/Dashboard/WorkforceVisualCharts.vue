@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Link } from "@inertiajs/vue3";
-import { Building2, Inbox, Layers, Search, Users } from "@lucide/vue";
+import { Inbox, Layers, Search, Users } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +45,16 @@ const props = defineProps<{
     defaultTrendMonths: number;
     defaultPerPage: number;
     selectedEntityId: number | null;
+    colors?: {
+        chart_primary?: string;
+        chart_secondary?: string;
+    };
+    texts?: {
+        charts_title?: string;
+        charts_subtitle?: string;
+        donut_title?: string;
+        donut_subtitle?: string;
+    };
     legalEntities: Array<{
         id: number;
         uuid: string;
@@ -77,6 +87,11 @@ const emit = defineEmits<{
     (e: "selectEntity", entityId: number | null): void;
 }>();
 
+const chartPrimary = computed(() => props.colors?.chart_primary || "#7f1d1d");
+const chartSecondary = computed(
+    () => props.colors?.chart_secondary || "#f43f5e",
+);
+
 const activeChartTab = ref<"departments" | "entities" | "hiring_trend">(
     props.defaultChartTab === "entities" ||
         props.defaultChartTab === "hiring_trend"
@@ -86,7 +101,6 @@ const activeChartTab = ref<"departments" | "entities" | "hiring_trend">(
 
 const trendWindow = ref<6 | 12>(props.defaultTrendMonths === 6 ? 6 : 12);
 
-// 1. Department Distribution + Search + Pagination
 const deptSearch = ref("");
 const deptPage = ref(1);
 const deptPageSize = ref(Math.max(4, props.defaultPerPage || 6));
@@ -145,7 +159,6 @@ watch(
     },
 );
 
-// 2. Entity Distribution + Pagination
 const entityPage = ref(1);
 const entityPageSize = ref(Math.max(4, props.defaultPerPage || 6));
 const totalEntityEmployees = computed(() =>
@@ -166,7 +179,6 @@ const pagedEntities = computed(() => {
     return props.legalEntities.slice(start, start + entityPageSize.value);
 });
 
-// 3. Hiring Velocity SVG Bar + Sparkline Chart
 const hoveredMonthKey = ref<string | null>(null);
 const visibleTrend = computed(() => {
     const slice = props.hiringTrend.slice(-trendWindow.value);
@@ -192,15 +204,14 @@ const hoveredMonthObj = computed(() =>
     visibleTrend.value.find((m) => m.month_key === hoveredMonthKey.value),
 );
 
-// 4. SVG Donut Ring for Employment Statuses
-const palette = [
-    "#059669", // emerald-600
-    "#0284c7", // sky-600
-    "#d97706", // amber-600
-    "#9f1239", // rose-800
-    "#7c3aed", // violet-600
-    "#475569", // slate-600
-];
+const palette = computed(() => [
+    chartPrimary.value,
+    "#059669",
+    "#0284c7",
+    "#d97706",
+    "#7c3aed",
+    "#475569",
+]);
 
 const hoveredStatusCode = ref<string | null>(null);
 const circumference = 2 * Math.PI * 56;
@@ -216,7 +227,7 @@ const scopedStatuses = computed(() => {
                 code: st.code,
                 name: st.name,
                 count,
-                color: palette[idx % palette.length],
+                color: palette.value[idx % palette.value.length],
             };
         })
         .filter((s) => s.count > 0);
@@ -247,7 +258,6 @@ const activeDonutFocus = computed(() =>
     donutSegments.value.find((s) => s.code === hoveredStatusCode.value),
 );
 
-// 5. Scoped Operational Action Center Counts
 const countForEntity = (bucket: {
     total: number;
     by_entity?: Record<number, number>;
@@ -262,35 +272,30 @@ const actionRows = computed(() => [
         label: "Pending ESS Profile / Family / Reference Changes",
         count: countForEntity(props.pulse.ess_requests),
         href: "/approvals",
-        tone: "amber",
     },
     {
         key: "onboarding",
         label: "Onboarding Packets Ready for HR / Manager Review",
         count: props.pulse.onboarding_intakes?.total ?? 0,
         href: "/approvals",
-        tone: "emerald",
     },
     {
         key: "leaves",
         label: "Pending Leave Approval Requests",
         count: countForEntity(props.pulse.leave_requests),
         href: "/approvals",
-        tone: "blue",
     },
     {
         key: "expenses",
         label: "Pending Multi-Currency Expense Claims",
         count: countForEntity(props.pulse.expense_claims),
         href: "/approvals",
-        tone: "violet",
     },
     {
         key: "hr_tickets",
         label: "Open HR Helpdesk & Certificate Requests",
         count: countForEntity(props.pulse.hr_service_requests),
         href: "/ess",
-        tone: "rose",
     },
 ]);
 </script>
@@ -309,12 +314,20 @@ const actionRows = computed(() => [
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <CardTitle class="text-base flex items-center gap-2">
-                            <Layers class="w-4 h-4 text-rose-800" />
-                            Workforce Distribution &amp; Hiring Velocity
+                            <Layers
+                                class="w-4 h-4"
+                                :style="{ color: chartPrimary }"
+                            />
+                            {{
+                                texts?.charts_title ||
+                                "Workforce Distribution & Hiring Velocity"
+                            }}
                         </CardTitle>
                         <CardDescription class="text-xs">
-                            Switch views interactively or click any legal entity
-                            to isolate metrics.
+                            {{
+                                texts?.charts_subtitle ||
+                                "Switch views interactively or click any legal entity to isolate metrics."
+                            }}
                         </CardDescription>
                     </div>
 
@@ -437,9 +450,10 @@ const actionRows = computed(() => [
                                 class="h-2 w-full rounded-full bg-slate-200/80 overflow-hidden"
                             >
                                 <div
-                                    class="h-full rounded-full bg-gradient-to-r from-[#7f1d1d] to-rose-500 transition-all duration-500"
+                                    class="h-full rounded-full transition-all duration-500"
                                     :style="{
                                         width: `${Math.max(4, Math.round((dept.employees_count / maxDeptHeadcount) * 100))}%`,
+                                        background: `linear-gradient(90deg, ${chartPrimary}, ${chartSecondary})`,
                                     }"
                                 />
                             </div>
@@ -505,7 +519,7 @@ const actionRows = computed(() => [
                         class="rounded-xl border p-3.5 transition space-y-2"
                         :class="
                             selectedEntityId === le.id
-                                ? 'border-rose-600 bg-rose-50/40'
+                                ? 'border-slate-900 bg-slate-50'
                                 : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50'
                         "
                     >
@@ -575,9 +589,10 @@ const actionRows = computed(() => [
                             class="h-2.5 w-full rounded-full bg-slate-200 overflow-hidden"
                         >
                             <div
-                                class="h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-500 transition-all duration-500"
+                                class="h-full rounded-full transition-all duration-500"
                                 :style="{
                                     width: `${Math.max(4, Math.round((le.employees_count / totalEntityEmployees) * 100))}%`,
+                                    background: `linear-gradient(90deg, ${chartPrimary}, ${chartSecondary})`,
                                 }"
                             />
                         </div>
@@ -617,7 +632,7 @@ const actionRows = computed(() => [
                     </div>
                 </div>
 
-                <!-- TAB 3: Interactive SVG Hiring Velocity Chart -->
+                <!-- TAB 3: Interactive Hiring Velocity Chart -->
                 <div v-else class="space-y-3">
                     <div
                         class="flex flex-wrap items-center justify-between gap-2"
@@ -688,7 +703,7 @@ const actionRows = computed(() => [
                                     class="font-mono text-[10px] font-semibold transition"
                                     :class="
                                         hoveredMonthKey === pt.month_key
-                                            ? 'text-rose-800 scale-110'
+                                            ? 'text-slate-900 scale-110'
                                             : 'text-slate-500'
                                     "
                                 >
@@ -696,15 +711,12 @@ const actionRows = computed(() => [
                                 </span>
                                 <div
                                     class="w-full max-w-[34px] rounded-t-md transition-all duration-300"
-                                    :class="
-                                        hoveredMonthKey === pt.month_key
-                                            ? 'bg-rose-700 shadow-md'
-                                            : pt.scopedCount > 0
-                                              ? 'bg-gradient-to-t from-[#7f1d1d] to-rose-500'
-                                              : 'bg-slate-200'
-                                    "
                                     :style="{
                                         height: `${Math.max(6, Math.round((pt.scopedCount / maxTrendValue) * 135))}px`,
+                                        background:
+                                            pt.scopedCount > 0
+                                                ? `linear-gradient(0deg, ${chartPrimary}, ${chartSecondary})`
+                                                : '#e2e8f0',
                                     }"
                                 />
                                 <span
@@ -726,17 +738,24 @@ const actionRows = computed(() => [
         >
             <CardHeader class="pb-3">
                 <CardTitle class="text-base flex items-center gap-2">
-                    <Users class="w-4 h-4 text-emerald-700" />
-                    Workforce Status Mix &amp; Action Center
+                    <Users
+                        class="w-4 h-4"
+                        :style="{ color: chartPrimary }"
+                    />
+                    {{
+                        texts?.donut_title ||
+                        "Workforce Status Mix & Action Center"
+                    }}
                 </CardTitle>
                 <CardDescription class="text-xs">
-                    Hover any status slice to inspect composition, or jump
-                    straight into pending approvals.
+                    {{
+                        texts?.donut_subtitle ||
+                        "Hover any status slice to inspect composition, or jump straight into pending approvals."
+                    }}
                 </CardDescription>
             </CardHeader>
 
             <CardContent class="space-y-4 text-xs">
-                <!-- SVG Donut Ring + Interactive Legend -->
                 <div
                     class="flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
                 >
@@ -825,7 +844,6 @@ const actionRows = computed(() => [
                     </div>
                 </div>
 
-                <!-- Live Approvals & Operations Action Center -->
                 <div class="space-y-2">
                     <div class="flex items-center justify-between">
                         <span

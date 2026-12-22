@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Link, router, useForm } from "@inertiajs/vue3";
+import DashboardThemeTextClockCard, {
+    type WorldClockRow,
+} from "@/components/Settings/DashboardThemeTextClockCard.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +41,17 @@ const props = defineProps<{
         hero_title: string;
         hero_subtitle: string;
         theme_preset: string;
+        colors?: Record<string, string>;
+        theme_palettes?: Record<string, Record<string, string>>;
+        texts?: Record<string, string>;
+        clock?: {
+            timezone: string;
+            label: string;
+            format: string;
+            allow_switcher: boolean;
+        };
+        world_clocks?: WorldClockRow[];
+        available_timezones?: string[];
         default_chart_tab: string;
         hiring_trend_months: number;
         widget_per_page: number;
@@ -54,7 +68,7 @@ const widgetCatalog = [
     {
         key: "show_hero_banner",
         label: "Executive Hero Banner & Scope Header",
-        hint: "Gradient banner with greeting, prefix ID, live clock & entity scope filter pills",
+        hint: "Custom gradient banner with greeting, prefix ID, multi-region clock & entity filter pills",
     },
     {
         key: "show_quick_actions",
@@ -69,7 +83,7 @@ const widgetCatalog = [
     {
         key: "show_visual_charts",
         label: "Workforce Distribution & Hiring Velocity Charts",
-        hint: "Interactive Department bars, Entity split & 6M/12M SVG Hiring Velocity chart",
+        hint: "Interactive Department bars, Entity split & 6M/12M Hiring Velocity chart",
     },
     {
         key: "show_status_donut_and_pulse",
@@ -110,6 +124,59 @@ const layoutForm = useForm({
         props.dashboardSettings?.hero_subtitle ??
         "Centralized multi-company, multi-country operations with strict legal-entity isolation.",
     dashboard_theme_preset: props.dashboardSettings?.theme_preset ?? "maroon",
+    colors: {
+        hero_start: props.dashboardSettings?.colors?.hero_start ?? "#650d1b",
+        hero_via: props.dashboardSettings?.colors?.hero_via ?? "#7f1d1d",
+        hero_end: props.dashboardSettings?.colors?.hero_end ?? "#0f172a",
+        hero_text: props.dashboardSettings?.colors?.hero_text ?? "#ffffff",
+        hero_accent: props.dashboardSettings?.colors?.hero_accent ?? "#fbbf24",
+        chart_primary:
+            props.dashboardSettings?.colors?.chart_primary ?? "#7f1d1d",
+        chart_secondary:
+            props.dashboardSettings?.colors?.chart_secondary ?? "#f43f5e",
+    },
+    texts: {
+        greeting_mode: props.dashboardSettings?.texts?.greeting_mode ?? "auto",
+        custom_greeting:
+            props.dashboardSettings?.texts?.custom_greeting ?? "Welcome back",
+        scope_badge_global:
+            props.dashboardSettings?.texts?.scope_badge_global ??
+            "Global Multi-Country Scope",
+        scope_badge_entity:
+            props.dashboardSettings?.texts?.scope_badge_entity ??
+            "Entity-Isolated Scope",
+        filter_label:
+            props.dashboardSettings?.texts?.filter_label ??
+            "Interactive Scope Filter:",
+        all_entities_label:
+            props.dashboardSettings?.texts?.all_entities_label ??
+            "All Authorized Entities",
+        charts_title:
+            props.dashboardSettings?.texts?.charts_title ??
+            "Workforce Distribution & Hiring Velocity",
+        charts_subtitle:
+            props.dashboardSettings?.texts?.charts_subtitle ??
+            "Switch views interactively or click any legal entity to isolate metrics.",
+        donut_title:
+            props.dashboardSettings?.texts?.donut_title ??
+            "Workforce Status Mix & Action Center",
+        donut_subtitle:
+            props.dashboardSettings?.texts?.donut_subtitle ??
+            "Hover any status slice to inspect composition, or jump straight into pending approvals.",
+        recent_hires_title:
+            props.dashboardSettings?.texts?.recent_hires_title ??
+            "Recent Hires & Workforce Directory",
+        entities_card_title:
+            props.dashboardSettings?.texts?.entities_card_title ??
+            "Registered Legal Entities & Bulletins",
+    },
+    clock_timezone:
+        props.dashboardSettings?.clock?.timezone ?? "America/New_York",
+    clock_label: props.dashboardSettings?.clock?.label ?? "New York, USA",
+    clock_format: props.dashboardSettings?.clock?.format ?? "12h",
+    allow_clock_switcher: Boolean(
+        props.dashboardSettings?.clock?.allow_switcher ?? true,
+    ),
     dashboard_default_chart_tab:
         props.dashboardSettings?.default_chart_tab ?? "departments",
     dashboard_hiring_trend_months: Number(
@@ -212,7 +279,6 @@ const resetActions = (): void => {
     );
 };
 
-// Pagination for Widget Toggles, Quick Actions & Audit Logs
 const basePerPage = Math.max(5, Number(props.perPage || 15));
 
 const widgetPage = ref(1);
@@ -285,27 +351,34 @@ watch(
 
 <template>
     <div class="space-y-6">
+        <!-- 1. Full Color Combination Studio, Clock Region/Timezones & All Dashboard Texts -->
+        <DashboardThemeTextClockCard
+            :layout-form="layoutForm"
+            :theme-palettes="dashboardSettings?.theme_palettes ?? {}"
+            :available-timezones="dashboardSettings?.available_timezones ?? []"
+            :world-clocks="dashboardSettings?.world_clocks ?? []"
+            :per-page="basePerPage"
+            :dashboard-ref="dashboardSettings?.dashboard_ref || 'NSG-CMD-01'"
+            @save="submitLayout"
+        />
+
+        <!-- 2. Chart Defaults + Paginated Widget Visibility Toggles -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <!-- Left: Hero Header, Theme Preset & Default Behaviour -->
-            <Card class="lg:col-span-5">
+            <Card class="lg:col-span-4">
                 <CardHeader class="pb-3">
                     <div class="flex items-center justify-between gap-2">
                         <CardTitle class="text-base">
-                            Theme, Header &amp; Chart Defaults
+                            Analytics &amp; Layout Defaults
                         </CardTitle>
                         <Link
                             href="/dashboard"
                             class="text-xs font-semibold text-blue-700 hover:underline"
                         >
-                            View Live Dashboard →
+                            Open Dashboard →
                         </Link>
                     </div>
                     <CardDescription class="text-xs">
-                        Reference ID:
-                        <code class="font-mono font-semibold">{{
-                            dashboardSettings?.dashboard_ref || "NSG-CMD-01"
-                        }}</code>
-                        · Audit Prefix:
+                        Audit Prefix:
                         <code class="font-mono font-semibold"
                             >{{
                                 dashboardSettings?.org_prefix || "NSG"
@@ -313,158 +386,75 @@ watch(
                         >
                     </CardDescription>
                 </CardHeader>
+                <CardContent class="space-y-3 text-xs">
+                    <div>
+                        <Label class="text-xs">Default Analytics Tab</Label>
+                        <select
+                            v-model="layoutForm.dashboard_default_chart_tab"
+                            class="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 bg-white"
+                        >
+                            <option value="departments">By Department</option>
+                            <option value="entities">By Legal Entity</option>
+                            <option value="hiring_trend">
+                                Hiring Velocity Trend
+                            </option>
+                        </select>
+                    </div>
 
-                <CardContent>
-                    <form
-                        class="space-y-3 text-xs"
-                        @submit.prevent="submitLayout"
+                    <div>
+                        <Label class="text-xs">Hiring Trend Window</Label>
+                        <select
+                            v-model.number="
+                                layoutForm.dashboard_hiring_trend_months
+                            "
+                            class="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 bg-white"
+                        >
+                            <option :value="6">Last 6 Months</option>
+                            <option :value="12">Last 12 Months</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <Label class="text-xs">Widget Rows / Page</Label>
+                        <Input
+                            v-model.number="
+                                layoutForm.dashboard_widget_per_page
+                            "
+                            type="number"
+                            min="4"
+                            max="50"
+                            class="mt-1 font-mono"
+                            required
+                        />
+                    </div>
+
+                    <label
+                        class="flex items-center gap-2 rounded-lg border bg-slate-50 p-2.5 cursor-pointer"
                     >
-                        <div>
-                            <Label class="text-xs">Dashboard Title *</Label>
-                            <Input
-                                v-model="layoutForm.dashboard_hero_title"
-                                class="mt-1"
-                                required
-                            />
-                        </div>
-
-                        <div>
-                            <Label class="text-xs">Dashboard Subtitle *</Label>
-                            <textarea
-                                v-model="layoutForm.dashboard_hero_subtitle"
-                                rows="2"
-                                class="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs"
-                                required
-                            />
-                        </div>
-
-                        <div class="grid grid-cols-2 gap-2.5">
-                            <div>
-                                <Label class="text-xs">Hero Color Theme</Label>
-                                <select
-                                    v-model="layoutForm.dashboard_theme_preset"
-                                    class="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 bg-white"
-                                >
-                                    <option value="maroon">
-                                        Noor Crimson Executive
-                                    </option>
-                                    <option value="slate">
-                                        Midnight Slate
-                                    </option>
-                                    <option value="emerald">
-                                        Sovereign Emerald
-                                    </option>
-                                    <option value="ocean">Royal Ocean</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <Label class="text-xs">
-                                    Default Analytics Tab
-                                </Label>
-                                <select
-                                    v-model="
-                                        layoutForm.dashboard_default_chart_tab
-                                    "
-                                    class="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 bg-white"
-                                >
-                                    <option value="departments">
-                                        By Department
-                                    </option>
-                                    <option value="entities">
-                                        By Legal Entity
-                                    </option>
-                                    <option value="hiring_trend">
-                                        Hiring Velocity Trend
-                                    </option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <Label class="text-xs">
-                                    Hiring Trend Window
-                                </Label>
-                                <select
-                                    v-model.number="
-                                        layoutForm.dashboard_hiring_trend_months
-                                    "
-                                    class="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 bg-white"
-                                >
-                                    <option :value="6">Last 6 Months</option>
-                                    <option :value="12">Last 12 Months</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <Label class="text-xs">
-                                    Widget Rows / Page
-                                </Label>
-                                <Input
-                                    v-model.number="
-                                        layoutForm.dashboard_widget_per_page
-                                    "
-                                    type="number"
-                                    min="4"
-                                    max="50"
-                                    class="mt-1 font-mono"
-                                    required
-                                />
-                            </div>
-                        </div>
-
-                        <div
-                            class="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3"
+                        <input
+                            v-model="layoutForm.dashboard_show_entity_filter"
+                            type="checkbox"
+                        />
+                        <span
+                            >Show
+                            <strong
+                                >Interactive Legal Entity Filter Pills</strong
+                            ></span
                         >
-                            <label
-                                class="flex items-center gap-2 cursor-pointer"
-                            >
-                                <input
-                                    v-model="
-                                        layoutForm.dashboard_show_live_clock
-                                    "
-                                    type="checkbox"
-                                />
-                                <span
-                                    >Show <strong>Live Ticking Clock</strong> in
-                                    Executive Banner</span
-                                >
-                            </label>
-                            <label
-                                class="flex items-center gap-2 cursor-pointer"
-                            >
-                                <input
-                                    v-model="
-                                        layoutForm.dashboard_show_entity_filter
-                                    "
-                                    type="checkbox"
-                                />
-                                <span
-                                    >Show
-                                    <strong
-                                        >Interactive Legal Entity Filter
-                                        Pills</strong
-                                    ></span
-                                >
-                            </label>
-                        </div>
+                    </label>
 
-                        <Button
-                            type="submit"
-                            size="sm"
-                            :disabled="layoutForm.processing"
-                        >
-                            {{
-                                layoutForm.processing
-                                    ? "Saving..."
-                                    : "Save Dashboard Configuration"
-                            }}
-                        </Button>
-                    </form>
+                    <Button
+                        type="button"
+                        size="sm"
+                        :disabled="layoutForm.processing"
+                        @click="submitLayout"
+                    >
+                        Save Defaults
+                    </Button>
                 </CardContent>
             </Card>
 
-            <!-- Right: Paginated Widget Visibility Controls -->
-            <Card class="lg:col-span-7">
+            <Card class="lg:col-span-8">
                 <CardHeader class="pb-3">
                     <div class="flex items-center justify-between gap-2">
                         <div>
@@ -559,7 +549,7 @@ watch(
             </Card>
         </div>
 
-        <!-- Quick-Action Launchpad CRUD Manager (Add / Edit / Toggle / Delete + Paginated) -->
+        <!-- 3. Quick-Action Launchpad CRUD Manager (Paginated) -->
         <Card>
             <CardHeader class="pb-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -570,7 +560,7 @@ watch(
                             }})
                         </CardTitle>
                         <CardDescription class="text-xs">
-                            Add, edit, reorder/toggle, or remove shortcut cards
+                            Add, edit, toggle, or remove shortcut cards
                             displayed at the top of the Command Dashboard.
                         </CardDescription>
                     </div>
@@ -794,7 +784,7 @@ watch(
             </CardContent>
         </Card>
 
-        <!-- Paginated Dashboard Settings Audit History -->
+        <!-- 4. Paginated Dashboard Settings Audit History -->
         <Card>
             <CardHeader class="pb-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">

@@ -3,7 +3,6 @@ import { computed, ref } from "vue";
 import { Link } from "@inertiajs/vue3";
 import {
     Award,
-    Bell,
     Building2,
     Clock,
     Inbox,
@@ -55,6 +54,28 @@ const props = defineProps<{
         hero_title: string;
         hero_subtitle: string;
         theme_preset: string;
+        colors?: {
+            hero_start: string;
+            hero_via: string;
+            hero_end: string;
+            hero_text: string;
+            hero_accent: string;
+            chart_primary: string;
+            chart_secondary: string;
+        };
+        texts?: Record<string, string>;
+        clock?: {
+            timezone: string;
+            label: string;
+            format: string;
+            allow_switcher: boolean;
+        };
+        active_world_clocks?: Array<{
+            code: string;
+            label: string;
+            timezone: string;
+            is_active: boolean;
+        }>;
         default_chart_tab: string;
         hiring_trend_months: number;
         widget_per_page: number;
@@ -104,6 +125,23 @@ const resolvedConfig = computed(
             hero_subtitle:
                 "Centralized multi-company, multi-country operations with strict legal-entity isolation.",
             theme_preset: "maroon",
+            colors: {
+                hero_start: "#650d1b",
+                hero_via: "#7f1d1d",
+                hero_end: "#0f172a",
+                hero_text: "#ffffff",
+                hero_accent: "#fbbf24",
+                chart_primary: "#7f1d1d",
+                chart_secondary: "#f43f5e",
+            },
+            texts: {},
+            clock: {
+                timezone: "America/New_York",
+                label: "New York, USA",
+                format: "12h",
+                allow_switcher: true,
+            },
+            active_world_clocks: [],
             default_chart_tab: "departments",
             hiring_trend_months: 12,
             widget_per_page: 6,
@@ -123,6 +161,10 @@ const resolvedConfig = computed(
         },
 );
 
+const primaryAccentHex = computed(
+    () => resolvedConfig.value.colors?.chart_primary || "#7f1d1d",
+);
+
 const selectedEntity = computed(
     () =>
         props.legalEntities.find((e) => e.id === selectedEntityId.value) ??
@@ -133,7 +175,6 @@ const setSelectedEntity = (id: number | null): void => {
     selectedEntityId.value = id;
 };
 
-// Reactive Scoped KPI Numbers (Respond immediately when user clicks an Entity Filter Pill)
 const scopedKpis = computed(() => {
     const ent = selectedEntity.value;
     const pulse = props.analytics?.pulse;
@@ -172,7 +213,6 @@ const scopedKpis = computed(() => {
     };
 });
 
-// Reactive Milestone Alerts filtered by selected Legal Entity
 const scopedMilestoneAlerts = computed(() => {
     if (!props.milestoneAlerts) return null;
     if (!selectedEntity.value) return props.milestoneAlerts;
@@ -201,7 +241,7 @@ const scopedMilestoneAlerts = computed(() => {
 <template>
     <AppLayout>
         <div class="space-y-6">
-            <!-- 1. Executive Hero Banner, Live Clock, Entity Filter & Quick-Action Launchpad -->
+            <!-- 1. Executive Hero Banner, Multi-Region Clock, Entity Filter & Quick-Action Launchpad -->
             <CommandHeroBanner
                 :config="resolvedConfig"
                 :legal-entities="legalEntities"
@@ -211,7 +251,6 @@ const scopedMilestoneAlerts = computed(() => {
                 @select-entity="setSelectedEntity"
             />
 
-            <!-- Fallback Compact Header When Hero Banner Is Disabled in Admin Settings -->
             <div
                 v-if="resolvedConfig.widgets.show_hero_banner === false"
                 class="flex flex-wrap items-center justify-between gap-2"
@@ -234,7 +273,6 @@ const scopedMilestoneAlerts = computed(() => {
                 </Link>
             </div>
 
-            <!-- Active Entity Filter Notice Pill -->
             <div
                 v-if="selectedEntity"
                 class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-2 text-xs text-rose-950"
@@ -265,13 +303,17 @@ const scopedMilestoneAlerts = computed(() => {
             >
                 <Link
                     href="/organization"
-                    class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs hover:shadow-md hover:border-slate-300 transition border-t-4 border-t-[#7f1d1d] flex flex-col justify-between gap-2"
+                    class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs hover:shadow-md hover:border-slate-300 transition border-t-4 flex flex-col justify-between gap-2"
+                    :style="{ borderTopColor: primaryAccentHex }"
                 >
                     <div class="flex items-center justify-between">
                         <span class="text-xs font-medium text-slate-500">
                             Legal Entities
                         </span>
-                        <Building2 class="w-4 h-4 text-[#7f1d1d]" />
+                        <Building2
+                            class="w-4 h-4"
+                            :style="{ color: primaryAccentHex }"
+                        />
                     </div>
                     <p class="text-3xl font-extrabold font-mono text-slate-900">
                         {{ scopedKpis.entitiesCount }}
@@ -399,6 +441,8 @@ const scopedMilestoneAlerts = computed(() => {
                 :default-trend-months="resolvedConfig.hiring_trend_months"
                 :default-per-page="resolvedConfig.widget_per_page"
                 :selected-entity-id="selectedEntityId"
+                :colors="resolvedConfig.colors"
+                :texts="resolvedConfig.texts"
                 :legal-entities="legalEntities as any"
                 :departments="analytics.departments"
                 :statuses="analytics.statuses"
@@ -407,7 +451,7 @@ const scopedMilestoneAlerts = computed(() => {
                 @select-entity="setSelectedEntity"
             />
 
-            <!-- 4. Upcoming Anniversaries, Birthdays & HR Alerts (Existing Popup + Paginated Table Preserved) -->
+            <!-- 4. Upcoming Anniversaries, Birthdays & HR Alerts -->
             <MilestoneAlertsWidget
                 v-if="
                     scopedMilestoneAlerts &&
@@ -426,6 +470,7 @@ const scopedMilestoneAlerts = computed(() => {
                 "
                 :default-per-page="resolvedConfig.widget_per_page"
                 :selected-entity-id="selectedEntityId"
+                :texts="resolvedConfig.texts"
                 :recent-hires="analytics?.recent_hires ?? []"
                 :announcements="analytics?.announcements ?? []"
                 :legal-entities="legalEntities"

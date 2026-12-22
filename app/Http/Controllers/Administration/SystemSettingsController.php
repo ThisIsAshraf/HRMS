@@ -95,7 +95,7 @@ class SystemSettingsController extends Controller
                 ->orderByDesc('id')
                 ->get(),
             'backups' => $this->backupService->paginateEnrichedSnapshots(),
-            'dashboardSettings' => app(\App\Domains\Administration\Services\CommandDashboardService::class)->config(),
+            'dashboardSettings' => app(\App\Domains\Administration\Services\CommandDashboardService::class)->config(true),
             'dashboardLogs' => app(\App\Domains\Administration\Services\CommandDashboardService::class)->recentSettingsLogs(),
             'familySettings' => app(\App\Domains\EmployeeCore\Services\EmployeeFamilyRecordService::class)->settings(),
             'familyLogs' => app(\App\Domains\EmployeeCore\Services\EmployeeFamilyRecordService::class)->recentSettingsLogs(),

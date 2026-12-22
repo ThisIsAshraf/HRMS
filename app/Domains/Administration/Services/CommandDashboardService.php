@@ -7,13 +7,14 @@ namespace App\Domains\Administration\Services;
 use App\Domains\Identity\Models\User;
 use App\Domains\Recruitment\Services\OnboardingIntakeAuthorizationService;
 use Carbon\CarbonImmutable;
+use DateTimeZone;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class CommandDashboardService
 {
-    public const THEME_PRESETS = ['maroon', 'slate', 'emerald', 'ocean'];
+    public const THEME_PRESETS = ['maroon', 'slate', 'emerald', 'ocean', 'plum', 'custom'];
 
     public const DEFAULT_CHART_TABS = ['departments', 'entities', 'hiring_trend'];
 
@@ -21,6 +22,116 @@ class CommandDashboardService
         private readonly SystemSettingsService $settingsService,
         private readonly ScopeAuthorizationService $scopeService,
     ) {}
+
+    /**
+     * @return array<string, array{
+     *   hero_start:string,
+     *   hero_via:string,
+     *   hero_end:string,
+     *   hero_text:string,
+     *   hero_accent:string,
+     *   chart_primary:string,
+     *   chart_secondary:string
+     * }>
+     */
+    public static function themePalettes(): array
+    {
+        return [
+            'maroon' => [
+                'hero_start' => '#650d1b',
+                'hero_via' => '#7f1d1d',
+                'hero_end' => '#0f172a',
+                'hero_text' => '#ffffff',
+                'hero_accent' => '#fbbf24',
+                'chart_primary' => '#7f1d1d',
+                'chart_secondary' => '#f43f5e',
+            ],
+            'slate' => [
+                'hero_start' => '#0f172a',
+                'hero_via' => '#1e293b',
+                'hero_end' => '#020617',
+                'hero_text' => '#ffffff',
+                'hero_accent' => '#38bdf8',
+                'chart_primary' => '#1e293b',
+                'chart_secondary' => '#0284c7',
+            ],
+            'emerald' => [
+                'hero_start' => '#022c22',
+                'hero_via' => '#065f46',
+                'hero_end' => '#0f172a',
+                'hero_text' => '#ffffff',
+                'hero_accent' => '#34d399',
+                'chart_primary' => '#047857',
+                'chart_secondary' => '#14b8a6',
+            ],
+            'ocean' => [
+                'hero_start' => '#082f49',
+                'hero_via' => '#1e3a8a',
+                'hero_end' => '#0f172a',
+                'hero_text' => '#ffffff',
+                'hero_accent' => '#60a5fa',
+                'chart_primary' => '#1d4ed8',
+                'chart_secondary' => '#06b6d4',
+            ],
+            'plum' => [
+                'hero_start' => '#3b0764',
+                'hero_via' => '#581c87',
+                'hero_end' => '#0f172a',
+                'hero_text' => '#ffffff',
+                'hero_accent' => '#f59e0b',
+                'chart_primary' => '#6d28d9',
+                'chart_secondary' => '#ec4899',
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function defaultTexts(): array
+    {
+        return [
+            'greeting_mode' => 'auto',
+            'custom_greeting' => 'Welcome back',
+            'scope_badge_global' => 'Global Multi-Country Scope',
+            'scope_badge_entity' => 'Entity-Isolated Scope',
+            'filter_label' => 'Interactive Scope Filter:',
+            'all_entities_label' => 'All Authorized Entities',
+            'charts_title' => 'Workforce Distribution & Hiring Velocity',
+            'charts_subtitle' => 'Switch views interactively or click any legal entity to isolate metrics.',
+            'donut_title' => 'Workforce Status Mix & Action Center',
+            'donut_subtitle' => 'Hover any status slice to inspect composition, or jump straight into pending approvals.',
+            'recent_hires_title' => 'Recent Hires & Workforce Directory',
+            'entities_card_title' => 'Registered Legal Entities & Bulletins',
+        ];
+    }
+
+    /**
+     * @return list<array{code:string,label:string,timezone:string,is_active:bool}>
+     */
+    public static function defaultWorldClocks(): array
+    {
+        return [
+            [
+                'code' => 'new_york_usa',
+                'label' => 'New York, USA',
+                'timezone' => 'America/New_York',
+                'is_active' => true,
+            ],
+            [
+                'code' => 'dhaka_bd',
+                'label' => 'Dhaka, BD',
+                'timezone' => 'Asia/Dhaka',
+                'is_active' => true,
+            ],
+            [
+                'code' => 'utc_global',
+                'label' => 'UTC Global',
+                'timezone' => 'UTC',
+                'is_active' => false,
+            ],
+        ];
+    }
 
     /**
      * @return array<string, bool>
@@ -99,7 +210,7 @@ class CommandDashboardService
     /**
      * @return array<string, mixed>
      */
-    public function config(): array
+    public function config(bool $includeTimezoneCatalog = false): array
     {
         $all = $this->settingsService->allSettings();
         $prefix = strtoupper(trim((string) ($all['org_prefix'] ?? 'NSG'))) ?: 'NSG';
@@ -109,6 +220,63 @@ class CommandDashboardService
         if (! in_array($theme, self::THEME_PRESETS, true)) {
             $theme = 'maroon';
         }
+
+        $palettes = self::themePalettes();
+        $basePalette = $palettes[$theme] ?? $palettes['maroon'];
+        $colors = [
+            'hero_start' => $this->sanitizeHex($all['dashboard_color_hero_start'] ?? null, $basePalette['hero_start']),
+            'hero_via' => $this->sanitizeHex($all['dashboard_color_hero_via'] ?? null, $basePalette['hero_via']),
+            'hero_end' => $this->sanitizeHex($all['dashboard_color_hero_end'] ?? null, $basePalette['hero_end']),
+            'hero_text' => $this->sanitizeHex($all['dashboard_color_hero_text'] ?? null, $basePalette['hero_text']),
+            'hero_accent' => $this->sanitizeHex($all['dashboard_color_hero_accent'] ?? null, $basePalette['hero_accent']),
+            'chart_primary' => $this->sanitizeHex($all['dashboard_color_chart_primary'] ?? null, $basePalette['chart_primary']),
+            'chart_secondary' => $this->sanitizeHex($all['dashboard_color_chart_secondary'] ?? null, $basePalette['chart_secondary']),
+        ];
+
+        $texts = self::defaultTexts();
+        $rawTexts = (string) ($all['dashboard_texts_json'] ?? '');
+        $decodedTexts = $rawTexts !== '' ? json_decode($rawTexts, true) : null;
+        if (is_array($decodedTexts)) {
+            foreach ($texts as $k => $defVal) {
+                if (isset($decodedTexts[$k]) && is_string($decodedTexts[$k])) {
+                    $clean = trim($decodedTexts[$k]);
+                    if ($k === 'greeting_mode') {
+                        $texts[$k] = in_array($clean, ['auto', 'custom', 'none'], true) ? $clean : 'auto';
+                    } elseif ($clean !== '') {
+                        $texts[$k] = mb_substr($clean, 0, 160);
+                    }
+                }
+            }
+        }
+
+        $validTimezones = DateTimeZone::listIdentifiers();
+        $fallbackTz = (string) ($all['default_timezone'] ?? 'America/New_York');
+        if (! in_array($fallbackTz, $validTimezones, true)) {
+            $fallbackTz = 'America/New_York';
+        }
+        $clockTz = trim((string) ($all['dashboard_clock_timezone'] ?? $fallbackTz));
+        if (! in_array($clockTz, $validTimezones, true)) {
+            $clockTz = $fallbackTz;
+        }
+        $clockLabel = trim((string) ($all['dashboard_clock_label'] ?? ''));
+        if ($clockLabel === '') {
+            $clockLabel = str_replace('_', ' ', basename($clockTz));
+        }
+        $clockFormat = in_array((string) ($all['dashboard_clock_format'] ?? '12h'), ['12h', '24h'], true)
+            ? (string) ($all['dashboard_clock_format'] ?? '12h')
+            : '12h';
+        $allowClockSwitcher = ($all['dashboard_allow_clock_switcher'] ?? '1') === '1';
+
+        $rawClocks = (string) ($all['dashboard_world_clocks_json'] ?? '');
+        $decodedClocks = $rawClocks !== '' ? json_decode($rawClocks, true) : null;
+        $worldClocks = $this->normalizeWorldClocks(
+            is_array($decodedClocks) ? $decodedClocks : self::defaultWorldClocks(),
+            $validTimezones,
+        );
+        $activeWorldClocks = array_values(array_filter(
+            $worldClocks,
+            static fn (array $c): bool => $c['is_active'],
+        ));
 
         $defaultChart = (string) ($all['dashboard_default_chart_tab'] ?? 'departments');
         if (! in_array($defaultChart, self::DEFAULT_CHART_TABS, true)) {
@@ -146,12 +314,23 @@ class CommandDashboardService
             static fn (array $a): bool => $a['is_active'],
         ));
 
-        return [
+        $result = [
             'org_prefix' => $prefix,
             'dashboard_ref' => "{$prefix}-CMD-01",
             'hero_title' => trim((string) ($all['dashboard_hero_title'] ?? '')) ?: 'Global Workforce & Command Center',
             'hero_subtitle' => trim((string) ($all['dashboard_hero_subtitle'] ?? '')) ?: 'Centralized multi-company, multi-country operations with strict legal-entity isolation.',
             'theme_preset' => $theme,
+            'colors' => $colors,
+            'theme_palettes' => $palettes,
+            'texts' => $texts,
+            'clock' => [
+                'timezone' => $clockTz,
+                'label' => $clockLabel,
+                'format' => $clockFormat,
+                'allow_switcher' => $allowClockSwitcher,
+            ],
+            'world_clocks' => $worldClocks,
+            'active_world_clocks' => $activeWorldClocks,
             'default_chart_tab' => $defaultChart,
             'hiring_trend_months' => $trendMonths,
             'widget_per_page' => $widgetPerPage,
@@ -161,6 +340,57 @@ class CommandDashboardService
             'quick_actions' => $quickActions,
             'active_quick_actions' => $activeQuickActions,
         ];
+
+        if ($includeTimezoneCatalog) {
+            $result['available_timezones'] = $validTimezones;
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array<int, mixed>  $rawList
+     * @param  list<string>  $validTimezones
+     * @return list<array{code:string,label:string,timezone:string,is_active:bool}>
+     */
+    public function normalizeWorldClocks(array $rawList, ?array $validTimezones = null): array
+    {
+        $valid = $validTimezones ?? DateTimeZone::listIdentifiers();
+        $out = [];
+        $seen = [];
+
+        foreach ($rawList as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $tz = trim((string) ($item['timezone'] ?? ''));
+            if ($tz === '' || ! in_array($tz, $valid, true)) {
+                continue;
+            }
+            $label = trim((string) ($item['label'] ?? ''));
+            if ($label === '') {
+                $label = str_replace('_', ' ', basename($tz));
+            }
+            $rawCode = trim((string) ($item['code'] ?? ''));
+            $code = Str::slug($rawCode !== '' ? $rawCode : "{$label}_{$tz}", '_');
+            if ($code === '') {
+                continue;
+            }
+            $code = substr($code, 0, 60);
+            if (isset($seen[$code])) {
+                continue;
+            }
+            $seen[$code] = true;
+
+            $out[] = [
+                'code' => $code,
+                'label' => mb_substr($label, 0, 60),
+                'timezone' => $tz,
+                'is_active' => array_key_exists('is_active', $item) ? (bool) $item['is_active'] : true,
+            ];
+        }
+
+        return $out;
     }
 
     /**
@@ -216,8 +446,6 @@ class CommandDashboardService
     }
 
     /**
-     * Build complete scoped analytics, enriched entities, charts, and operational queues for /dashboard.
-     *
      * @return array{
      *   legalEntities:list<array<string,mixed>>,
      *   metrics:array<string,int>,
@@ -257,7 +485,6 @@ class CommandDashboardService
         $scopedIds = $rawEntities->pluck('id')->map(static fn ($id): int => (int) $id)->all();
         $entityFilter = $allowedEntityIds !== null ? ($scopedIds !== [] ? $scopedIds : [0]) : null;
 
-        // Per-entity Branch & Department counts
         $branchCountsByEntity = DB::table('branches')
             ->when($entityFilter !== null, fn ($q) => $q->whereIn('legal_entity_id', $entityFilter))
             ->whereNull('deleted_at')
@@ -276,7 +503,6 @@ class CommandDashboardService
                 ->all()
             : [];
 
-        // Fetch active (non-deleted) employments in scope for accurate multi-dimensional rollups
         $employmentRows = DB::table('employments as e')
             ->leftJoin('employment_statuses as es', 'es.id', '=', 'e.employment_status_id')
             ->when($entityFilter !== null, fn ($q) => $q->whereIn('e.legal_entity_id', $entityFilter))
@@ -324,7 +550,6 @@ class CommandDashboardService
             $statusBuckets[$sCode]['by_entity'][$eid] = ($statusBuckets[$sCode]['by_entity'][$eid] ?? 0) + 1;
         }
 
-        // Pending Approvals & Operational Pulse (scoped)
         $pendingActions = $this->collectOperationalPulse($user, $entityFilter, $todayStr);
 
         $legalEntities = [];
@@ -348,7 +573,6 @@ class CommandDashboardService
             ];
         }
 
-        // Department distribution (deduplicated by employment_id)
         $departmentsBreakdown = DB::table('employments as e')
             ->join('legal_entities as le', 'le.id', '=', 'e.legal_entity_id')
             ->leftJoin('employee_assignments as ea', static function ($join): void {
@@ -379,7 +603,6 @@ class CommandDashboardService
             ])
             ->all();
 
-        // 12-Month Hiring Velocity Trend
         $startMonth = $nowUtc->startOfMonth()->subMonths(11);
         $monthSeries = [];
         for ($i = 0; $i < 12; $i++) {
@@ -405,7 +628,6 @@ class CommandDashboardService
             }
         }
 
-        // Recent Hires Directory (deduplicated per employment)
         $rawRecent = DB::table('employments as e')
             ->join('persons as p', 'p.id', '=', 'e.person_id')
             ->join('legal_entities as le', 'le.id', '=', 'e.legal_entity_id')
@@ -472,7 +694,6 @@ class CommandDashboardService
             }
         }
 
-        // Latest Corporate Announcements
         $announcements = Schema::hasTable('company_announcements')
             ? DB::table('company_announcements as ca')
                 ->leftJoin('legal_entities as le', 'le.id', '=', 'ca.legal_entity_id')
@@ -527,7 +748,7 @@ class CommandDashboardService
                 'today_clocked_in_count' => (int) $pendingActions['today_clocked_in']['total'],
                 'today_on_leave_count' => (int) $pendingActions['today_on_leave']['total'],
             ],
-            'dashboardConfig' => $this->config(),
+            'dashboardConfig' => $this->config(false),
             'analytics' => [
                 'departments' => $departmentsBreakdown,
                 'statuses' => array_values($statusBuckets),
@@ -540,8 +761,6 @@ class CommandDashboardService
     }
 
     /**
-     * Recent settings changes for Site Settings -> Command Dashboard audit table.
-     *
      * @return list<array<string, mixed>>
      */
     public function recentSettingsLogs(): array
@@ -577,6 +796,13 @@ class CommandDashboardService
                 ];
             })
             ->all();
+    }
+
+    private function sanitizeHex(mixed $candidate, string $fallback): string
+    {
+        $str = trim((string) ($candidate ?? ''));
+
+        return preg_match('/^#[0-9A-Fa-f]{6}$/', $str) === 1 ? strtolower($str) : strtolower($fallback);
     }
 
     /**
