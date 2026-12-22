@@ -4,6 +4,7 @@ import AppLayout from "@/Layouts/AppLayout.vue";
 import DocumentTypesTab from "@/Pages/Administration/Settings/DocumentTypesTab.vue";
 import GenderOptionsTab from "@/Pages/Administration/Settings/GenderOptionsTab.vue";
 import MilestoneAlertsTab from "@/Pages/Administration/Settings/MilestoneAlertsTab.vue";
+import ReferenceSettingsTab from "@/Pages/Administration/Settings/ReferenceSettingsTab.vue";
 import ServerLimitsTab from "@/Pages/Administration/Settings/ServerLimitsTab.vue";
 import BrandingTab from "@/components/Settings/tabs/BrandingTab.vue";
 import OrgChartTab from "@/components/Settings/tabs/OrgChartTab.vue";
@@ -24,6 +25,8 @@ const props = defineProps<{
     milestoneSettings?: Record<string, string>;
     milestonePreview?: any;
     milestoneLogs?: any[];
+    referenceSettings?: any;
+    referenceLogs?: any[];
     serverRuntime?: any;
     serverLimitLogs?: any[];
     companies?: Array<{
@@ -104,6 +107,7 @@ watch(
 const tabTitles: Record<string, string> = {
     "document-types": "Document Types",
     "gender-options": "Settings: Gender Options",
+    "reference-types": "Settings: Employee Reference Types & Rules",
     "milestone-alerts":
         "Settings: Milestone & Alert Rules (Anniversaries & Birthdays)",
     "server-limits": "Settings: Server, Nginx & PHP-FPM Upload Limits",
@@ -145,6 +149,16 @@ const tabTitles: Record<string, string> = {
                 :settings="settings"
                 :server-runtime="serverRuntime"
                 :server-limit-logs="serverLimitLogs ?? []"
+                :per-page="
+                    Number(
+                        settings.per_page || settings.pagination_per_page || 15,
+                    )
+                "
+            />
+            <ReferenceSettingsTab
+                v-else-if="activeTab === 'reference-types'"
+                :reference-settings="referenceSettings"
+                :reference-logs="referenceLogs ?? []"
                 :per-page="
                     Number(
                         settings.per_page || settings.pagination_per_page || 15,

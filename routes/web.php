@@ -165,6 +165,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{uuid}/managers', [EmployeeController::class, 'assignManager'])->name('employees.managers.store');
     Route::patch('/employees/{uuid}/managers/{id}', [EmployeeContractManagerController::class, 'updateManager'])->name('employees.managers.update');
     Route::delete('/employees/{uuid}/managers/{id}', [EmployeeContractManagerController::class, 'destroyManager'])->name('employees.managers.destroy');
+    Route::post('/employees/{uuid}/references', [\App\Http\Controllers\EmployeeCore\EmployeeReferenceController::class, 'store'])->name('employees.references.store');
+    Route::patch('/employees/{uuid}/references/{id}', [\App\Http\Controllers\EmployeeCore\EmployeeReferenceController::class, 'update'])->name('employees.references.update');
+    Route::delete('/employees/{uuid}/references/{id}', [\App\Http\Controllers\EmployeeCore\EmployeeReferenceController::class, 'destroy'])->name('employees.references.destroy');
     Route::post('/employees/{uuid}/split-payments', [EmployeeController::class, 'storeSplitPayment'])->name('employees.split-payments.store');
     Route::post('/employees/{uuid}/custom-fields', [EmployeeController::class, 'saveCustomFields'])->name('employees.custom-fields.store');
 
@@ -253,6 +256,10 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/settings/backups/finalize-chunked-restore', [BackupController::class, 'finalizeChunkedRestore'])->name('administration.settings.backups.finalize-chunked-restore');
     Route::post('/administration/settings/backups/schedule', [BackupController::class, 'updateSchedule'])->name('administration.settings.backups.schedule');
     Route::post('/administration/settings/server-limits', [\App\Http\Controllers\Administration\ServerRuntimeSettingsController::class, 'update'])->name('administration.settings.server-limits.update');
+    Route::post('/administration/settings/reference-types/rules', [\App\Http\Controllers\Administration\ReferenceSettingsController::class, 'updateRules'])->name('administration.settings.reference-types.rules');
+    Route::post('/administration/settings/reference-types', [\App\Http\Controllers\Administration\ReferenceSettingsController::class, 'storeType'])->name('administration.settings.reference-types.store');
+    Route::patch('/administration/settings/reference-types/{code}', [\App\Http\Controllers\Administration\ReferenceSettingsController::class, 'updateType'])->name('administration.settings.reference-types.update');
+    Route::delete('/administration/settings/reference-types/{code}', [\App\Http\Controllers\Administration\ReferenceSettingsController::class, 'destroyType'])->name('administration.settings.reference-types.destroy');
     Route::get('/administration/settings/backups/{uuid}/download', [BackupController::class, 'download'])->name('administration.settings.backups.download');
     Route::post('/administration/settings/backups/{uuid}/restore', [BackupController::class, 'restore'])->name('administration.settings.backups.restore');
     Route::delete('/administration/settings/backups/{uuid}', [BackupController::class, 'destroy'])->name('administration.settings.backups.delete');

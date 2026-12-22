@@ -97,6 +97,12 @@ class SystemSettingsService
             'server_max_execution_seconds' => '600',
             'server_backup_chunk_kb' => '768',
 
+            // Employee Reference Collection Rules & Types
+            'reference_min_count' => '2',
+            'reference_max_count' => '10',
+            'reference_require_email_or_phone' => '1',
+            'reference_types_json' => '[{"code":"former_manager","name":"Former Manager / Supervisor","is_active":true},{"code":"colleague","name":"Professional / Colleague","is_active":true},{"code":"client","name":"Client / Stakeholder","is_active":true},{"code":"academic","name":"Academic / Professor","is_active":true},{"code":"personal","name":"Personal / Character","is_active":true}]',
+
             // Page & Module Management
             'module_organization' => '1',
             'module_employees' => '1',

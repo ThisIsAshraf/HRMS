@@ -833,7 +833,7 @@ const managerSelectOptions = computed(() =>
                     size="sm"
                     :variant="activeTab === 'personal' ? 'default' : 'ghost'"
                     @click="activeTab = 'personal'"
-                    >Personal, Contacts, Emergency & Dependents</Button
+                    >Personal, Contacts, Emergency, Dependents & References</Button
                 >
                 <Button
                     size="sm"

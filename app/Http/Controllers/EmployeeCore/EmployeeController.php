@@ -1758,6 +1758,7 @@ class EmployeeController extends Controller
                     'dependents.is_insurance_beneficiary as is_beneficiary',
                 ])
                 ->get(),
+            'references' => app(\App\Domains\EmployeeCore\Services\EmployeeReferenceService::class)->listForPerson((int) $employment->person_id),
             'contracts' => DB::table('employment_contracts')
                 ->leftJoin('contract_types', 'contract_types.id', '=', 'employment_contracts.contract_type_id')
                 ->where('employment_contracts.employment_id', $employment->id)

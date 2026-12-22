@@ -97,6 +97,8 @@ class SystemSettingsController extends Controller
             'backups' => $this->backupService->paginateEnrichedSnapshots(),
             'serverRuntime' => app(\App\Domains\Administration\Services\ServerRuntimeLimitsService::class)->inspectRuntime(),
             'serverLimitLogs' => app(\App\Domains\Administration\Services\ServerRuntimeLimitsService::class)->recentChangeLogs(),
+            'referenceSettings' => app(\App\Domains\EmployeeCore\Services\EmployeeReferenceService::class)->settings(),
+            'referenceLogs' => app(\App\Domains\EmployeeCore\Services\EmployeeReferenceService::class)->recentSettingsLogs(),
         ]);
     }
 

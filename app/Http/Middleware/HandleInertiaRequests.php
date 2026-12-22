@@ -8,6 +8,7 @@ use App\Domains\Administration\Services\GenderOptionService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\ServerRuntimeLimitsService;
 use App\Domains\Administration\Services\SystemSettingsService;
+use App\Domains\EmployeeCore\Services\EmployeeReferenceService;
 use App\Domains\Identity\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -48,6 +49,9 @@ class HandleInertiaRequests extends Middleware
                     $genderOptions = class_exists(GenderOptionService::class)
                         ? app(GenderOptionService::class)->activeOptions()
                         : [];
+                    $referenceSettings = class_exists(EmployeeReferenceService::class)
+                        ? app(EmployeeReferenceService::class)->settings()
+                        : null;
 
                     return [
                         'date_format' => (string) ($all['date_format'] ?? 'Y-m-d'),
@@ -59,6 +63,7 @@ class HandleInertiaRequests extends Middleware
                         'server_upload_max_filesize_mb' => (int) ($all['server_upload_max_filesize_mb'] ?? 1024),
                         'server_backup_chunk_kb' => (int) ($all['server_backup_chunk_kb'] ?? 768),
                         'gender_options' => $genderOptions,
+                        'reference_settings' => $referenceSettings,
                     ];
                 } catch (\Throwable) {
                     return [];
