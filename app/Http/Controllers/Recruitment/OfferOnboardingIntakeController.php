@@ -10,6 +10,7 @@ use App\Domains\Recruitment\Services\OnboardingIntakeAuthorizationService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
@@ -38,26 +39,52 @@ class OfferOnboardingIntakeController extends Controller
             'address' => ['required', 'string', 'max:500'],
             'phone' => ['required', 'string', 'max:60'],
             'personal_email' => ['required', 'email', 'max:191'],
-            'id_type' => ['required', 'in:nid,birth_certificate,passport'],
+            'id_type' => ['required', 'string', 'max:60'],
             'id_number' => ['required', 'string', 'max:120'],
             'bank_name' => ['required', 'string', 'max:150'],
             'account_holder_name' => ['required', 'string', 'max:180'],
             'account_number' => ['required', 'string', 'max:100'],
             'routing_swift' => ['nullable', 'string', 'max:80'],
             'custom_values' => ['nullable', 'array'],
+            'emergency_contacts' => ['nullable', 'array', 'max:10'],
+            'emergency_contacts.*.full_name' => ['nullable', 'string', 'max:150'],
+            'emergency_contacts.*.relationship' => ['nullable', 'string', 'max:80'],
+            'emergency_contacts.*.phone' => ['nullable', 'string', 'max:50'],
+            'emergency_contacts.*.address' => ['nullable', 'string', 'max:500'],
+            'emergency_contacts.*.identifier_type' => ['nullable', 'string', 'max:60'],
+            'emergency_contacts.*.identifier_number' => ['nullable', 'string', 'max:120'],
+            'references' => ['nullable', 'array', 'max:10'],
+            'references.*.full_name' => ['nullable', 'string', 'max:150'],
+            'references.*.relationship_type' => ['nullable', 'string', 'max:80'],
+            'references.*.company_organization' => ['nullable', 'string', 'max:150'],
+            'references.*.job_title' => ['nullable', 'string', 'max:150'],
+            'references.*.email' => ['nullable', 'email', 'max:191'],
+            'references.*.phone' => ['nullable', 'string', 'max:50'],
+            'references.*.known_duration' => ['nullable', 'string', 'max:80'],
+            'references.*.notes' => ['nullable', 'string', 'max:1000'],
             'photo' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'gov_id' => ['nullable', 'file', 'mimes:pdf,png', 'max:2048'],
             'checkbook_page' => ['nullable', 'file', 'mimes:pdf,png', 'max:2048'],
+            'ec_photos' => ['nullable', 'array'],
+            'ec_photos.*' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        try {
-            $this->intakeService->submitCandidateIntake($token, $validated, [
-                'photo' => $request->file('photo'),
-                'gov_id' => $request->file('gov_id'),
-                'checkbook_page' => $request->file('checkbook_page'),
-            ]);
+        $uploads = [
+            'photo' => $request->file('photo'),
+            'gov_id' => $request->file('gov_id'),
+            'checkbook_page' => $request->file('checkbook_page'),
+        ];
 
-            return redirect()->back()->with('success', 'Onboarding details, ID/checkbook uploads, and banking info submitted for HR / Manager review.');
+        foreach ((array) $request->file('ec_photos', []) as $key => $file) {
+            if (is_string($key) && preg_match('/^ec_photo_\d+$/', $key) === 1 && $file instanceof UploadedFile) {
+                $uploads[$key] = $file;
+            }
+        }
+
+        try {
+            $this->intakeService->submitCandidateIntake($token, $validated, $uploads);
+
+            return redirect()->back()->with('success', 'Onboarding details, emergency contacts, references, ID/checkbook uploads, and banking info submitted for HR / Manager review.');
         } catch (Throwable $e) {
             return redirect()->back()->with('error', $e->getMessage());
         }

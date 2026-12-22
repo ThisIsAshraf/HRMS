@@ -97,6 +97,12 @@ class SystemSettingsService
             'server_max_execution_seconds' => '600',
             'server_backup_chunk_kb' => '768',
 
+            // Onboarding Packet Emergency Contacts & References Counts
+            'intake_emergency_contacts_count' => '2',
+            'intake_references_count' => '2',
+            'intake_require_ec_nid' => '1',
+            'intake_require_ec_photo' => '0',
+
             // Emergency Contacts & Dependents Rules & ID Document Types
             'family_ec_max_count' => '5',
             'family_dep_max_count' => '10',

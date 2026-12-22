@@ -38,6 +38,25 @@ export interface IntakeRow {
     routing_swift?: string;
     file_count: number;
     files?: IntakeFileItem[];
+    emergency_contacts?: Array<{
+        full_name: string;
+        relationship: string;
+        phone: string;
+        address: string;
+        identifier_type_label: string;
+        identifier_number: string;
+        photo_file?: IntakeFileItem | null;
+    }>;
+    references?: Array<{
+        full_name: string;
+        relationship_label: string;
+        company_organization: string;
+        job_title: string;
+        email: string;
+        phone: string;
+        known_duration: string;
+        notes: string;
+    }>;
     employment_id: number | null;
 }
 
@@ -109,7 +128,9 @@ const requestChanges = (row: IntakeRow): void => {
 onMounted(() => {
     const targetUuid = params.get("intake");
     if (targetUuid && props.onboardingIntakes?.data?.length) {
-        const match = props.onboardingIntakes.data.find((r) => r.uuid === targetUuid);
+        const match = props.onboardingIntakes.data.find(
+            (r) => r.uuid === targetUuid,
+        );
         if (match) openReview(match);
     }
 });
@@ -117,9 +138,13 @@ onMounted(() => {
 
 <template>
     <Card class="mt-4">
-        <CardHeader class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <CardHeader
+            class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+        >
             <CardTitle class="text-base">
-                Onboarding Intake Submissions &amp; HR Review ({{ onboardingIntakes?.total ?? 0 }})
+                Onboarding Intake Submissions &amp; HR Review ({{
+                    onboardingIntakes?.total ?? 0
+                }})
             </CardTitle>
             <div class="flex flex-wrap items-center gap-2">
                 <Input
@@ -134,19 +159,30 @@ onMounted(() => {
                     @change="applyFilters"
                 >
                     <option value="">All Statuses</option>
-                    <option value="submitted_for_review">Submitted for Review</option>
+                    <option value="submitted_for_review">
+                        Submitted for Review
+                    </option>
                     <option value="changes_requested">Changes Requested</option>
                     <option value="approved">Approved</option>
                     <option value="pending_candidate">Pending Candidate</option>
                 </select>
-                <Button type="button" size="sm" variant="outline" class="h-8 text-xs" @click="applyFilters">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    class="h-8 text-xs"
+                    @click="applyFilters"
+                >
                     Filter
                 </Button>
             </div>
         </CardHeader>
 
         <CardContent class="space-y-3 text-xs">
-            <div v-if="!(onboardingIntakes?.data?.length)" class="text-slate-500 py-4 text-center">
+            <div
+                v-if="!onboardingIntakes?.data?.length"
+                class="text-slate-500 py-4 text-center"
+            >
                 No onboarding intake submissions found.
             </div>
 
@@ -157,27 +193,45 @@ onMounted(() => {
             >
                 <div>
                     <p class="font-semibold text-sm flex items-center gap-2">
-                        <span>{{ row.full_legal_name || "Pending Candidate" }}</span>
+                        <span>{{
+                            row.full_legal_name || "Pending Candidate"
+                        }}</span>
                         <span
                             class="px-2 py-0.5 rounded text-[10px] uppercase font-medium"
                             :class="{
-                                'bg-emerald-100 text-emerald-800': row.status === 'approved',
-                                'bg-sky-100 text-sky-800': row.status === 'submitted_for_review',
-                                'bg-amber-100 text-amber-800': row.status === 'changes_requested',
-                                'bg-slate-100 text-slate-700': row.status === 'pending_candidate',
+                                'bg-emerald-100 text-emerald-800':
+                                    row.status === 'approved',
+                                'bg-sky-100 text-sky-800':
+                                    row.status === 'submitted_for_review',
+                                'bg-amber-100 text-amber-800':
+                                    row.status === 'changes_requested',
+                                'bg-slate-100 text-slate-700':
+                                    row.status === 'pending_candidate',
                             }"
                         >
                             {{ row.status.replaceAll("_", " ") }}
                         </span>
                     </p>
                     <p class="text-slate-500 mt-0.5">
-                        {{ row.personal_email }} · ID: {{ row.id_type }} · Bank: {{ row.bank_name || "—" }} · Files: {{ row.file_count }}
+                        {{ row.personal_email }} · ID: {{ row.id_type }} · Bank:
+                        {{ row.bank_name || "—" }} · EC:
+                        {{ row.emergency_contacts?.length ?? 0 }} · Refs:
+                        {{ row.references?.length ?? 0 }} · Files:
+                        {{ row.file_count }}
                     </p>
-                    <p v-if="row.hr_remarks" class="text-amber-700 mt-1">Remarks: {{ row.hr_remarks }}</p>
+                    <p v-if="row.hr_remarks" class="text-amber-700 mt-1">
+                        Remarks: {{ row.hr_remarks }}
+                    </p>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
-                    <Button type="button" size="sm" variant="outline" class="h-7 text-xs" @click="openReview(row)">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        class="h-7 text-xs"
+                        @click="openReview(row)"
+                    >
                         Review &amp; Preview Files
                     </Button>
                     <Link
@@ -187,7 +241,11 @@ onMounted(() => {
                     >
                         View Employee Profile
                     </Link>
-                    <a :href="row.intake_url" target="_blank" class="underline text-sky-700">
+                    <a
+                        :href="row.intake_url"
+                        target="_blank"
+                        class="underline text-sky-700"
+                    >
                         Public Form
                     </a>
                 </div>
@@ -197,16 +255,27 @@ onMounted(() => {
                 v-if="(onboardingIntakes?.links?.length ?? 0) > 3"
                 class="flex flex-wrap items-center justify-end gap-1 pt-2"
             >
-                <template v-for="(link, idx) in onboardingIntakes?.links ?? []" :key="idx">
+                <template
+                    v-for="(link, idx) in onboardingIntakes?.links ?? []"
+                    :key="idx"
+                >
                     <Link
                         v-if="link.url"
                         :href="link.url"
                         preserve-scroll
                         class="px-2.5 py-1 rounded border text-xs"
-                        :class="link.active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700'"
+                        :class="
+                            link.active
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-white text-slate-700'
+                        "
                         v-html="link.label"
                     />
-                    <span v-else class="px-2.5 py-1 text-slate-400 text-xs" v-html="link.label" />
+                    <span
+                        v-else
+                        class="px-2.5 py-1 text-slate-400 text-xs"
+                        v-html="link.label"
+                    />
                 </template>
             </div>
         </CardContent>
@@ -218,59 +287,216 @@ onMounted(() => {
         class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
         @click.self="activeRow = null"
     >
-        <div class="bg-white rounded-xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-y-auto p-5 space-y-4 text-xs">
+        <div
+            class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[92vh] overflow-y-auto p-5 space-y-4 text-xs"
+        >
             <div class="flex items-center justify-between border-b pb-3">
                 <div>
                     <h3 class="text-base font-semibold">
                         HR Onboarding Review — {{ activeRow.full_legal_name }}
                     </h3>
                     <p class="text-slate-500">
-                        Status: {{ activeRow.status.replaceAll("_", " ").toUpperCase() }}
-                        <span v-if="activeRow.submitted_at"> · Submitted: {{ activeRow.submitted_at }}</span>
+                        Status:
+                        {{
+                            activeRow.status.replaceAll("_", " ").toUpperCase()
+                        }}
+                        <span v-if="activeRow.submitted_at">
+                            · Submitted: {{ activeRow.submitted_at }}</span
+                        >
                     </p>
                 </div>
-                <Button type="button" size="sm" variant="outline" @click="activeRow = null">Close</Button>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    @click="activeRow = null"
+                    >Close</Button
+                >
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div class="space-y-3">
                     <div class="border rounded-lg p-3 space-y-1">
-                        <p class="font-semibold text-slate-900">Personal &amp; Identity</p>
-                        <p><strong>Email:</strong> {{ activeRow.personal_email }}</p>
-                        <p><strong>Phone:</strong> {{ activeRow.phone || "—" }}</p>
-                        <p><strong>Address:</strong> {{ activeRow.address || "—" }}</p>
-                        <p><strong>ID Type:</strong> {{ activeRow.id_type }} · <strong>Number:</strong> {{ activeRow.id_number || "—" }}</p>
+                        <p class="font-semibold text-slate-900">
+                            Personal &amp; Identity
+                        </p>
+                        <p>
+                            <strong>Email:</strong>
+                            {{ activeRow.personal_email }}
+                        </p>
+                        <p>
+                            <strong>Phone:</strong>
+                            {{ activeRow.phone || "—" }}
+                        </p>
+                        <p>
+                            <strong>Address:</strong>
+                            {{ activeRow.address || "—" }}
+                        </p>
+                        <p>
+                            <strong>ID Type:</strong> {{ activeRow.id_type }} ·
+                            <strong>Number:</strong>
+                            {{ activeRow.id_number || "—" }}
+                        </p>
+                    </div>
+
+                    <div
+                        v-if="activeRow.emergency_contacts?.length"
+                        class="border rounded-lg p-3 space-y-2"
+                    >
+                        <p class="font-semibold text-slate-900">
+                            Emergency Contacts ({{
+                                activeRow.emergency_contacts.length
+                            }})
+                        </p>
+                        <div
+                            v-for="(ec, i) in activeRow.emergency_contacts"
+                            :key="i"
+                            class="rounded border bg-slate-50 p-2 space-y-0.5"
+                        >
+                            <div
+                                class="flex items-center justify-between gap-2"
+                            >
+                                <span class="font-semibold text-slate-900">
+                                    #{{ i + 1 }} {{ ec.full_name }} ({{
+                                        ec.relationship
+                                    }})
+                                </span>
+                                <button
+                                    v-if="ec.photo_file"
+                                    type="button"
+                                    class="text-sky-700 underline"
+                                    @click="previewFile = ec.photo_file"
+                                >
+                                    Preview Photo
+                                </button>
+                            </div>
+                            <p>
+                                <strong>Phone:</strong> {{ ec.phone }}
+                                <span v-if="ec.identifier_number">
+                                    ·
+                                    <strong>{{
+                                        ec.identifier_type_label || "ID"
+                                    }}:</strong>
+                                    <span class="font-mono">{{
+                                        ec.identifier_number
+                                    }}</span>
+                                </span>
+                            </p>
+                            <p v-if="ec.address">
+                                <strong>Address:</strong> {{ ec.address }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="activeRow.references?.length"
+                        class="border rounded-lg p-3 space-y-2"
+                    >
+                        <p class="font-semibold text-slate-900">
+                            Employee References ({{
+                                activeRow.references.length
+                            }})
+                        </p>
+                        <div
+                            v-for="(rf, i) in activeRow.references"
+                            :key="i"
+                            class="rounded border bg-slate-50 p-2 space-y-0.5"
+                        >
+                            <p class="font-semibold text-slate-900">
+                                #{{ i + 1 }} {{ rf.full_name }} ({{
+                                    rf.relationship_label
+                                }})
+                            </p>
+                            <p v-if="rf.job_title || rf.company_organization">
+                                {{ rf.job_title }}
+                                <span v-if="rf.company_organization"
+                                    >@ {{ rf.company_organization }}</span
+                                >
+                                <span v-if="rf.known_duration">
+                                    · Known {{ rf.known_duration }}</span
+                                >
+                            </p>
+                            <p>
+                                {{
+                                    [rf.email, rf.phone]
+                                        .filter(Boolean)
+                                        .join(" · ")
+                                }}
+                            </p>
+                            <p v-if="rf.notes" class="text-slate-600">
+                                {{ rf.notes }}
+                            </p>
+                        </div>
                     </div>
 
                     <div class="border rounded-lg p-3 space-y-1">
-                        <p class="font-semibold text-slate-900">Salary Banking Details</p>
-                        <p><strong>Bank:</strong> {{ activeRow.bank_name || "—" }}</p>
-                        <p><strong>Account Holder:</strong> {{ activeRow.account_holder_name || "—" }}</p>
-                        <p><strong>Account Number:</strong> {{ activeRow.account_number || "—" }}</p>
-                        <p><strong>Routing / SWIFT:</strong> {{ activeRow.routing_swift || "—" }}</p>
+                        <p class="font-semibold text-slate-900">
+                            Salary Banking Details
+                        </p>
+                        <p>
+                            <strong>Bank:</strong>
+                            {{ activeRow.bank_name || "—" }}
+                        </p>
+                        <p>
+                            <strong>Account Holder:</strong>
+                            {{ activeRow.account_holder_name || "—" }}
+                        </p>
+                        <p>
+                            <strong>Account Number:</strong>
+                            {{ activeRow.account_number || "—" }}
+                        </p>
+                        <p>
+                            <strong>Routing / SWIFT:</strong>
+                            {{ activeRow.routing_swift || "—" }}
+                        </p>
                     </div>
 
                     <div class="border rounded-lg p-3 space-y-2">
-                        <p class="font-semibold text-slate-900">Uploaded Attachments ({{ activeRow.files?.length ?? 0 }})</p>
+                        <p class="font-semibold text-slate-900">
+                            Uploaded Attachments ({{
+                                activeRow.files?.length ?? 0
+                            }})
+                        </p>
                         <div
                             v-for="f in activeRow.files ?? []"
                             :key="f.uuid"
                             class="flex items-center justify-between gap-2 p-2 rounded border"
-                            :class="previewFile?.uuid === f.uuid ? 'border-sky-500 bg-sky-50' : 'border-slate-200'"
+                            :class="
+                                previewFile?.uuid === f.uuid
+                                    ? 'border-sky-500 bg-sky-50'
+                                    : 'border-slate-200'
+                            "
                         >
                             <div class="truncate">
-                                <span class="font-medium uppercase">{{ f.file_category }}:</span>
+                                <span class="font-medium uppercase"
+                                    >{{ f.file_category }}:</span
+                                >
                                 {{ f.original_name }}
                             </div>
                             <div class="flex items-center gap-2 shrink-0">
-                                <button type="button" class="text-sky-700 underline" @click="previewFile = f">Preview</button>
-                                <a :href="f.download_url" class="text-slate-700 underline">Download</a>
+                                <button
+                                    type="button"
+                                    class="text-sky-700 underline"
+                                    @click="previewFile = f"
+                                >
+                                    Preview
+                                </button>
+                                <a
+                                    :href="f.download_url"
+                                    class="text-slate-700 underline"
+                                    >Download</a
+                                >
                             </div>
                         </div>
                     </div>
 
-                    <div v-if="activeRow.status !== 'approved'" class="border rounded-lg p-3 space-y-2">
-                        <label class="font-semibold block">HR Remarks (Required to Request Changes)</label>
+                    <div
+                        v-if="activeRow.status !== 'approved'"
+                        class="border rounded-lg p-3 space-y-2"
+                    >
+                        <label class="font-semibold block"
+                            >HR Remarks (Required to Request Changes)</label
+                        >
                         <textarea
                             v-model="remarksText"
                             rows="2"
@@ -291,7 +517,9 @@ onMounted(() => {
                                 type="button"
                                 size="sm"
                                 class="bg-amber-600 hover:bg-amber-700 text-white"
-                                :disabled="processing || remarksText.trim().length < 3"
+                                :disabled="
+                                    processing || remarksText.trim().length < 3
+                                "
                                 @click="requestChanges(activeRow)"
                             >
                                 Request Changes
@@ -299,8 +527,13 @@ onMounted(() => {
                         </div>
                     </div>
 
-                    <div v-else class="border border-emerald-200 bg-emerald-50 rounded-lg p-3 flex items-center justify-between">
-                        <span class="text-emerald-800 font-medium">Approved &amp; committed to HRMS.</span>
+                    <div
+                        v-else
+                        class="border border-emerald-200 bg-emerald-50 rounded-lg p-3 flex items-center justify-between"
+                    >
+                        <span class="text-emerald-800 font-medium"
+                            >Approved &amp; committed to HRMS.</span
+                        >
                         <Link
                             v-if="activeRow.employment_id"
                             :href="`/employees/${activeRow.employment_id}`"
@@ -312,11 +545,17 @@ onMounted(() => {
                 </div>
 
                 <!-- Inline Attachment Preview Pane -->
-                <div class="border rounded-lg p-3 bg-slate-50 flex flex-col min-h-[380px]">
+                <div
+                    class="border rounded-lg p-3 bg-slate-50 flex flex-col min-h-[380px]"
+                >
                     <div class="flex items-center justify-between mb-2">
                         <p class="font-semibold text-slate-900">
                             Attachment Preview
-                            <span v-if="previewFile" class="font-normal text-slate-500">({{ previewFile.original_name }})</span>
+                            <span
+                                v-if="previewFile"
+                                class="font-normal text-slate-500"
+                                >({{ previewFile.original_name }})</span
+                            >
                         </p>
                         <a
                             v-if="previewFile"
@@ -327,7 +566,10 @@ onMounted(() => {
                             Open Full Tab
                         </a>
                     </div>
-                    <div v-if="!previewFile" class="flex-1 flex items-center justify-center text-slate-400">
+                    <div
+                        v-if="!previewFile"
+                        class="flex-1 flex items-center justify-center text-slate-400"
+                    >
                         Select a file on the left to preview.
                     </div>
                     <img

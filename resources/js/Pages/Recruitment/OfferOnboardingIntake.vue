@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useForm, usePage } from "@inertiajs/vue3";
+import OnboardingIntakeContactsReferencesFields, {
+    type EmergencyContactDraft,
+    type ReferenceDraft,
+} from "@/components/Recruitment/OnboardingIntakeContactsReferencesFields.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,15 +38,105 @@ const props = defineProps<{
         max_upload_kb: number;
         require_checkbook: boolean;
         custom_fields: CustomFieldDef[];
+        emergency_contacts_enabled?: boolean;
+        emergency_contacts_required?: boolean;
+        emergency_contacts_count?: number;
+        require_ec_nid?: boolean;
+        require_ec_photo?: boolean;
+        references_enabled?: boolean;
+        references_required?: boolean;
+        references_count?: number;
+        require_reference_contact?: boolean;
+        family_relationships?: Array<{ id: number; code: string; name: string }>;
+        family_identifier_types?: Array<{ code: string; name: string }>;
+        reference_types?: Array<{ code: string; name: string }>;
     };
 }>();
 
 const page = usePage();
 const clientError = ref<string | null>(null);
 
-const isUnderReview = computed(() => props.intake.status === "submitted_for_review");
+const isUnderReview = computed(
+    () => props.intake.status === "submitted_for_review",
+);
 const isApproved = computed(() => props.intake.status === "approved");
 const isLocked = computed(() => isUnderReview.value || isApproved.value);
+
+const buildInitialEmergencyContacts = (): EmergencyContactDraft[] => {
+    const targetCount = Math.max(
+        1,
+        Number(props.policy.emergency_contacts_count ?? 2),
+    );
+    const defaultRel =
+        props.policy.family_relationships?.[0]?.name ?? "Spouse";
+    const defaultIdType =
+        props.policy.family_identifier_types?.[0]?.code ?? "nid";
+
+    const existing = Array.isArray(props.intake.payload?.emergency_contacts)
+        ? props.intake.payload.emergency_contacts.map((item: any) => ({
+              full_name: String(item?.full_name ?? ""),
+              relationship: String(item?.relationship || defaultRel),
+              phone: String(item?.phone ?? ""),
+              address: String(item?.address ?? ""),
+              identifier_type: String(item?.identifier_type || defaultIdType),
+              identifier_number: String(item?.identifier_number ?? ""),
+          }))
+        : [];
+
+    while (existing.length < targetCount) {
+        existing.push({
+            full_name: "",
+            relationship:
+                existing.length === 0
+                    ? defaultRel
+                    : (props.policy.family_relationships?.[1]?.name ??
+                      defaultRel),
+            phone: "",
+            address: "",
+            identifier_type: defaultIdType,
+            identifier_number: "",
+        });
+    }
+    return existing;
+};
+
+const buildInitialReferences = (): ReferenceDraft[] => {
+    const targetCount = Math.max(1, Number(props.policy.references_count ?? 2));
+    const defaultType =
+        props.policy.reference_types?.[0]?.code ?? "former_manager";
+
+    const existing = Array.isArray(props.intake.payload?.references)
+        ? props.intake.payload.references.map((item: any) => ({
+              full_name: String(item?.full_name ?? ""),
+              relationship_type: String(
+                  item?.relationship_type || defaultType,
+              ),
+              company_organization: String(item?.company_organization ?? ""),
+              job_title: String(item?.job_title ?? ""),
+              email: String(item?.email ?? ""),
+              phone: String(item?.phone ?? ""),
+              known_duration: String(item?.known_duration ?? ""),
+              notes: String(item?.notes ?? ""),
+          }))
+        : [];
+
+    while (existing.length < targetCount) {
+        existing.push({
+            full_name: "",
+            relationship_type:
+                existing.length === 0
+                    ? defaultType
+                    : (props.policy.reference_types?.[1]?.code ?? defaultType),
+            company_organization: "",
+            job_title: "",
+            email: "",
+            phone: "",
+            known_duration: "",
+            notes: "",
+        });
+    }
+    return existing;
+};
 
 const form = useForm({
     full_legal_name:
@@ -56,10 +150,7 @@ const form = useForm({
         props.intake.payload?.personal_email ||
         props.offer.candidate_email ||
         "",
-    id_type: (props.intake.payload?.id_type || "nid") as
-        | "nid"
-        | "birth_certificate"
-        | "passport",
+    id_type: String(props.intake.payload?.id_type || "nid"),
     id_number: props.intake.payload?.id_number || "",
     bank_name: props.intake.payload?.bank_name || "",
     account_holder_name:
@@ -72,6 +163,9 @@ const form = useForm({
         string,
         string
     >,
+    emergency_contacts: buildInitialEmergencyContacts(),
+    references: buildInitialReferences(),
+    ec_photos: {} as Record<string, File>,
     photo: null as File | null,
     gov_id: null as File | null,
     checkbook_page: null as File | null,
@@ -136,7 +230,7 @@ const submit = (): void => {
 
 <template>
     <div class="min-h-screen bg-slate-100 py-8 px-4">
-        <div class="max-w-3xl mx-auto space-y-5">
+        <div class="max-w-4xl mx-auto space-y-5">
             <div
                 class="bg-white rounded-xl border p-5 flex flex-wrap items-center justify-between gap-3"
             >
@@ -145,7 +239,8 @@ const submit = (): void => {
                         Offer Ref: {{ offer.offer_number }}
                     </p>
                     <h1 class="text-lg font-bold text-slate-900">
-                        Pre-Employment Onboarding &amp; Banking Verification
+                        Pre-Employment Onboarding, Emergency Contacts,
+                        References &amp; Banking Verification
                     </h1>
                 </div>
                 <Badge :variant="isApproved ? 'default' : 'secondary'">
@@ -232,6 +327,17 @@ const submit = (): void => {
                         />
                     </div>
                 </div>
+
+                <!-- 2 Emergency Contacts + 2 Employee References -->
+                <OnboardingIntakeContactsReferencesFields
+                    mode="edit"
+                    :emergency-contacts="form.emergency_contacts"
+                    :references="form.references"
+                    :ec-photos="form.ec_photos"
+                    :existing-files="files"
+                    :policy="policy"
+                    @client-error="(msg) => (clientError = msg)"
+                />
 
                 <div class="border-t pt-4 space-y-3">
                     <h2 class="text-sm font-bold text-slate-900">
@@ -369,10 +475,10 @@ const submit = (): void => {
                         Submission Locked — Pending HR Review
                     </p>
                     <p class="mt-1 text-xs">
-                        Your onboarding details and uploaded documents have been
-                        received and locked for HR verification. If any
-                        corrections are needed, HR will reopen this link and
-                        notify you by email.
+                        Your onboarding details, emergency contacts, references,
+                        and uploaded documents have been received and locked for
+                        HR verification. If any corrections are needed, HR will
+                        reopen this link and notify you by email.
                     </p>
                 </div>
 
@@ -415,6 +521,15 @@ const submit = (): void => {
                     </div>
                 </div>
 
+                <OnboardingIntakeContactsReferencesFields
+                    mode="readonly"
+                    :emergency-contacts="form.emergency_contacts"
+                    :references="form.references"
+                    :ec-photos="form.ec_photos"
+                    :existing-files="files"
+                    :policy="policy"
+                />
+
                 <div v-if="files.length" class="border-t pt-3">
                     <p class="text-xs font-semibold text-slate-900 mb-1">
                         Uploaded Documents ({{ files.length }})
@@ -435,8 +550,9 @@ const submit = (): void => {
                 v-else
                 class="bg-emerald-50 border border-emerald-300 rounded-xl p-5 text-sm text-emerald-950"
             >
-                Your onboarding details and documents have been approved and
-                committed to the HRMS employee directory.
+                Your onboarding details, emergency contacts, references, and
+                documents have been approved and committed to the HRMS employee
+                directory.
             </div>
         </div>
     </div>

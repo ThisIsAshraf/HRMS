@@ -41,6 +41,24 @@ export interface OnboardingIntakeApprovalRow {
         preview_url: string;
         download_url: string;
     }>;
+    emergency_contacts?: Array<{
+        full_name: string;
+        relationship: string;
+        phone: string;
+        address: string;
+        identifier_type_label: string;
+        identifier_number: string;
+        photo_preview_url?: string | null;
+    }>;
+    references?: Array<{
+        full_name: string;
+        relationship_label: string;
+        company_organization: string;
+        job_title: string;
+        email: string;
+        phone: string;
+        known_duration: string;
+    }>;
     employment_id: number | null;
 }
 
@@ -79,7 +97,7 @@ const applyFilter = (): void => {
 const approveIntake = (row: OnboardingIntakeApprovalRow): void => {
     if (
         !confirm(
-            `Approve onboarding packet ${row.intake_number} for ${row.full_legal_name} and commit details/attachments to HRMS?`,
+            `Approve onboarding packet ${row.intake_number} for ${row.full_legal_name} and commit emergency contacts, references, banking & documents to HRMS?`,
         )
     ) {
         return;
@@ -94,7 +112,9 @@ const approveIntake = (row: OnboardingIntakeApprovalRow): void => {
 const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
     const remarks = (remarksByUuid.value[row.uuid] || "").trim();
     if (remarks.length < 3) {
-        alert("Please enter correction remarks (at least 3 characters) before sending back to the candidate.");
+        alert(
+            "Please enter correction remarks (at least 3 characters) before sending back to the candidate.",
+        );
         return;
     }
     router.post(
@@ -116,7 +136,10 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                         }})
                     </CardTitle>
                     <CardDescription class="text-xs">
-                        New-hire onboarding packets &amp; document uploads reviewable by Global Admin, Global HR Admin, and the employee's Reporting Manager.
+                        New-hire onboarding packets, emergency contacts,
+                        references &amp; document uploads reviewable by Global
+                        Admin, Global HR Admin, and the employee's Reporting
+                        Manager.
                     </CardDescription>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -177,7 +200,10 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                 <div class="flex flex-wrap items-start justify-between gap-2">
                     <div class="space-y-0.5">
                         <div class="flex flex-wrap items-center gap-1.5">
-                            <Badge variant="outline" class="font-mono text-[10px]">
+                            <Badge
+                                variant="outline"
+                                class="font-mono text-[10px]"
+                            >
                                 {{ row.intake_number }}
                             </Badge>
                             <span class="font-semibold text-sm text-slate-900">
@@ -192,7 +218,10 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                         </div>
                         <p class="text-slate-600">
                             <span v-if="row.phone">Phone: {{ row.phone }}</span>
-                            <span v-if="row.submitted_at" class="ml-2 text-slate-400">
+                            <span
+                                v-if="row.submitted_at"
+                                class="ml-2 text-slate-400"
+                            >
                                 Submitted {{ formatDateTime(row.submitted_at) }}
                             </span>
                         </p>
@@ -214,7 +243,9 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                     class="rounded-md border bg-white p-2.5 grid grid-cols-1 md:grid-cols-2 gap-1.5 text-[11px]"
                 >
                     <div v-if="row.address">
-                        <span class="font-semibold text-slate-700">Address:</span>
+                        <span class="font-semibold text-slate-700"
+                            >Address:</span
+                        >
                         {{ row.address }}
                     </div>
                     <div v-if="row.id_number">
@@ -256,6 +287,91 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                                 >(dl)</a
                             >
                         </span>
+                    </div>
+                </div>
+
+                <!-- Submitted Emergency Contacts & References Preview -->
+                <div
+                    v-if="
+                        row.emergency_contacts?.length ||
+                        row.references?.length
+                    "
+                    class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]"
+                >
+                    <div
+                        v-if="row.emergency_contacts?.length"
+                        class="rounded-md border bg-white p-2.5 space-y-1"
+                    >
+                        <p class="font-semibold text-slate-800">
+                            Emergency Contacts ({{
+                                row.emergency_contacts.length
+                            }})
+                        </p>
+                        <div
+                            v-for="(ec, i) in row.emergency_contacts"
+                            :key="i"
+                            class="border-t pt-1 first:border-t-0 first:pt-0"
+                        >
+                            <span class="font-medium text-slate-900">
+                                #{{ i + 1 }} {{ ec.full_name }}
+                            </span>
+                            ({{ ec.relationship }}) ·
+                            <span class="font-mono">{{ ec.phone }}</span>
+                            <span
+                                v-if="ec.identifier_number"
+                                class="font-mono text-slate-600"
+                            >
+                                · {{ ec.identifier_type_label || "ID" }}:
+                                {{ ec.identifier_number }}
+                            </span>
+                            <a
+                                v-if="ec.photo_preview_url"
+                                :href="ec.photo_preview_url"
+                                target="_blank"
+                                rel="noopener"
+                                class="ml-1.5 text-blue-700 hover:underline"
+                            >
+                                [Photo]
+                            </a>
+                            <p v-if="ec.address" class="text-slate-500">
+                                {{ ec.address }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="row.references?.length"
+                        class="rounded-md border bg-white p-2.5 space-y-1"
+                    >
+                        <p class="font-semibold text-slate-800">
+                            Employee References ({{ row.references.length }})
+                        </p>
+                        <div
+                            v-for="(rf, i) in row.references"
+                            :key="i"
+                            class="border-t pt-1 first:border-t-0 first:pt-0"
+                        >
+                            <span class="font-medium text-slate-900">
+                                #{{ i + 1 }} {{ rf.full_name }}
+                            </span>
+                            ({{ rf.relationship_label }})
+                            <span
+                                v-if="rf.job_title || rf.company_organization"
+                                class="text-slate-600"
+                            >
+                                · {{ rf.job_title }}
+                                <template v-if="rf.company_organization"
+                                    >@ {{ rf.company_organization }}</template
+                                >
+                            </span>
+                            <p class="text-slate-500">
+                                {{
+                                    [rf.email, rf.phone, rf.known_duration]
+                                        .filter(Boolean)
+                                        .join(" · ")
+                                }}
+                            </p>
+                        </div>
                     </div>
                 </div>
 

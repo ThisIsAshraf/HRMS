@@ -69,6 +69,7 @@ class OfferOnboardingIntakeService
             'require_checkbook' => ($cfg['intake_require_checkbook'] ?? '1') === '1',
             'reviewer_emails' => trim((string) ($cfg['intake_reviewer_emails'] ?? '')) ?: (trim((string) ($cfg['offer_signed_to_emails'] ?? '')) ?: trim((string) ($cfg['admin_notification_emails'] ?? ''))),
             'custom_fields' => $customFields,
+            ...app(OnboardingIntakeContactsAndReferencesService::class)->policyExtras($cfg),
         ];
     }
 
@@ -98,6 +99,8 @@ class OfferOnboardingIntakeService
             'account_number' => '',
             'routing_swift' => '',
             'custom_values' => [],
+            'emergency_contacts' => [],
+            'references' => [],
         ];
 
         $id = DB::table('offer_onboarding_intakes')->insertGetId([
@@ -180,6 +183,8 @@ class OfferOnboardingIntakeService
         $maxBytes = ((int) $policy['max_upload_kb']) * 1024;
 
         $this->validateIntakeFiles($intakeRow->id, $uploads, $policy, $maxBytes);
+        $contactsAndRefs = app(OnboardingIntakeContactsAndReferencesService::class)
+            ->validateAndNormalizeSubmission((int) $intakeRow->id, $data, $uploads, $policy, $maxBytes);
 
         $payload = [
             'full_legal_name' => trim((string) $data['full_legal_name']),
@@ -193,6 +198,8 @@ class OfferOnboardingIntakeService
             'account_number' => trim((string) $data['account_number']),
             'routing_swift' => trim((string) ($data['routing_swift'] ?? '')),
             'custom_values' => is_array($data['custom_values'] ?? null) ? $data['custom_values'] : [],
+            'emergency_contacts' => $contactsAndRefs['emergency_contacts'],
+            'references' => $contactsAndRefs['references'],
         ];
 
         $this->persistUploadedFiles((int) $intakeRow->id, (string) $intakeRow->uuid, $uploads);
@@ -513,6 +520,15 @@ class OfferOnboardingIntakeService
                 }
             }
 
+            app(OnboardingIntakeContactsAndReferencesService::class)->commitToEmployee(
+                intakeId: (int) $intake->id,
+                personId: (int) $person->id,
+                employmentId: (int) $employment->id,
+                employmentUuid: (string) $employment->uuid,
+                payload: $payload,
+                reviewerUserId: $reviewerUserId,
+            );
+
             DB::table('offer_onboarding_intakes')
                 ->where('id', $intake->id)
                 ->update([
@@ -674,6 +690,7 @@ class OfferOnboardingIntakeService
             'routing_swift' => (string) ($payload['routing_swift'] ?? ''),
             'file_count' => count($files),
             'files' => $files,
+            ...app(OnboardingIntakeContactsAndReferencesService::class)->presentForReview($payload, $files),
             'employment_id' => $row->employment_id,
         ];
     }
