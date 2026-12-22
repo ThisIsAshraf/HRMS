@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Administration\Services;
 
+use App\Domains\Identity\Services\PortablePasswordService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -75,7 +76,6 @@ class SystemBackupService
     {
         $raw = trim((string) $requestedLabel);
 
-        // Upgrade empty or legacy date-only labels (e.g. nsg_hrms_backup_20261222) to full timestamp format
         if (
             $raw === ''
             || preg_match('/^(?:[A-Za-z0-9]+_)?hrms_backup_\d{8}$/i', $raw) === 1
@@ -95,7 +95,6 @@ class SystemBackupService
             return $candidate;
         }
 
-        // If an auto-generated hrms_backup_* label collided with an earlier second, refresh to current live timestamp first
         if (preg_match('/^hrms_backup_\d{4}_\d{2}_\d{2}_[A-Za-z]+_\d{2}_\d{2}_\d{2}$/', $candidate) === 1 && $moment === null) {
             $fresh = $this->generateDefaultBackupLabel('hrms_backup');
             if (! $this->backupLabelExists($fresh)) {
@@ -137,6 +136,13 @@ class SystemBackupService
     {
         @ini_set('memory_limit', '1024M');
         @set_time_limit(300);
+
+        // Normalize known Argon2 hashes into portable $2y$ bcrypt before exporting snapshot
+        try {
+            app(PortablePasswordService::class)->ensureAdminAndRepairUnverifiableHashes(null, false);
+        } catch (Throwable) {
+            // Never block snapshot creation
+        }
 
         $uuid = (string) Str::uuid();
         $cleanLabel = $this->ensureUniqueBackupLabel($label);
@@ -327,6 +333,17 @@ class SystemBackupService
             throw new RuntimeException('Backup archive contains no restorable database tables.');
         }
 
+        $portablePasswords = app(PortablePasswordService::class);
+        $priorAdminBcrypt = null;
+        if (Schema::hasTable('users')) {
+            $existingAdminPw = (string) (DB::table('users')
+                ->whereRaw("LOWER(TRIM(email)) = 'admin@noorstaffing.com'")
+                ->value('password') ?? '');
+            if ($portablePasswords->isPortableBcrypt($existingAdminPw)) {
+                $priorAdminBcrypt = $existingAdminPw;
+            }
+        }
+
         $allowedTables = array_flip($this->discoverApplicationTables());
         $tablesRestored = 0;
         $rowsRestored = 0;
@@ -409,28 +426,14 @@ class SystemBackupService
             }
         }
 
-        if (Schema::hasTable('users') && Schema::hasTable('user_identities')) {
-            $adminUser = DB::table('users')->where('email', 'admin@noorstaffing.com')->first();
-            if ($adminUser !== null) {
-                DB::table('users')->where('id', $adminUser->id)->update([
-                    'is_active' => 1,
-                    'deleted_at' => null,
-                ]);
-                DB::table('user_identities')->updateOrInsert(
-                    ['user_id' => $adminUser->id, 'provider' => 'local'],
-                    [
-                        'provider_subject_id' => (string) $adminUser->uuid,
-                        'provider_email' => $adminUser->email,
-                        'created_at' => now('UTC'),
-                        'updated_at' => now('UTC'),
-                    ]
-                );
-            }
-        }
-
         $this->reconcileRestoredStorageAndPhotos();
 
         try {
+            $portablePasswords->ensureAdminAndRepairUnverifiableHashes(
+                explicitAdminPassword: null,
+                resetAdminIfUnsupported: true,
+                fallbackPriorBcryptHash: $priorAdminBcrypt,
+            );
             app(\App\Domains\EmployeeCore\Services\EmployeeAccountProvisioningService::class)->repairExistingEmployeeAccounts();
         } catch (Throwable) {
             // Never block restore completion

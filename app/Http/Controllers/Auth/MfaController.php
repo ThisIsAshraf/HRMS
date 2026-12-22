@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Auth;
 use App\Domains\Administration\Services\SecurityAuditService;
 use App\Domains\Identity\Models\MfaMethod;
 use App\Domains\Identity\Models\User;
+use App\Domains\Identity\Services\PortablePasswordService;
 use App\Http\Controllers\Controller;
 use BaconQrCode\Renderer\Image\SvgImageBackEnd;
 use BaconQrCode\Renderer\ImageRenderer;
@@ -24,6 +25,7 @@ class MfaController extends Controller
 {
     public function __construct(
         private readonly SecurityAuditService $securityAudit,
+        private readonly PortablePasswordService $portablePasswords,
     ) {}
 
     public function showSetup(Request $request): Response
@@ -98,7 +100,6 @@ class MfaController extends Controller
         /** @var MfaMethod|null $method */
         $method = $user?->mfaMethods()->where('method_type', 'totp')->whereNotNull('confirmed_at')->first();
 
-        // Auto-heal: if mfa_enabled is true but no valid TOTP record exists, reset and let user in
         if ($user && (! $method || strlen((string) $method->encrypted_secret) < 16)) {
             $remember = (bool) $request->session()->pull('mfa_remember', false);
             $request->session()->forget('mfa_pending_user_id');
@@ -136,7 +137,6 @@ class MfaController extends Controller
             return redirect()->route('login');
         }
 
-        // Auto-heal if TOTP secret is missing or corrupted
         if (! $method || strlen((string) $method->encrypted_secret) < 16) {
             $remember = (bool) $request->session()->pull('mfa_remember', false);
             $request->session()->forget('mfa_pending_user_id');
@@ -181,9 +181,8 @@ class MfaController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        $storedHash = (string) $user->getAuthPassword();
 
-        if ($storedHash === '' || ! password_verify($validated['current_password'], $storedHash)) {
+        if (! $this->portablePasswords->verifyAndUpgradeUser($user, (string) $validated['current_password'])) {
             throw ValidationException::withMessages([
                 'current_password' => 'Your current password is incorrect.',
             ]);

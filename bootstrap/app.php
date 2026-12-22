@@ -3,12 +3,16 @@
 use App\Domains\Identity\Models\User;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\PreventBackHistory;
+use App\Providers\PortableHashingServiceProvider;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
+    ->withProviders([
+        PortableHashingServiceProvider::class,
+    ])
     ->withRouting(
         web: __DIR__ . '/../routes/web.php',
         api: __DIR__ . '/../routes/api.php',
@@ -109,7 +113,6 @@ return Application::configure(basePath: dirname(__DIR__))
                 default => (string) ($cfg['error_page_message'] ?? 'A temporary system issue occurred. Please contact your administrator.'),
             };
 
-            // Inertia requests must ALWAYS receive a 303 redirect (or Inertia response), NEVER raw JSON
             if ($request->header('X-Inertia')) {
                 if (! $request->isMethod('GET')) {
                     return redirect()->back(303)->with('error', $friendlyMessage);
@@ -123,7 +126,6 @@ return Application::configure(basePath: dirname(__DIR__))
                 return redirect()->to($resolveHomeTarget($request->user()), 303)->with('error', $friendlyMessage);
             }
 
-            // Pure JSON / API requests (non-Inertia)
             if ($request->expectsJson()) {
                 return response()->json(['message' => $friendlyMessage, 'status' => $status], $status);
             }

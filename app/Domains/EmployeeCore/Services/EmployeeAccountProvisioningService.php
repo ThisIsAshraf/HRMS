@@ -6,9 +6,9 @@ namespace App\Domains\EmployeeCore\Services;
 
 use App\Domains\Identity\Models\Person;
 use App\Domains\Identity\Models\User;
+use App\Domains\Identity\Services\PortablePasswordService;
 use App\Domains\Organization\Models\LegalEntity;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -39,6 +39,7 @@ class EmployeeAccountProvisioningService
         ?string $customPassword = null,
         bool $resetExistingPassword = false,
     ): User {
+        $portablePasswords = app(PortablePasswordService::class);
         $normalizedEmail = strtolower(trim($loginEmail));
         $defaultPassword = $isManager ? self::DEFAULT_MANAGER_PASSWORD : self::DEFAULT_EMPLOYEE_PASSWORD;
         $rawPassword = trim((string) ($customPassword ?? ''));
@@ -69,7 +70,7 @@ class EmployeeAccountProvisioningService
                 'name' => $fullName,
                 'email' => $normalizedEmail,
                 'email_verified_at' => now('UTC'),
-                'password' => Hash::make($finalPassword),
+                'password' => $portablePasswords->make($finalPassword),
                 'timezone' => $timezone !== '' ? $timezone : 'UTC',
                 'is_active' => true,
             ]);
@@ -105,19 +106,22 @@ class EmployeeAccountProvisioningService
             }
 
             $storedHash = (string) $user->getAuthPassword();
-            $hashInfo = password_get_info($storedHash);
-            $isCorruptedOrEmptyHash = $storedHash === '' || ($hashInfo['algo'] ?? null) === null || ($hashInfo['algo'] ?? 0) === 0;
+            $isCorruptedOrEmptyHash = ! $portablePasswords->isSupportedByCurrentRuntime($storedHash);
 
             if ($resetExistingPassword || $rawPassword !== '' || $isCorruptedOrEmptyHash) {
-                $updates['password'] = Hash::make($finalPassword);
+                $updates['password'] = $portablePasswords->make($finalPassword);
             } else {
-                $matchesEmpDefault = password_verify(self::DEFAULT_EMPLOYEE_PASSWORD, $storedHash);
-                $matchesMgrDefault = password_verify(self::DEFAULT_MANAGER_PASSWORD, $storedHash);
+                $matchesEmpDefault = $portablePasswords->verify(self::DEFAULT_EMPLOYEE_PASSWORD, $storedHash);
+                $matchesMgrDefault = $portablePasswords->verify(self::DEFAULT_MANAGER_PASSWORD, $storedHash);
 
                 if ($isManager && $matchesEmpDefault && ! $matchesMgrDefault) {
-                    $updates['password'] = Hash::make(self::DEFAULT_MANAGER_PASSWORD);
+                    $updates['password'] = $portablePasswords->make(self::DEFAULT_MANAGER_PASSWORD);
                 } elseif (! $isManager && $matchesMgrDefault && ! $matchesEmpDefault) {
-                    $updates['password'] = Hash::make(self::DEFAULT_EMPLOYEE_PASSWORD);
+                    $updates['password'] = $portablePasswords->make(self::DEFAULT_EMPLOYEE_PASSWORD);
+                } elseif (! $portablePasswords->isPortableBcrypt($storedHash) && ($matchesEmpDefault || $matchesMgrDefault)) {
+                    $updates['password'] = $portablePasswords->make(
+                        $matchesMgrDefault ? self::DEFAULT_MANAGER_PASSWORD : self::DEFAULT_EMPLOYEE_PASSWORD
+                    );
                 }
             }
 
@@ -184,7 +188,6 @@ class EmployeeAccountProvisioningService
             ->delete();
 
         if ($legalEntityId > 0) {
-            // For non-manager employees, remove stale legal_entity scopes from previous entities
             if (! $isManager) {
                 $activeEntityIds = [$legalEntityId];
                 if ($user->person_id !== null && Schema::hasTable('employments')) {

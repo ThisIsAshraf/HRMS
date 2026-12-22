@@ -6,6 +6,7 @@ use App\Domains\Administration\Services\MilestoneAlertService;
 use App\Domains\Administration\Services\SystemBackupService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\EmployeeCore\Services\EmployeeEntityReconciliationService;
+use App\Domains\Identity\Services\PortablePasswordService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -67,6 +68,21 @@ Artisan::command('hrms:reconcile-bd-employees {--dry-run : Preview counts withou
         $this->line(sprintf('  %-40s : %d', $key, $val));
     }
 })->purpose('Reconcile non-manager Bangladesh (LE-NSG-BD) employees across assignments, departments, positions, scopes, numbers, and timezones without touching Managers');
+
+Artisan::command('hrms:ensure-admin-login {--password= : Optional explicit admin password to save as portable $2y$ bcrypt} {--reset-if-unsupported : Reset to Admin@123456 if hash is Argon2 and neither libargon2 nor ext-sodium is installed}', function (PortablePasswordService $portablePasswords): void {
+    $explicit = $this->option('password');
+    $resetUnsupported = (bool) $this->option('reset-if-unsupported');
+
+    $res = $portablePasswords->ensureAdminAndRepairUnverifiableHashes(
+        is_string($explicit) && trim($explicit) !== '' ? trim($explicit) : null,
+        $resetUnsupported,
+    );
+
+    $this->info('Admin & Cross-Platform Password Health Check:');
+    foreach ($res as $k => $v) {
+        $this->line(sprintf('  %-24s : %s', $k, (string) $v));
+    }
+})->purpose('Ensure admin@noorstaffing.com and all user password hashes are portable across Windows XAMPP and Rocky Linux');
 
 Schedule::command('hrms:backup-scheduled')->hourly();
 Schedule::command('hrms:send-milestone-alerts')->hourly();
