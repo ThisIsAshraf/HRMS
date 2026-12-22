@@ -264,6 +264,9 @@ onBeforeUnmount(() => {
     }
 });
 
+// 768 KB per chunk stays under even default 1 MB Nginx client_max_body_size & 2 MB PHP limits
+const CHUNK_SIZE_BYTES = 768 * 1024;
+
 const restoreUploadForm = useForm<{
     backup_file: File | null;
     restore_attachments: boolean;
@@ -271,6 +274,187 @@ const restoreUploadForm = useForm<{
     backup_file: null,
     restore_attachments: true,
 });
+
+const isChunkUploading = ref(false);
+const isFinalizingRestore = ref(false);
+const uploadProgressPct = ref(0);
+const uploadStatusText = ref("");
+const uploadErrorText = ref("");
+
+const isRestoreBusy = computed(
+    () =>
+        isChunkUploading.value ||
+        isFinalizingRestore.value ||
+        restoreUploadForm.processing,
+);
+
+const formatMegabytes = (bytes: number): string =>
+    `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+/**
+ * Works across both HTTP LAN IPs (http://192.168.x.x where crypto.randomUUID is unavailable) and HTTPS.
+ */
+const generateSafeUploadId = (): string => {
+    const stamp = Date.now().toString(36);
+    const r1 = Math.random().toString(36).slice(2, 12);
+    const r2 = Math.random().toString(36).slice(2, 12);
+    return `bkp_${stamp}_${r1}${r2}`;
+};
+
+const readXsrfCookieToken = (): string => {
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : "";
+};
+
+const uploadSingleChunkWithRetry = async (
+    uploadId: string,
+    chunkIndex: number,
+    totalChunks: number,
+    originalName: string,
+    blob: Blob,
+): Promise<void> => {
+    let lastErr = "Chunk upload failed.";
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+            const fd = new FormData();
+            fd.append("upload_id", uploadId);
+            fd.append("chunk_index", String(chunkIndex));
+            fd.append("total_chunks", String(totalChunks));
+            fd.append("original_name", originalName);
+            fd.append("chunk", blob, `part_${chunkIndex}.bin`);
+
+            const headers: Record<string, string> = {
+                Accept: "application/json",
+                "X-Requested-With": "XMLHttpRequest",
+            };
+            const xsrf = readXsrfCookieToken();
+            if (xsrf) {
+                headers["X-XSRF-TOKEN"] = xsrf;
+            } else {
+                const meta = document
+                    .querySelector('meta[name="csrf-token"]')
+                    ?.getAttribute("content");
+                if (meta) {
+                    headers["X-CSRF-TOKEN"] = meta;
+                }
+            }
+
+            const resp = await fetch(
+                "/administration/settings/backups/upload-chunk",
+                {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers,
+                    body: fd,
+                },
+            );
+
+            if (resp.ok) {
+                return;
+            }
+
+            let errDetail = `HTTP ${resp.status}`;
+            try {
+                const errJson = await resp.json();
+                errDetail = errJson?.message || errDetail;
+            } catch {
+                // Keep HTTP status code message
+            }
+            lastErr = `Chunk ${chunkIndex + 1}/${totalChunks} rejected (${errDetail}).`;
+        } catch (err) {
+            lastErr =
+                err instanceof Error
+                    ? err.message
+                    : "Network interruption during chunk upload.";
+        }
+
+        if (attempt < 3) {
+            await new Promise((r) => setTimeout(r, 400 * attempt));
+        }
+    }
+
+    throw new Error(lastErr);
+};
+
+const submitChunkedUploadRestore = async (): Promise<void> => {
+    const file = restoreUploadForm.backup_file;
+    if (!file || isRestoreBusy.value) {
+        return;
+    }
+
+    uploadErrorText.value = "";
+    uploadProgressPct.value = 0;
+    isChunkUploading.value = true;
+
+    const totalSize = file.size;
+    const totalChunks = Math.max(1, Math.ceil(totalSize / CHUNK_SIZE_BYTES));
+    const uploadId = generateSafeUploadId();
+
+    try {
+        for (let idx = 0; idx < totalChunks; idx++) {
+            const start = idx * CHUNK_SIZE_BYTES;
+            const end = Math.min(totalSize, start + CHUNK_SIZE_BYTES);
+            const slice = file.slice(start, end);
+
+            uploadStatusText.value = `Uploading archive (${formatMegabytes(end)} / ${formatMegabytes(totalSize)}) · Part ${idx + 1} of ${totalChunks}...`;
+
+            await uploadSingleChunkWithRetry(
+                uploadId,
+                idx,
+                totalChunks,
+                file.name,
+                slice,
+            );
+
+            uploadProgressPct.value = Math.round(
+                ((idx + 1) / totalChunks) * 100,
+            );
+        }
+
+        isChunkUploading.value = false;
+        isFinalizingRestore.value = true;
+        uploadStatusText.value =
+            "Archive uploaded (100%). Restoring all database tables, settings & storage attachments...";
+
+        router.post(
+            "/administration/settings/backups/finalize-chunked-restore",
+            {
+                upload_id: uploadId,
+                total_chunks: totalChunks,
+                original_name: file.name,
+                restore_attachments: restoreUploadForm.restore_attachments,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    restoreUploadForm.reset("backup_file");
+                    uploadProgressPct.value = 0;
+                    uploadStatusText.value = "";
+                },
+                onError: (errors) => {
+                    const firstMsg = Object.values(errors)[0];
+                    uploadErrorText.value =
+                        typeof firstMsg === "string"
+                            ? firstMsg
+                            : "Failed to finalize backup restore.";
+                },
+                onFinish: () => {
+                    isFinalizingRestore.value = false;
+                },
+            },
+        );
+    } catch (err) {
+        isChunkUploading.value = false;
+        isFinalizingRestore.value = false;
+        uploadStatusText.value = "";
+        uploadErrorText.value =
+            err instanceof Error
+                ? err.message
+                : "Backup upload failed before restore could start.";
+    }
+};
+
 const scheduleForm = useForm({
     backup_frequency: props.settings.backup_frequency ?? "daily",
     backup_hour: props.settings.backup_hour ?? "02:00",
@@ -520,23 +704,15 @@ const confirmRestore = (uuid: string, label: string): void => {
                     >
                     <CardDescription
                         >Upload a previously exported HRMS `.zip` or `.json`
-                        archive to restore every database table and user
-                        attachment.</CardDescription
+                        archive of any size (chunked upload bypasses server upload
+                        size caps) to restore database tables and user
+                        attachments.</CardDescription
                     >
                 </CardHeader>
                 <CardContent>
                     <form
                         class="space-y-3 text-xs"
-                        @submit.prevent="
-                            restoreUploadForm.post(
-                                '/administration/settings/backups/upload-restore',
-                                {
-                                    forceFormData: true,
-                                    onSuccess: () =>
-                                        restoreUploadForm.reset('backup_file'),
-                                },
-                            )
-                        "
+                        @submit.prevent="submitChunkedUploadRestore"
                     >
                         <FileDropzone
                             accept=".zip,.json"
@@ -546,12 +722,43 @@ const confirmRestore = (uuid: string, label: string): void => {
                             required
                             v-model="restoreUploadForm.backup_file"
                         />
+
+                        <div
+                            v-if="isRestoreBusy || uploadProgressPct > 0"
+                            class="rounded-lg border border-blue-200 bg-blue-50/70 p-2.5 space-y-1.5"
+                        >
+                            <div
+                                class="flex items-center justify-between text-[11px] font-medium text-blue-950"
+                            >
+                                <span>{{ uploadStatusText }}</span>
+                                <span class="font-mono"
+                                    >{{ uploadProgressPct }}%</span
+                                >
+                            </div>
+                            <div
+                                class="h-2 w-full overflow-hidden rounded-full bg-blue-200"
+                            >
+                                <div
+                                    class="h-full bg-blue-700 transition-all duration-150"
+                                    :style="{ width: `${uploadProgressPct}%` }"
+                                />
+                            </div>
+                        </div>
+
+                        <div
+                            v-if="uploadErrorText"
+                            class="rounded-lg border border-red-200 bg-red-50 p-2.5 text-[11px] text-red-800"
+                        >
+                            {{ uploadErrorText }}
+                        </div>
+
                         <label
                             class="flex items-center gap-2 font-medium text-slate-700 cursor-pointer"
                         >
                             <input
                                 v-model="restoreUploadForm.restore_attachments"
                                 type="checkbox"
+                                :disabled="isRestoreBusy"
                             />
                             Also restore all user documents, avatars, branding
                             logos &amp; storage attachments
@@ -560,14 +767,15 @@ const confirmRestore = (uuid: string, label: string): void => {
                             type="submit"
                             variant="secondary"
                             :disabled="
-                                restoreUploadForm.processing ||
-                                !restoreUploadForm.backup_file
+                                isRestoreBusy || !restoreUploadForm.backup_file
                             "
                         >
                             {{
-                                restoreUploadForm.processing
-                                    ? "Restoring..."
-                                    : "Upload & Restore Everything"
+                                isChunkUploading
+                                    ? `Uploading (${uploadProgressPct}%)...`
+                                    : isFinalizingRestore
+                                      ? "Restoring Database & Files..."
+                                      : "Upload & Restore Everything"
                             }}
                         </Button>
                     </form>

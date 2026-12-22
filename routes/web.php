@@ -249,6 +249,8 @@ Route::middleware('auth')->group(function (): void {
     // Dedicated Backup & Recovery Routes
     Route::post('/administration/settings/backups', [BackupController::class, 'store'])->name('administration.settings.backups.store');
     Route::post('/administration/settings/backups/upload-restore', [BackupController::class, 'uploadRestore'])->name('administration.settings.backups.upload-restore');
+    Route::post('/administration/settings/backups/upload-chunk', [BackupController::class, 'uploadChunk'])->name('administration.settings.backups.upload-chunk');
+    Route::post('/administration/settings/backups/finalize-chunked-restore', [BackupController::class, 'finalizeChunkedRestore'])->name('administration.settings.backups.finalize-chunked-restore');
     Route::post('/administration/settings/backups/schedule', [BackupController::class, 'updateSchedule'])->name('administration.settings.backups.schedule');
     Route::get('/administration/settings/backups/{uuid}/download', [BackupController::class, 'download'])->name('administration.settings.backups.download');
     Route::post('/administration/settings/backups/{uuid}/restore', [BackupController::class, 'restore'])->name('administration.settings.backups.restore');

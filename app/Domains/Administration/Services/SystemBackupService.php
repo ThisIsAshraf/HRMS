@@ -134,10 +134,9 @@ class SystemBackupService
      */
     public function createSnapshot(string $label = '', ?int $actorUserId = null): array
     {
-        @ini_set('memory_limit', '1024M');
-        @set_time_limit(300);
+        @ini_set('memory_limit', '2048M');
+        @set_time_limit(600);
 
-        // Normalize known Argon2 hashes into portable $2y$ bcrypt before exporting snapshot
         try {
             app(PortablePasswordService::class)->ensureAdminAndRepairUnverifiableHashes(null, false);
         } catch (Throwable) {
@@ -183,9 +182,13 @@ class SystemBackupService
         ];
 
         $json = (string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        unset($payload, $data, $attachments);
+
         if ($json === '') {
             throw new RuntimeException('Failed to encode full database & attachment snapshot.');
         }
+
+        $manifestMeta = json_decode(substr($json, 0, 1024) . '}', true);
 
         Storage::disk('local')->makeDirectory('backups');
         $relativePath = "backups/{$uuid}.zip";
@@ -202,6 +205,18 @@ class SystemBackupService
             $relativePath = "backups/{$uuid}.json";
             Storage::disk('local')->put($relativePath, $json);
         }
+
+        $tableCount = is_array($manifestMeta['manifest'] ?? null)
+            ? (int) ($manifestMeta['manifest']['table_count'] ?? count($tables))
+            : count($tables);
+        $filesCount = 0;
+        if (preg_match('/"attachments_count"\s*:\s*(\d+)/', substr($json, 0, 1024), $m) === 1) {
+            $filesCount = (int) $m[1];
+        }
+        if (preg_match('/"table_count"\s*:\s*(\d+)/', substr($json, 0, 1024), $mt) === 1) {
+            $tableCount = (int) $mt[1];
+        }
+        unset($json);
 
         $checksum = (string) hash_file('sha256', Storage::disk('local')->path($relativePath));
         $sizeBytes = (int) Storage::disk('local')->size($relativePath);
@@ -221,9 +236,9 @@ class SystemBackupService
         return [
             'uuid' => $uuid,
             'label' => $cleanLabel,
-            'tables' => count($data),
+            'tables' => $tableCount,
             'rows' => $totalRows,
-            'files' => count($attachments),
+            'files' => $filesCount,
             'size_bytes' => $sizeBytes,
             'checksum' => $checksum,
         ];
@@ -282,6 +297,9 @@ class SystemBackupService
      */
     public function extractJsonFromFile(string $filePath): string
     {
+        @ini_set('memory_limit', '2048M');
+        @set_time_limit(600);
+
         if (! file_exists($filePath)) {
             throw new RuntimeException('Backup archive file could not be read from disk.');
         }
@@ -315,11 +333,13 @@ class SystemBackupService
      */
     public function restoreFromRawJson(string $rawJson, bool $restoreAttachments = true): array
     {
-        @ini_set('memory_limit', '1024M');
-        @set_time_limit(300);
+        @ini_set('memory_limit', '2048M');
+        @set_time_limit(600);
 
         /** @var array<string, mixed>|null $decoded */
         $decoded = json_decode($rawJson, true);
+        unset($rawJson);
+
         if (! is_array($decoded)) {
             throw new RuntimeException('Invalid backup archive: unable to parse JSON payload.');
         }
@@ -394,6 +414,8 @@ class SystemBackupService
             }
         }
 
+        unset($tableMap);
+
         $attachmentsRestored = 0;
         if ($restoreAttachments && isset($decoded['attachments']) && is_array($decoded['attachments'])) {
             foreach ($decoded['attachments'] as $att) {
@@ -411,7 +433,7 @@ class SystemBackupService
                     $relPath = substr($relPath, strlen('private/'));
                 }
 
-                if ($relPath === '' || str_starts_with($relPath, 'backups/') || str_starts_with($relPath, 'public/')) {
+                if ($relPath === '' || str_starts_with($relPath, 'backups/') || str_starts_with($relPath, 'backup_chunks/') || str_starts_with($relPath, 'public/')) {
                     continue;
                 }
 
@@ -425,6 +447,8 @@ class SystemBackupService
                 }
             }
         }
+
+        unset($decoded);
 
         $this->reconcileRestoredStorageAndPhotos();
 
@@ -571,7 +595,7 @@ class SystemBackupService
 
     /**
      * Collect ALL files directly from the configured 'public' and 'local' disk roots
-     * (excluding only the 'backups/' directory itself).
+     * (excluding only 'backups/' and 'backup_chunks/' directories).
      *
      * @return array<int, array{disk:string,path:string,base64:string}>
      */
@@ -590,7 +614,14 @@ class SystemBackupService
                     continue;
                 }
                 $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($root))), '/');
-                if ($rel === '' || ($disk === 'local' && (str_starts_with($rel, 'backups/') || str_starts_with($rel, 'public/')))) {
+                if (
+                    $rel === ''
+                    || ($disk === 'local' && (
+                        str_starts_with($rel, 'backups/')
+                        || str_starts_with($rel, 'backup_chunks/')
+                        || str_starts_with($rel, 'public/')
+                    ))
+                ) {
                     continue;
                 }
                 $bytes = file_get_contents($file->getPathname());
