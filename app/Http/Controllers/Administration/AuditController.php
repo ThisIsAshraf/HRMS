@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Administration;
 
+use App\Domains\Administration\Services\AuditTrailPresenterService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SecurityAuditService;
 use App\Domains\Administration\Services\SystemSettingsService;
@@ -24,6 +25,7 @@ class AuditController extends Controller
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SystemSettingsService $settingsService,
         private readonly SecurityAuditService $securityAudit,
+        private readonly AuditTrailPresenterService $presenter,
     ) {}
 
     public function index(Request $request): Response
@@ -39,6 +41,8 @@ class AuditController extends Controller
         $dateFrom = trim((string) $request->query('date_from', ''));
         $dateTo = trim((string) $request->query('date_to', ''));
 
+        $matchingEmpIds = $search !== '' ? $this->findMatchingEmploymentIds($search) : [];
+
         $auditQuery = DB::table('audit_logs')
             ->leftJoin('users', 'users.id', '=', 'audit_logs.actor_user_id')
             ->leftJoin('legal_entities', 'legal_entities.id', '=', 'audit_logs.legal_entity_id')
@@ -50,26 +54,38 @@ class AuditController extends Controller
                 'users.email as actor_email',
                 'audit_logs.legal_entity_id',
                 'legal_entities.code as entity_code',
+                'legal_entities.legal_name as entity_name',
                 'audit_logs.auditable_type',
                 'audit_logs.auditable_id',
                 'audit_logs.action',
+                'audit_logs.old_values',
                 'audit_logs.new_values',
                 'audit_logs.ip_address',
                 'audit_logs.user_agent',
+                'audit_logs.telemetry_json',
                 'audit_logs.occurred_at',
             ]);
 
         if ($search !== '') {
-            $auditQuery->where(function ($q) use ($search): void {
-                $q->where('audit_logs.action', 'like', "%{$search}%")
-                    ->orWhere('audit_logs.auditable_type', 'like', "%{$search}%")
-                    ->orWhere('audit_logs.ip_address', 'like', "%{$search}%")
-                    ->orWhere('users.name', 'like', "%{$search}%")
-                    ->orWhere('users.email', 'like', "%{$search}%");
+            $like = '%' . $this->escapeLike($search) . '%';
+            $auditQuery->where(static function ($q) use ($like, $matchingEmpIds): void {
+                $q->where('audit_logs.action', 'like', $like)
+                    ->orWhere('audit_logs.auditable_type', 'like', $like)
+                    ->orWhere('audit_logs.old_values', 'like', $like)
+                    ->orWhere('audit_logs.new_values', 'like', $like)
+                    ->orWhere('audit_logs.ip_address', 'like', $like)
+                    ->orWhere('users.name', 'like', $like)
+                    ->orWhere('users.email', 'like', $like)
+                    ->orWhere('legal_entities.legal_name', 'like', $like)
+                    ->orWhere('legal_entities.code', 'like', $like);
+
+                if ($matchingEmpIds !== []) {
+                    $q->orWhereIn('audit_logs.auditable_id', $matchingEmpIds);
+                }
             });
         }
         if ($actionFilter !== '') {
-            $auditQuery->where('audit_logs.action', $actionFilter);
+            $this->applyActionCategoryFilter($auditQuery, $actionFilter);
         }
         if ($dateFrom !== '') {
             $auditQuery->whereDate('audit_logs.occurred_at', '>=', $dateFrom);
@@ -79,6 +95,7 @@ class AuditController extends Controller
         }
 
         $auditPaginator = $auditQuery->orderByDesc('audit_logs.id')->paginate($perPage, ['*'], 'audit_page')->withQueryString();
+        $auditPaginator->setCollection($this->presenter->formatAuditLogs($auditPaginator->getCollection()));
 
         $loginQuery = DB::table('login_logs')
             ->leftJoin('users', 'users.id', '=', 'login_logs.user_id')
@@ -92,15 +109,24 @@ class AuditController extends Controller
                 'login_logs.failure_reason',
                 'login_logs.ip_address',
                 'login_logs.user_agent',
+                'login_logs.device_type',
+                'login_logs.browser_name',
+                'login_logs.os_name',
+                'login_logs.geo_country',
+                'login_logs.geo_region',
+                'login_logs.geo_city',
+                'login_logs.telemetry_json',
                 'login_logs.logged_at',
             ]);
 
         if ($search !== '') {
-            $loginQuery->where(function ($q) use ($search): void {
-                $q->where('login_logs.email_attempted', 'like', "%{$search}%")
-                    ->orWhere('login_logs.ip_address', 'like', "%{$search}%")
-                    ->orWhere('login_logs.user_agent', 'like', "%{$search}%")
-                    ->orWhere('users.name', 'like', "%{$search}%");
+            $like = '%' . $this->escapeLike($search) . '%';
+            $loginQuery->where(static function ($q) use ($like): void {
+                $q->where('login_logs.email_attempted', 'like', $like)
+                    ->orWhere('login_logs.ip_address', 'like', $like)
+                    ->orWhere('login_logs.browser_name', 'like', $like)
+                    ->orWhere('login_logs.os_name', 'like', $like)
+                    ->orWhere('users.name', 'like', $like);
             });
         }
         if ($statusFilter !== '') {
@@ -114,21 +140,48 @@ class AuditController extends Controller
         }
 
         $loginPaginator = $loginQuery->orderByDesc('login_logs.id')->paginate($perPage, ['*'], 'login_page')->withQueryString();
+        $loginPaginator->setCollection($this->presenter->formatLoginLogs($loginPaginator->getCollection()));
 
         $accessQuery = DB::table('data_access_logs')
             ->leftJoin('users', 'users.id', '=', 'data_access_logs.user_id')
+            ->leftJoin('legal_entities', 'legal_entities.id', '=', 'data_access_logs.legal_entity_id')
             ->select([
                 'data_access_logs.id',
                 'data_access_logs.user_id',
                 'users.name as actor_name',
                 'users.email as actor_email',
                 'data_access_logs.legal_entity_id',
+                'legal_entities.code as entity_code',
+                'legal_entities.legal_name as entity_name',
                 'data_access_logs.resource_type',
                 'data_access_logs.resource_id',
                 'data_access_logs.access_type',
                 'data_access_logs.ip_address',
                 'data_access_logs.accessed_at',
             ]);
+
+        if ($search !== '') {
+            $like = '%' . $this->escapeLike($search) . '%';
+            $accessQuery->where(static function ($q) use ($like, $matchingEmpIds): void {
+                $q->where('data_access_logs.resource_type', 'like', $like)
+                    ->orWhere('data_access_logs.access_type', 'like', $like)
+                    ->orWhere('data_access_logs.ip_address', 'like', $like)
+                    ->orWhere('users.name', 'like', $like)
+                    ->orWhere('users.email', 'like', $like);
+                if ($matchingEmpIds !== []) {
+                    $q->orWhereIn('data_access_logs.resource_id', $matchingEmpIds);
+                }
+            });
+        }
+        if ($dateFrom !== '') {
+            $accessQuery->whereDate('data_access_logs.accessed_at', '>=', $dateFrom);
+        }
+        if ($dateTo !== '') {
+            $accessQuery->whereDate('data_access_logs.accessed_at', '<=', $dateTo);
+        }
+
+        $accessPaginator = $accessQuery->orderByDesc('data_access_logs.id')->paginate($perPage, ['*'], 'access_page')->withQueryString();
+        $accessPaginator->setCollection($this->presenter->formatDataAccessLogs($accessPaginator->getCollection()));
 
         $securityQuery = DB::table('security_events')
             ->leftJoin('users', 'users.id', '=', 'security_events.user_id')
@@ -144,6 +197,27 @@ class AuditController extends Controller
                 'security_events.occurred_at',
             ]);
 
+        if ($search !== '') {
+            $like = '%' . $this->escapeLike($search) . '%';
+            $securityQuery->where(static function ($q) use ($like): void {
+                $q->where('security_events.event_type', 'like', $like)
+                    ->orWhere('security_events.severity', 'like', $like)
+                    ->orWhere('security_events.metadata', 'like', $like)
+                    ->orWhere('security_events.ip_address', 'like', $like)
+                    ->orWhere('users.name', 'like', $like)
+                    ->orWhere('users.email', 'like', $like);
+            });
+        }
+        if ($dateFrom !== '') {
+            $securityQuery->whereDate('security_events.occurred_at', '>=', $dateFrom);
+        }
+        if ($dateTo !== '') {
+            $securityQuery->whereDate('security_events.occurred_at', '<=', $dateTo);
+        }
+
+        $securityPaginator = $securityQuery->orderByDesc('security_events.id')->paginate($perPage, ['*'], 'sec_page')->withQueryString();
+        $securityPaginator->setCollection($this->presenter->formatSecurityEvents($securityPaginator->getCollection()));
+
         $isGlobalSuperAdmin = $user->roles()->where('code', 'global_super_admin')->exists();
 
         return Inertia::render('Administration/AuditLogs', [
@@ -157,8 +231,8 @@ class AuditController extends Controller
             ],
             'canDeleteLogs' => $isGlobalSuperAdmin,
             'loginLogs' => $loginPaginator,
-            'securityEvents' => $securityQuery->orderByDesc('security_events.id')->paginate($perPage, ['*'], 'sec_page')->withQueryString(),
-            'dataAccessLogs' => $accessQuery->orderByDesc('data_access_logs.id')->paginate($perPage, ['*'], 'access_page')->withQueryString(),
+            'securityEvents' => $securityPaginator,
+            'dataAccessLogs' => $accessPaginator,
             'auditLogs' => $auditPaginator,
             'retentionPolicies' => DB::table('data_retention_policies')
                 ->leftJoin('countries', 'countries.id', '=', 'data_retention_policies.country_id')
@@ -185,50 +259,128 @@ class AuditController extends Controller
         $format = strtolower((string) $request->query('format', 'excel'));
         $dataset = (string) $request->query('dataset', 'audit');
         $search = trim((string) $request->query('q', ''));
+        $actionFilter = trim((string) $request->query('action', ''));
+        $dateFrom = trim((string) $request->query('date_from', ''));
+        $dateTo = trim((string) $request->query('date_to', ''));
         $stamp = now('UTC')->format('Ymd_His');
 
         if ($dataset === 'login') {
-            $rows = DB::table('login_logs')
+            $rawRows = DB::table('login_logs')
                 ->leftJoin('users', 'users.id', '=', 'login_logs.user_id')
                 ->select([
                     'login_logs.id',
-                    'users.name as actor_name',
+                    'login_logs.user_id',
+                    'users.name as user_name',
                     'login_logs.email_attempted',
                     'login_logs.auth_method',
                     'login_logs.status',
                     'login_logs.failure_reason',
                     'login_logs.ip_address',
                     'login_logs.user_agent',
+                    'login_logs.device_type',
+                    'login_logs.browser_name',
+                    'login_logs.os_name',
+                    'login_logs.geo_country',
+                    'login_logs.geo_region',
+                    'login_logs.geo_city',
+                    'login_logs.telemetry_json',
                     'login_logs.logged_at',
                 ])
-                ->when($search !== '', fn ($q) => $q->where('login_logs.email_attempted', 'like', "%{$search}%")->orWhere('login_logs.ip_address', 'like', "%{$search}%"))
+                ->when($search !== '', function ($q) use ($search): void {
+                    $like = '%' . $this->escapeLike($search) . '%';
+                    $q->where('login_logs.email_attempted', 'like', $like)
+                        ->orWhere('login_logs.ip_address', 'like', $like)
+                        ->orWhere('users.name', 'like', $like);
+                })
+                ->when($dateFrom !== '', fn ($q) => $q->whereDate('login_logs.logged_at', '>=', $dateFrom))
+                ->when($dateTo !== '', fn ($q) => $q->whereDate('login_logs.logged_at', '<=', $dateTo))
                 ->orderByDesc('login_logs.id')
                 ->limit(5000)
-                ->get()
-                ->map(static fn ($r): array => (array) $r)
-                ->all();
-            $headings = ['ID', 'User', 'Email Attempted', 'Method', 'Status', 'Reason', 'IP Address', 'User Agent', 'Logged At (UTC)'];
+                ->get();
+
+            $formatted = $this->presenter->formatLoginLogs($rawRows);
+            $headings = ['When (UTC)', 'User', 'Email', 'Sign-In Method', 'Outcome', 'Reason', 'Device & Browser', 'IP Address', 'Summary'];
+            $rows = $formatted->map(static fn (array $r): array => [
+                $r['logged_at'],
+                $r['user_name'],
+                $r['email_attempted'],
+                $r['auth_method_label'],
+                $r['status_label'],
+                $r['failure_reason'] ?? '—',
+                $r['device_summary'],
+                $r['ip_address'],
+                $r['summary'],
+            ])->all();
         } else {
-            $rows = DB::table('audit_logs')
+            $rawRows = DB::table('audit_logs')
                 ->leftJoin('users', 'users.id', '=', 'audit_logs.actor_user_id')
+                ->leftJoin('legal_entities', 'legal_entities.id', '=', 'audit_logs.legal_entity_id')
                 ->select([
                     'audit_logs.id',
+                    'audit_logs.uuid',
+                    'audit_logs.actor_user_id',
                     'users.name as actor_name',
                     'users.email as actor_email',
-                    'audit_logs.action',
+                    'audit_logs.legal_entity_id',
+                    'legal_entities.code as entity_code',
+                    'legal_entities.legal_name as entity_name',
                     'audit_logs.auditable_type',
                     'audit_logs.auditable_id',
-                    'audit_logs.ip_address',
-                    'audit_logs.occurred_at',
+                    'audit_logs.action',
+                    'audit_logs.old_values',
                     'audit_logs.new_values',
+                    'audit_logs.ip_address',
+                    'audit_logs.user_agent',
+                    'audit_logs.telemetry_json',
+                    'audit_logs.occurred_at',
                 ])
-                ->when($search !== '', fn ($q) => $q->where('audit_logs.action', 'like', "%{$search}%")->orWhere('users.email', 'like', "%{$search}%"))
+                ->when($search !== '', function ($q) use ($search): void {
+                    $like = '%' . $this->escapeLike($search) . '%';
+                    $q->where(static function ($sub) use ($like): void {
+                        $sub->where('audit_logs.action', 'like', $like)
+                            ->orWhere('audit_logs.new_values', 'like', $like)
+                            ->orWhere('users.name', 'like', $like)
+                            ->orWhere('users.email', 'like', $like);
+                    });
+                })
+                ->when($actionFilter !== '', fn ($q) => $this->applyActionCategoryFilter($q, $actionFilter))
+                ->when($dateFrom !== '', fn ($q) => $q->whereDate('audit_logs.occurred_at', '>=', $dateFrom))
+                ->when($dateTo !== '', fn ($q) => $q->whereDate('audit_logs.occurred_at', '<=', $dateTo))
                 ->orderByDesc('audit_logs.id')
                 ->limit(5000)
-                ->get()
-                ->map(static fn ($r): array => (array) $r)
-                ->all();
-            $headings = ['ID', 'Actor Name', 'Actor Email', 'Action', 'Target Type', 'Target ID', 'IP Address', 'Occurred At (UTC)', 'Changes'];
+                ->get();
+
+            $formatted = $this->presenter->formatAuditLogs($rawRows);
+            $headings = [
+                'Audit Ref',
+                'When (UTC)',
+                'Who (Actor)',
+                'Actor Email',
+                'Role',
+                'Module / Where',
+                'What Happened',
+                'Affected Record',
+                'Legal Entity',
+                'Plain-English Summary',
+                'Field Changes (Before -> After)',
+                'IP Address',
+                'Browser / Device',
+            ];
+            $rows = $formatted->map(fn (array $r): array => [
+                $r['ref_number'],
+                $r['occurred_at'],
+                $r['actor_name'],
+                $r['actor_email'] ?? '—',
+                $r['actor_role'],
+                $r['where_location'],
+                $r['action_label'],
+                $r['target_label'],
+                $r['entity_display'],
+                $r['summary'],
+                $this->presenter->formatChangesForExport($r['changes']),
+                $r['ip_address'],
+                $r['device_summary'],
+            ])->all();
         }
 
         $this->securityAudit->recordSecurityEvent($user->id, 'audit_logs.exported', 'low', [
@@ -238,8 +390,8 @@ class AuditController extends Controller
         ]);
 
         if ($format === 'pdf') {
-            $html = '<html><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:10px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:5px;text-align:left;word-break:break-word}th{background:#0f172a;color:#fff}</style></head><body>';
-            $html .= '<h2>Audit Export (' . e(strtoupper($dataset)) . ') — ' . e($stamp) . ' UTC</h2><table><thead><tr>';
+            $html = '<html><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:9px;color:#0f172a}h2{margin-bottom:8px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:4px 5px;text-align:left;vertical-align:top;word-break:break-word}th{background:#0f172a;color:#fff;font-size:8.5px}tr:nth-child(even){background:#f8fafc}</style></head><body>';
+            $html .= '<h2>Audit Trail Report (' . e(strtoupper($dataset)) . ') — ' . e($stamp) . ' UTC</h2><table><thead><tr>';
             foreach ($headings as $h) {
                 $html .= '<th>' . e($h) . '</th>';
             }
@@ -247,7 +399,7 @@ class AuditController extends Controller
             foreach ($rows as $row) {
                 $html .= '<tr>';
                 foreach (array_values($row) as $val) {
-                    $html .= '<td>' . e(mb_substr((string) ($val ?? ''), 0, 220)) . '</td>';
+                    $html .= '<td>' . e(mb_substr((string) ($val ?? ''), 0, 260)) . '</td>';
                 }
                 $html .= '</tr>';
             }
@@ -265,12 +417,11 @@ class AuditController extends Controller
             ]);
         }
 
-        // SpreadsheetML (.xls) opens natively in Excel with columns and styling without extra macros
         $filename = "audit_{$dataset}_{$stamp}.xls";
 
         return response()->streamDownload(function () use ($headings, $rows): void {
             echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-            echo "<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\">\n<Worksheet ss:Name=\"AuditLogs\">\n<Table>\n<Row>";
+            echo "<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\">\n<Worksheet ss:Name=\"AuditTrail\">\n<Table>\n<Row>";
             foreach ($headings as $h) {
                 echo '<Cell><Data ss:Type="String">' . htmlspecialchars($h, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</Data></Cell>';
             }
@@ -278,7 +429,7 @@ class AuditController extends Controller
             foreach ($rows as $row) {
                 echo '<Row>';
                 foreach (array_values($row) as $val) {
-                    $clean = mb_substr((string) ($val ?? ''), 0, 500);
+                    $clean = mb_substr((string) ($val ?? ''), 0, 800);
                     echo '<Cell><Data ss:Type="String">' . htmlspecialchars($clean, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</Data></Cell>';
                 }
                 echo "</Row>\n";
@@ -499,5 +650,61 @@ class AuditController extends Controller
         ]);
 
         return redirect()->back()->with('success', $deleted > 0 ? 'Backup snapshot deleted.' : 'Backup snapshot not found.');
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function findMatchingEmploymentIds(string $search): array
+    {
+        $like = '%' . $this->escapeLike($search) . '%';
+
+        return DB::table('employments as e')
+            ->join('persons as p', 'p.id', '=', 'e.person_id')
+            ->where(static function ($q) use ($like): void {
+                $q->where('e.employee_number', 'like', $like)
+                    ->orWhere('p.first_name', 'like', $like)
+                    ->orWhere('p.middle_name', 'like', $like)
+                    ->orWhere('p.last_name', 'like', $like)
+                    ->orWhereRaw("CONCAT_WS(' ', p.first_name, NULLIF(p.middle_name, ''), NULLIF(p.last_name, '')) LIKE ?", [$like]);
+            })
+            ->limit(200)
+            ->pluck('e.id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+    }
+
+    private function applyActionCategoryFilter(object $query, string $actionFilter): void
+    {
+        match ($actionFilter) {
+            'created' => $query->where(static function ($q): void {
+                $q->where('audit_logs.action', 'created')
+                    ->orWhere('audit_logs.action', 'like', '%.created')
+                    ->orWhere('audit_logs.action', 'like', '%.generated');
+            }),
+            'updated' => $query->where(static function ($q): void {
+                $q->where('audit_logs.action', 'updated')
+                    ->orWhere('audit_logs.action', 'like', '%.updated')
+                    ->orWhere('audit_logs.action', 'like', '%.field_cleared');
+            }),
+            'deleted' => $query->where(static function ($q): void {
+                $q->where('audit_logs.action', 'deleted')
+                    ->orWhere('audit_logs.action', 'like', '%.deleted')
+                    ->orWhere('audit_logs.action', 'like', '%.removed');
+            }),
+            'employee' => $query->where(static function ($q): void {
+                $q->where('audit_logs.action', 'like', 'employee.%')
+                    ->orWhere('audit_logs.auditable_type', 'like', '%Employment%')
+                    ->orWhere('audit_logs.auditable_type', 'like', '%Person%');
+            }),
+            'ess' => $query->where('audit_logs.action', 'like', 'ess.%'),
+            'offers' => $query->where('audit_logs.action', 'like', 'offer_letter.%'),
+            default => $query->where('audit_logs.action', $actionFilter),
+        };
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 }

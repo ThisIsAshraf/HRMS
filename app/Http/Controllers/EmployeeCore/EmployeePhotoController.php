@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\EmployeeCore;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\SecurityAuditService;
 use App\Domains\EmployeeCore\Models\Employment;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
@@ -12,15 +13,13 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
-use Throwable;
 
 class EmployeePhotoController extends Controller
 {
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
+        private readonly SecurityAuditService $securityAudit,
     ) {}
 
     public function store(Request $request, string $uuid): RedirectResponse
@@ -53,12 +52,17 @@ class EmployeePhotoController extends Controller
             'updated_at' => now('UTC'),
         ]);
 
-        // Clear any older ESS public avatar override so ESS immediately reflects the Admin-uploaded photo
         $this->clearLinkedUserPublicAvatars($personId);
 
-        $this->recordAudit($user->id, $employment, 'employee.photo.updated', [
-            'profile_photo_path' => $key,
-        ]);
+        $this->securityAudit->recordMutation(
+            actorUserId: $user->id,
+            legalEntityId: (int) $employment->legal_entity_id,
+            auditableType: 'employment',
+            auditableId: (int) $employment->id,
+            action: 'employee.photo.updated',
+            oldValues: ['profile_photo_path' => $oldPath !== '' ? $oldPath : null],
+            newValues: ['profile_photo_path' => $key],
+        );
 
         return redirect()->back()->with('success', 'Employee profile photograph updated.');
     }
@@ -89,9 +93,15 @@ class EmployeePhotoController extends Controller
 
         $this->clearLinkedUserPublicAvatars($personId);
 
-        $this->recordAudit($user->id, $employment, 'employee.photo.removed', [
-            'removed_path' => $oldPath !== '' ? $oldPath : null,
-        ]);
+        $this->securityAudit->recordMutation(
+            actorUserId: $user->id,
+            legalEntityId: (int) $employment->legal_entity_id,
+            auditableType: 'employment',
+            auditableId: (int) $employment->id,
+            action: 'employee.photo.removed',
+            oldValues: ['profile_photo_path' => $oldPath !== '' ? $oldPath : null],
+            newValues: ['removed_path' => $oldPath !== '' ? $oldPath : null],
+        );
 
         return redirect()->back()->with('success', 'Employee profile photo removed.');
     }
@@ -127,30 +137,5 @@ class EmployeePhotoController extends Controller
             ->where('group', 'user_profile')
             ->whereIn('key', $keys)
             ->delete();
-    }
-
-    /**
-     * @param  array<string, mixed>  $values
-     */
-    private function recordAudit(int $actorUserId, Employment $employment, string $action, array $values): void
-    {
-        if (! Schema::hasTable('audit_logs')) {
-            return;
-        }
-
-        try {
-            DB::table('audit_logs')->insert([
-                'uuid' => (string) Str::uuid(),
-                'actor_user_id' => $actorUserId,
-                'legal_entity_id' => $employment->legal_entity_id,
-                'action' => $action,
-                'auditable_type' => 'employment',
-                'auditable_id' => $employment->id,
-                'new_values' => (string) json_encode($values),
-                'occurred_at' => now('UTC'),
-            ]);
-        } catch (Throwable) {
-            // Never block photo updates/removals if audit insert fails
-        }
     }
 }
