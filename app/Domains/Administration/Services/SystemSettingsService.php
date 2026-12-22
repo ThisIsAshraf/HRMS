@@ -97,6 +97,16 @@ class SystemSettingsService
             'server_max_execution_seconds' => '600',
             'server_backup_chunk_kb' => '768',
 
+            // Emergency Contacts & Dependents Rules & ID Document Types
+            'family_ec_max_count' => '5',
+            'family_dep_max_count' => '10',
+            'family_max_photo_mb' => '5',
+            'family_require_address' => '0',
+            'family_require_identifier' => '0',
+            'family_require_dependent_phone' => '0',
+            'family_require_photo' => '0',
+            'family_identifier_types_json' => '[{"code":"nid","name":"National ID (NID)","is_active":true},{"code":"smart_nid","name":"Smart NID Card","is_active":true},{"code":"birth_certificate","name":"Birth Certificate","is_active":true},{"code":"passport","name":"Passport","is_active":true},{"code":"driving_license","name":"Driving License","is_active":true},{"code":"ssn_tin","name":"SSN / Tax ID (TIN)","is_active":true},{"code":"other_gov_id","name":"Other Government ID","is_active":true}]',
+
             // Employee Reference Collection Rules & Types
             'reference_min_count' => '2',
             'reference_max_count' => '10',

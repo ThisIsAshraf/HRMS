@@ -95,6 +95,8 @@ class SystemSettingsController extends Controller
                 ->orderByDesc('id')
                 ->get(),
             'backups' => $this->backupService->paginateEnrichedSnapshots(),
+            'familySettings' => app(\App\Domains\EmployeeCore\Services\EmployeeFamilyRecordService::class)->settings(),
+            'familyLogs' => app(\App\Domains\EmployeeCore\Services\EmployeeFamilyRecordService::class)->recentSettingsLogs(),
             'serverRuntime' => app(\App\Domains\Administration\Services\ServerRuntimeLimitsService::class)->inspectRuntime(),
             'serverLimitLogs' => app(\App\Domains\Administration\Services\ServerRuntimeLimitsService::class)->recentChangeLogs(),
             'referenceSettings' => app(\App\Domains\EmployeeCore\Services\EmployeeReferenceService::class)->settings(),

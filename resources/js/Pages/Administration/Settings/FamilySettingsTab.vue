@@ -70,6 +70,22 @@ const rulesForm = useForm({
     family_require_photo: Boolean(props.familySettings?.require_photo ?? false),
 });
 
+watch(
+    () => props.familySettings,
+    (val) => {
+        if (!val) return;
+        rulesForm.family_ec_max_count = Number(val.ec_max_count ?? 5);
+        rulesForm.family_dep_max_count = Number(val.dep_max_count ?? 10);
+        rulesForm.family_max_photo_mb = Number(val.max_photo_mb ?? 5);
+        rulesForm.family_require_address = Boolean(val.require_address);
+        rulesForm.family_require_identifier = Boolean(val.require_identifier);
+        rulesForm.family_require_dependent_phone = Boolean(
+            val.require_dependent_phone,
+        );
+        rulesForm.family_require_photo = Boolean(val.require_photo);
+    },
+);
+
 const submitRules = (): void => {
     rulesForm.post("/administration/settings/family-records/rules", {
         preserveScroll: true,
@@ -193,6 +209,14 @@ const pagedIdTypes = computed(() => {
     const start = (safe - 1) * idPageSize.value;
     return filteredIdTypes.value.slice(start, start + idPageSize.value);
 });
+const idRangeStart = computed(() =>
+    filteredIdTypes.value.length === 0
+        ? 0
+        : (idPage.value - 1) * idPageSize.value + 1,
+);
+const idRangeEnd = computed(() =>
+    Math.min(filteredIdTypes.value.length, idPage.value * idPageSize.value),
+);
 
 // Pagination for Relationships
 const relSearch = ref("");
@@ -217,19 +241,49 @@ const pagedRelationships = computed(() => {
     const start = (safe - 1) * relPageSize.value;
     return filteredRelationships.value.slice(start, start + relPageSize.value);
 });
+const relRangeStart = computed(() =>
+    filteredRelationships.value.length === 0
+        ? 0
+        : (relPage.value - 1) * relPageSize.value + 1,
+);
+const relRangeEnd = computed(() =>
+    Math.min(
+        filteredRelationships.value.length,
+        relPage.value * relPageSize.value,
+    ),
+);
 
-// Pagination for Logs
+// Pagination for Audit Logs
+const logSearch = ref("");
 const logPage = ref(1);
 const logPageSize = ref<number>(Math.max(5, Number(props.perPage || 15)));
+const filteredLogs = computed(() => {
+    const list = props.familyLogs ?? [];
+    const q = logSearch.value.trim().toLowerCase();
+    return q
+        ? list.filter((l) =>
+              `${l.ref_code} ${l.actor_name} ${l.summary}`
+                  .toLowerCase()
+                  .includes(q),
+          )
+        : list;
+});
 const logTotalPages = computed(() =>
-    Math.max(1, Math.ceil((props.familyLogs ?? []).length / logPageSize.value)),
+    Math.max(1, Math.ceil(filteredLogs.value.length / logPageSize.value)),
 );
 const pagedLogs = computed(() => {
-    const list = props.familyLogs ?? [];
     const safe = Math.min(Math.max(1, logPage.value), logTotalPages.value);
     const start = (safe - 1) * logPageSize.value;
-    return list.slice(start, start + logPageSize.value);
+    return filteredLogs.value.slice(start, start + logPageSize.value);
 });
+const logRangeStart = computed(() =>
+    filteredLogs.value.length === 0
+        ? 0
+        : (logPage.value - 1) * logPageSize.value + 1,
+);
+const logRangeEnd = computed(() =>
+    Math.min(filteredLogs.value.length, logPage.value * logPageSize.value),
+);
 
 watch(
     () => props.perPage,
@@ -529,16 +583,27 @@ watch(
 
                     <div
                         v-if="filteredIdTypes.length > 0"
-                        class="flex items-center justify-between pt-2 border-t text-slate-600"
+                        class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-slate-600"
                     >
                         <span>
+                            Showing
+                            <strong>{{ idRangeStart }}–{{ idRangeEnd }}</strong>
+                            of <strong>{{ filteredIdTypes.length }}</strong> ·
                             Page <strong>{{ idPage }}</strong> of
-                            <strong>{{ idTotalPages }}</strong> ({{
-                                filteredIdTypes.length
-                            }}
-                            types)
+                            <strong>{{ idTotalPages }}</strong>
                         </span>
                         <div class="flex items-center gap-1.5">
+                            <select
+                                v-model.number="idPageSize"
+                                class="h-7 rounded border border-slate-300 px-1.5 text-xs bg-white"
+                                @change="idPage = 1"
+                            >
+                                <option :value="5">5 / page</option>
+                                <option :value="10">10 / page</option>
+                                <option :value="15">15 / page</option>
+                                <option :value="25">25 / page</option>
+                                <option :value="50">50 / page</option>
+                            </select>
                             <Button
                                 size="sm"
                                 variant="outline"
@@ -688,39 +753,67 @@ watch(
                 </div>
 
                 <div
-                    v-if="filteredRelationships.length > relPageSize"
-                    class="flex items-center justify-end gap-1.5 pt-2 border-t"
+                    v-if="filteredRelationships.length > 0"
+                    class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-slate-600"
                 >
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        class="h-7 px-2.5 text-xs"
-                        :disabled="relPage <= 1"
-                        @click="relPage--"
-                    >
-                        Prev
-                    </Button>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        class="h-7 px-2.5 text-xs"
-                        :disabled="relPage >= relTotalPages"
-                        @click="relPage++"
-                    >
-                        Next
-                    </Button>
+                    <span>
+                        Showing
+                        <strong>{{ relRangeStart }}–{{ relRangeEnd }}</strong>
+                        of <strong>{{ filteredRelationships.length }}</strong> ·
+                        Page <strong>{{ relPage }}</strong> of
+                        <strong>{{ relTotalPages }}</strong>
+                    </span>
+                    <div class="flex items-center gap-1.5">
+                        <select
+                            v-model.number="relPageSize"
+                            class="h-7 rounded border border-slate-300 px-1.5 text-xs bg-white"
+                            @change="relPage = 1"
+                        >
+                            <option :value="5">5 / page</option>
+                            <option :value="10">10 / page</option>
+                            <option :value="15">15 / page</option>
+                            <option :value="25">25 / page</option>
+                            <option :value="50">50 / page</option>
+                        </select>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            class="h-7 px-2.5 text-xs"
+                            :disabled="relPage <= 1"
+                            @click="relPage--"
+                        >
+                            Prev
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            class="h-7 px-2.5 text-xs"
+                            :disabled="relPage >= relTotalPages"
+                            @click="relPage++"
+                        >
+                            Next
+                        </Button>
+                    </div>
                 </div>
             </CardContent>
         </Card>
 
-        <!-- Audit Log Table -->
+        <!-- Paginated Audit Log Table -->
         <Card>
             <CardHeader class="pb-3">
-                <CardTitle class="text-base">
-                    Emergency &amp; Dependent Settings Audit History ({{
-                        (familyLogs ?? []).length
-                    }})
-                </CardTitle>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle class="text-base">
+                        Emergency &amp; Dependent Settings Audit History ({{
+                            filteredLogs.length
+                        }})
+                    </CardTitle>
+                    <Input
+                        v-model="logSearch"
+                        placeholder="Search audit history..."
+                        class="h-8 w-52 text-xs"
+                        @input="logPage = 1"
+                    />
+                </div>
             </CardHeader>
             <CardContent class="space-y-2 text-xs">
                 <div
@@ -756,6 +849,50 @@ watch(
                             </tr>
                         </tbody>
                     </table>
+                </div>
+
+                <div
+                    v-if="filteredLogs.length > 0"
+                    class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-slate-600"
+                >
+                    <span>
+                        Showing
+                        <strong>{{ logRangeStart }}–{{ logRangeEnd }}</strong>
+                        of <strong>{{ filteredLogs.length }}</strong> · Page
+                        <strong>{{ logPage }}</strong> of
+                        <strong>{{ logTotalPages }}</strong>
+                    </span>
+                    <div class="flex items-center gap-1.5">
+                        <select
+                            v-model.number="logPageSize"
+                            class="h-7 rounded border border-slate-300 px-1.5 text-xs bg-white"
+                            @change="logPage = 1"
+                        >
+                            <option :value="5">5 / page</option>
+                            <option :value="10">10 / page</option>
+                            <option :value="15">15 / page</option>
+                            <option :value="25">25 / page</option>
+                            <option :value="50">50 / page</option>
+                        </select>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            class="h-7 px-2.5 text-xs"
+                            :disabled="logPage <= 1"
+                            @click="logPage--"
+                        >
+                            Prev
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            class="h-7 px-2.5 text-xs"
+                            :disabled="logPage >= logTotalPages"
+                            @click="logPage++"
+                        >
+                            Next
+                        </Button>
+                    </div>
                 </div>
             </CardContent>
         </Card>
