@@ -159,6 +159,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/employees/{uuid}/terminate', [EmployeeController::class, 'terminate'])->name('employees.terminate');
     Route::post('/employees/{uuid}/emergency-contacts', [EmployeeController::class, 'storeEmergencyContact'])->name('employees.emergency-contacts.store');
     Route::post('/employees/{uuid}/dependents', [EmployeeController::class, 'storeDependent'])->name('employees.dependents.store');
+    Route::post('/employees/{uuid}/family-records/emergency', [\App\Http\Controllers\EmployeeCore\EmployeeFamilyRecordController::class, 'storeEmergency'])->name('employees.family-records.emergency.store');
+    Route::post('/employees/{uuid}/family-records/dependent', [\App\Http\Controllers\EmployeeCore\EmployeeFamilyRecordController::class, 'storeDependent'])->name('employees.family-records.dependent.store');
+    Route::match(['POST', 'PATCH'], '/employees/{uuid}/family-records/{kind}/{id}', [\App\Http\Controllers\EmployeeCore\EmployeeFamilyRecordController::class, 'update'])->name('employees.family-records.update');
+    Route::delete('/employees/{uuid}/family-records/{kind}/{id}', [\App\Http\Controllers\EmployeeCore\EmployeeFamilyRecordController::class, 'destroy'])->name('employees.family-records.destroy');
+    Route::get('/employees/{uuid}/family-records/{kind}/{id}/photo', [\App\Http\Controllers\EmployeeCore\EmployeeFamilyRecordController::class, 'showPhoto'])->name('employees.family-records.photo');
     Route::post('/employees/{uuid}/contracts', [EmployeeController::class, 'storeContract'])->name('employees.contracts.store');
     Route::patch('/employees/{uuid}/contracts/{id}', [EmployeeContractManagerController::class, 'updateContract'])->name('employees.contracts.update');
     Route::delete('/employees/{uuid}/contracts/{id}', [EmployeeContractManagerController::class, 'destroyContract'])->name('employees.contracts.destroy');
@@ -256,6 +261,13 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/settings/backups/finalize-chunked-restore', [BackupController::class, 'finalizeChunkedRestore'])->name('administration.settings.backups.finalize-chunked-restore');
     Route::post('/administration/settings/backups/schedule', [BackupController::class, 'updateSchedule'])->name('administration.settings.backups.schedule');
     Route::post('/administration/settings/server-limits', [\App\Http\Controllers\Administration\ServerRuntimeSettingsController::class, 'update'])->name('administration.settings.server-limits.update');
+    Route::post('/administration/settings/family-records/rules', [\App\Http\Controllers\Administration\FamilySettingsController::class, 'updateRules'])->name('administration.settings.family-records.rules');
+    Route::post('/administration/settings/family-records/id-types', [\App\Http\Controllers\Administration\FamilySettingsController::class, 'storeIdentifierType'])->name('administration.settings.family-records.id-types.store');
+    Route::patch('/administration/settings/family-records/id-types/{code}', [\App\Http\Controllers\Administration\FamilySettingsController::class, 'updateIdentifierType'])->name('administration.settings.family-records.id-types.update');
+    Route::delete('/administration/settings/family-records/id-types/{code}', [\App\Http\Controllers\Administration\FamilySettingsController::class, 'destroyIdentifierType'])->name('administration.settings.family-records.id-types.destroy');
+    Route::post('/administration/settings/family-records/relationships', [\App\Http\Controllers\Administration\FamilySettingsController::class, 'storeRelationship'])->name('administration.settings.family-records.relationships.store');
+    Route::patch('/administration/settings/family-records/relationships/{id}', [\App\Http\Controllers\Administration\FamilySettingsController::class, 'updateRelationship'])->name('administration.settings.family-records.relationships.update');
+    Route::delete('/administration/settings/family-records/relationships/{id}', [\App\Http\Controllers\Administration\FamilySettingsController::class, 'destroyRelationship'])->name('administration.settings.family-records.relationships.destroy');
     Route::post('/administration/settings/reference-types/rules', [\App\Http\Controllers\Administration\ReferenceSettingsController::class, 'updateRules'])->name('administration.settings.reference-types.rules');
     Route::post('/administration/settings/reference-types', [\App\Http\Controllers\Administration\ReferenceSettingsController::class, 'storeType'])->name('administration.settings.reference-types.store');
     Route::patch('/administration/settings/reference-types/{code}', [\App\Http\Controllers\Administration\ReferenceSettingsController::class, 'updateType'])->name('administration.settings.reference-types.update');

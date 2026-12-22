@@ -4,11 +4,14 @@ import { router, useForm, usePage } from "@inertiajs/vue3";
 import GenderSelect, {
     type GenderOptionItem,
 } from "@/components/Employees/GenderSelect.vue";
+import EmployeeEmergencyDependentsCard, {
+    type DependentItem,
+    type EmergencyContactItem,
+} from "@/components/Employees/EmployeeEmergencyDependentsCard.vue";
 import EmployeeReferencesCard, {
     type EmployeeReferenceItem,
 } from "@/components/Employees/EmployeeReferencesCard.vue";
 import type { EditableRecordKind } from "@/Pages/Employees/EmployeeSubRecordEditModal.vue";
-import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,8 +30,8 @@ const props = defineProps<{
     personalForm: any;
     contactForm: any;
     addressForm: any;
-    ecForm: any;
-    depForm: any;
+    ecForm?: any;
+    depForm?: any;
     contacts: Array<{
         id: number;
         contact_type: string;
@@ -42,19 +45,8 @@ const props = defineProps<{
         postal_code: string | null;
         country_name: string | null;
     }>;
-    emergencyContacts: Array<{
-        id: number;
-        full_name: string;
-        relationship: string;
-        phone_masked: string;
-    }>;
-    dependents: Array<{
-        id: number;
-        full_name: string;
-        relationship: string;
-        date_of_birth: string | null;
-        is_beneficiary: boolean;
-    }>;
+    emergencyContacts: EmergencyContactItem[];
+    dependents: DependentItem[];
     references?: EmployeeReferenceItem[];
     countries: Array<{ id: number; iso2: string; name: string }>;
     perPage?: number;
@@ -69,7 +61,6 @@ const emit = defineEmits<{
 }>();
 
 const inertiaPage = usePage();
-const { formatDate } = useDateTimeFormat();
 const siteSettings = computed(
     () => ((inertiaPage.props as any)?.siteSettings ?? {}) as Record<string, any>,
 );
@@ -133,15 +124,9 @@ const leftSearch = ref("");
 const leftPage = ref(1);
 const leftPageSize = ref<number>(configuredPerPage.value);
 
-// Right Card Pagination: Emergency Contacts + Dependents
-const rightSearch = ref("");
-const rightPage = ref(1);
-const rightPageSize = ref<number>(configuredPerPage.value);
-
 watch(configuredPerPage, (val) => {
     if (val > 0) {
         leftPageSize.value = val;
-        rightPageSize.value = val;
     }
 });
 
@@ -187,49 +172,6 @@ const leftRangeEnd = computed(() =>
     Math.min(
         combinedContactAddressRows.value.length,
         leftPage.value * leftPageSize.value,
-    ),
-);
-
-const combinedFamilyRows = computed(() => {
-    const ecRows = (props.emergencyContacts ?? []).map((ec) => ({
-        rowKey: `ec-${ec.id}`,
-        kind: "emergency" as const,
-        raw: ec,
-        searchText:
-            `${ec.full_name} ${ec.relationship} ${ec.phone_masked}`.toLowerCase(),
-    }));
-    const depRows = (props.dependents ?? []).map((d) => ({
-        rowKey: `dep-${d.id}`,
-        kind: "dependent" as const,
-        raw: d,
-        searchText:
-            `${d.full_name} ${d.relationship} ${d.date_of_birth ?? ""}`.toLowerCase(),
-    }));
-    const all = [...ecRows, ...depRows];
-    const q = rightSearch.value.trim().toLowerCase();
-    return q ? all.filter((r) => r.searchText.includes(q)) : all;
-});
-
-const rightTotalPages = computed(() =>
-    Math.max(
-        1,
-        Math.ceil(combinedFamilyRows.value.length / rightPageSize.value),
-    ),
-);
-const pagedRightRows = computed(() => {
-    const safe = Math.min(Math.max(1, rightPage.value), rightTotalPages.value);
-    const start = (safe - 1) * rightPageSize.value;
-    return combinedFamilyRows.value.slice(start, start + rightPageSize.value);
-});
-const rightRangeStart = computed(() =>
-    combinedFamilyRows.value.length === 0
-        ? 0
-        : (rightPage.value - 1) * rightPageSize.value + 1,
-);
-const rightRangeEnd = computed(() =>
-    Math.min(
-        combinedFamilyRows.value.length,
-        rightPage.value * rightPageSize.value,
     ),
 );
 </script>
@@ -587,204 +529,13 @@ const rightRangeEnd = computed(() =>
                 </CardContent>
             </Card>
 
-            <!-- Right Card: Emergency Contacts & Dependents -->
-            <Card>
-                <CardHeader>
-                    <CardTitle class="text-base">
-                        Emergency Contacts &amp; Dependents
-                    </CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-4">
-                    <form
-                        class="space-y-2 border-b pb-3"
-                        @submit.prevent="
-                            ecForm.post(
-                                `/employees/${employmentUuid}/emergency-contacts`,
-                                {
-                                    preserveScroll: true,
-                                    onSuccess: () =>
-                                        ecForm.reset('full_name', 'phone'),
-                                },
-                            )
-                        "
-                    >
-                        <div class="grid grid-cols-3 gap-2">
-                            <Input
-                                v-model="ecForm.full_name"
-                                placeholder="Emergency Name"
-                                class="text-xs"
-                                required
-                            />
-                            <Input
-                                v-model="ecForm.relationship"
-                                placeholder="Relationship"
-                                class="text-xs"
-                                required
-                            />
-                            <Input
-                                v-model="ecForm.phone"
-                                placeholder="Phone"
-                                class="text-xs"
-                                required
-                            />
-                        </div>
-                        <Button type="submit" size="sm">
-                            Add Emergency Contact
-                        </Button>
-                    </form>
-
-                    <form
-                        class="space-y-2"
-                        @submit.prevent="
-                            depForm.post(
-                                `/employees/${employmentUuid}/dependents`,
-                                {
-                                    preserveScroll: true,
-                                    onSuccess: () => depForm.reset('full_name'),
-                                },
-                            )
-                        "
-                    >
-                        <div class="grid grid-cols-3 gap-2">
-                            <Input
-                                v-model="depForm.full_name"
-                                placeholder="Dependent Name"
-                                class="text-xs"
-                                required
-                            />
-                            <Input
-                                v-model="depForm.relationship"
-                                placeholder="Child / Spouse"
-                                class="text-xs"
-                                required
-                            />
-                            <Input
-                                v-model="depForm.date_of_birth"
-                                type="date"
-                                class="text-xs"
-                            />
-                        </div>
-                        <Button type="submit" size="sm" variant="secondary">
-                            Add Dependent
-                        </Button>
-                    </form>
-
-                    <!-- Paginated Emergency Contacts & Dependents List -->
-                    <div class="text-xs space-y-2 pt-2 border-t">
-                        <div
-                            v-if="emergencyContacts.length + dependents.length > 3"
-                            class="flex justify-end"
-                        >
-                            <Input
-                                v-model="rightSearch"
-                                placeholder="Filter family records..."
-                                class="h-7 w-48 text-xs"
-                                @input="rightPage = 1"
-                            />
-                        </div>
-
-                        <div
-                            v-for="item in pagedRightRows"
-                            :key="item.rowKey"
-                            class="px-3 py-2 rounded-lg bg-slate-50/80 border border-slate-200 flex justify-between items-center gap-3 hover:bg-slate-50 transition-colors"
-                        >
-                            <span v-if="item.kind === 'emergency'">
-                                <strong>{{ item.raw.full_name }}</strong> ({{
-                                    item.raw.relationship
-                                }}) ·
-                                <span class="font-mono">{{
-                                    item.raw.phone_masked
-                                }}</span>
-                            </span>
-                            <span v-else>
-                                <strong>{{ item.raw.full_name }}</strong> ({{
-                                    item.raw.relationship
-                                }})<span
-                                    v-if="item.raw.date_of_birth"
-                                    class="text-slate-500"
-                                >
-                                    · DOB:
-                                    {{
-                                        formatDate(item.raw.date_of_birth)
-                                    }}</span
-                                >
-                            </span>
-                            <div class="flex items-center gap-1.5 shrink-0">
-                                <button
-                                    type="button"
-                                    class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
-                                    @click="
-                                        emit('editSubRecord', item.kind, item.raw)
-                                    "
-                                >
-                                    Edit
-                                </button>
-                                <button
-                                    type="button"
-                                    class="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
-                                    @click="
-                                        router.delete(
-                                            `/employees/${employmentUuid}/sub/${item.kind}/${item.raw.id}`,
-                                            { preserveScroll: true },
-                                        )
-                                    "
-                                >
-                                    Delete
-                                </button>
-                            </div>
-                        </div>
-
-                        <div
-                            v-if="combinedFamilyRows.length > 0"
-                            class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-slate-600"
-                        >
-                            <span>
-                                Showing
-                                <strong
-                                    >{{ rightRangeStart }}–{{
-                                        rightRangeEnd
-                                    }}</strong
-                                >
-                                of
-                                <strong>{{ combinedFamilyRows.length }}</strong> ·
-                                Page <strong>{{ rightPage }}</strong> of
-                                <strong>{{ rightTotalPages }}</strong>
-                            </span>
-                            <div class="flex items-center gap-1.5">
-                                <select
-                                    v-model.number="rightPageSize"
-                                    class="h-7 rounded border border-slate-300 px-1.5 text-xs bg-white"
-                                    @change="rightPage = 1"
-                                >
-                                    <option :value="5">5 / page</option>
-                                    <option :value="10">10 / page</option>
-                                    <option :value="15">15 / page</option>
-                                    <option :value="25">25 / page</option>
-                                    <option :value="50">50 / page</option>
-                                </select>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    class="h-7 px-2.5 text-xs"
-                                    :disabled="rightPage <= 1"
-                                    @click="rightPage--"
-                                >
-                                    Prev
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    class="h-7 px-2.5 text-xs"
-                                    :disabled="rightPage >= rightTotalPages"
-                                    @click="rightPage++"
-                                >
-                                    Next
-                                </Button>
-                            </div>
-                        </div>
-                    </div>
-                </CardContent>
-            </Card>
+            <!-- Right Card: Complete Emergency Contacts & Dependents (Name, Address, Phone, Photo, NID + Full CRUD) -->
+            <EmployeeEmergencyDependentsCard
+                :employment-uuid="employmentUuid"
+                :emergency-contacts="emergencyContacts"
+                :dependents="dependents"
+                :per-page="configuredPerPage"
+            />
         </div>
 
         <!-- Full-Width Card: Employee References (Add / Edit / Update / Delete + Paginated) -->

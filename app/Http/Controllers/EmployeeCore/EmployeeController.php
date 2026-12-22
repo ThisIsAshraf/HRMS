@@ -1737,27 +1737,8 @@ class EmployeeController extends Controller
                     'person_addresses.is_primary',
                 ])
                 ->get(),
-            'emergencyContacts' => DB::table('emergency_contacts')
-                ->leftJoin('relationships', 'relationships.id', '=', 'emergency_contacts.relationship_id')
-                ->where('emergency_contacts.person_id', $employment->person_id)
-                ->select([
-                    'emergency_contacts.id',
-                    'emergency_contacts.name as full_name',
-                    'relationships.name as relationship',
-                    'emergency_contacts.phone as phone_masked',
-                ])
-                ->get(),
-            'dependents' => DB::table('dependents')
-                ->leftJoin('relationships', 'relationships.id', '=', 'dependents.relationship_id')
-                ->where('dependents.person_id', $employment->person_id)
-                ->select([
-                    'dependents.id',
-                    'dependents.full_name',
-                    'relationships.name as relationship',
-                    'dependents.date_of_birth',
-                    'dependents.is_insurance_beneficiary as is_beneficiary',
-                ])
-                ->get(),
+            'emergencyContacts' => app(\App\Domains\EmployeeCore\Services\EmployeeFamilyRecordService::class)->listEmergencyContacts((int) $employment->person_id, (string) $employment->uuid),
+            'dependents' => app(\App\Domains\EmployeeCore\Services\EmployeeFamilyRecordService::class)->listDependents((int) $employment->person_id, (string) $employment->uuid),
             'references' => app(\App\Domains\EmployeeCore\Services\EmployeeReferenceService::class)->listForPerson((int) $employment->person_id),
             'contracts' => DB::table('employment_contracts')
                 ->leftJoin('contract_types', 'contract_types.id', '=', 'employment_contracts.contract_type_id')

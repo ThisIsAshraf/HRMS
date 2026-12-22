@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import DocumentTypesTab from "@/Pages/Administration/Settings/DocumentTypesTab.vue";
+import FamilySettingsTab from "@/Pages/Administration/Settings/FamilySettingsTab.vue";
 import GenderOptionsTab from "@/Pages/Administration/Settings/GenderOptionsTab.vue";
 import MilestoneAlertsTab from "@/Pages/Administration/Settings/MilestoneAlertsTab.vue";
 import ReferenceSettingsTab from "@/Pages/Administration/Settings/ReferenceSettingsTab.vue";
@@ -27,6 +28,8 @@ const props = defineProps<{
     milestoneLogs?: any[];
     referenceSettings?: any;
     referenceLogs?: any[];
+    familySettings?: any;
+    familyLogs?: any[];
     serverRuntime?: any;
     serverLimitLogs?: any[];
     companies?: Array<{
@@ -107,6 +110,8 @@ watch(
 const tabTitles: Record<string, string> = {
     "document-types": "Document Types",
     "gender-options": "Settings: Gender Options",
+    "family-settings":
+        "Settings: Emergency Contacts & Dependents (Fields, ID Types & Relationships)",
     "reference-types": "Settings: Employee Reference Types & Rules",
     "milestone-alerts":
         "Settings: Milestone & Alert Rules (Anniversaries & Birthdays)",
@@ -149,6 +154,16 @@ const tabTitles: Record<string, string> = {
                 :settings="settings"
                 :server-runtime="serverRuntime"
                 :server-limit-logs="serverLimitLogs ?? []"
+                :per-page="
+                    Number(
+                        settings.per_page || settings.pagination_per_page || 15,
+                    )
+                "
+            />
+            <FamilySettingsTab
+                v-else-if="activeTab === 'family-settings'"
+                :family-settings="familySettings"
+                :family-logs="familyLogs ?? []"
                 :per-page="
                     Number(
                         settings.per_page || settings.pagination_per_page || 15,
