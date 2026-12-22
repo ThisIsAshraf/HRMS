@@ -100,7 +100,7 @@ class EmployeeAccountProvisioningService
             if (! $user->is_active) {
                 $updates['is_active'] = true;
             }
-            if ($timezone !== '' && empty($user->timezone)) {
+            if ($timezone !== '' && (empty($user->timezone) || (! $isManager && $user->timezone !== $timezone))) {
                 $updates['timezone'] = $timezone;
             }
 
@@ -184,6 +184,26 @@ class EmployeeAccountProvisioningService
             ->delete();
 
         if ($legalEntityId > 0) {
+            // For non-manager employees, remove stale legal_entity scopes from previous entities
+            if (! $isManager) {
+                $activeEntityIds = [$legalEntityId];
+                if ($user->person_id !== null && Schema::hasTable('employments')) {
+                    $personEntityIds = DB::table('employments')
+                        ->where('person_id', (int) $user->person_id)
+                        ->whereNull('deleted_at')
+                        ->pluck('legal_entity_id')
+                        ->map(static fn ($id): int => (int) $id)
+                        ->all();
+                    $activeEntityIds = array_values(array_unique([...$activeEntityIds, ...$personEntityIds]));
+                }
+
+                DB::table('user_scope_assignments')
+                    ->where('user_id', $user->id)
+                    ->where('scope_type', 'legal_entity')
+                    ->whereNotIn('scope_id', $activeEntityIds)
+                    ->delete();
+            }
+
             $existingScope = DB::table('user_scope_assignments')
                 ->where('user_id', $user->id)
                 ->where('scope_type', 'legal_entity')

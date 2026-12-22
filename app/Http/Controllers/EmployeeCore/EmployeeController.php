@@ -151,11 +151,21 @@ class EmployeeController extends Controller
             ->paginate($perPage)
             ->withQueryString();
 
-        $departments = DB::table('departments')
-            ->whereNull('deleted_at')
-            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds))
-            ->orderBy('name')
-            ->get(['id', 'name']);
+        $rawDepartments = DB::table('departments')
+            ->join('legal_entities', 'legal_entities.id', '=', 'departments.legal_entity_id')
+            ->whereNull('departments.deleted_at')
+            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn($q) => $q->whereIn('departments.legal_entity_id', $allowedEntityIds))
+            ->orderBy('departments.name')
+            ->orderBy('legal_entities.code')
+            ->get(['departments.id', 'departments.name', 'legal_entities.code as entity_code']);
+
+        $deptNameCounts = $rawDepartments->countBy(static fn ($d): string => strtolower(trim((string) $d->name)));
+        $departments = $rawDepartments->map(static fn ($d): object => (object) [
+            'id' => $d->id,
+            'name' => ($deptNameCounts[strtolower(trim((string) $d->name))] ?? 0) > 1
+                ? "{$d->name} ({$d->entity_code})"
+                : $d->name,
+        ]);
 
         $entities = DB::table('legal_entities')
             ->whereNull('deleted_at')
@@ -878,6 +888,7 @@ class EmployeeController extends Controller
                         DB::table('employee_assignments')
                             ->where('id', $activeAssignment->id)
                             ->update([
+                                'legal_entity_id' => $newEntityId,
                                 'branch_id' => (int) $branch->id,
                                 'department_id' => (int) $dept->id,
                                 'job_position_id' => (int) $pos->id,

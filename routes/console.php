@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domains\Administration\Services\MilestoneAlertService;
 use App\Domains\Administration\Services\SystemBackupService;
 use App\Domains\Administration\Services\SystemSettingsService;
+use App\Domains\EmployeeCore\Services\EmployeeEntityReconciliationService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -53,6 +54,19 @@ Artisan::command('hrms:send-milestone-alerts {--force : Ignore send hour and dai
     $result = $alertService->dispatchDigestEmail(null, $force, null);
     $this->info("[{$result['status']}] {$result['message']}");
 })->purpose('Send upcoming Work Anniversary, Birthday, Probation & Contract expiry email alerts to configured HR / Global Admin recipients');
+
+Artisan::command('hrms:reconcile-bd-employees {--dry-run : Preview counts without writing changes} {--emp=* : Optional specific non-manager employee_number(s) to move to LE-NSG-BD}', function (EmployeeEntityReconciliationService $reconcileService): void {
+    $dryRun = (bool) $this->option('dry-run');
+    /** @var array<int, string> $empNumbers */
+    $empNumbers = (array) $this->option('emp');
+
+    $stats = $reconcileService->reconcileBangladeshEmployeesOnly($dryRun, $empNumbers, null);
+
+    $this->info(($dryRun ? '[DRY RUN] ' : '') . 'Bangladesh Employees-Only Reconciliation Summary (Managers Excluded):');
+    foreach ($stats as $key => $val) {
+        $this->line(sprintf('  %-40s : %d', $key, $val));
+    }
+})->purpose('Reconcile non-manager Bangladesh (LE-NSG-BD) employees across assignments, departments, positions, scopes, numbers, and timezones without touching Managers');
 
 Schedule::command('hrms:backup-scheduled')->hourly();
 Schedule::command('hrms:send-milestone-alerts')->hourly();
