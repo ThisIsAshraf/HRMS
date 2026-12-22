@@ -76,6 +76,7 @@ const props = defineProps<{
         phone: string;
         relationship_name: string | null;
     }>;
+    references?: Array<Record<string, any>>;
     dependents: Array<{
         id: number;
         full_name: string;
@@ -221,6 +222,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                 :addresses="addresses"
                 :emergency-contacts="emergencyContacts"
                 :dependents="dependents"
+                :references="(references as any) ?? []"
                 :bank-accounts="bankAccounts"
                 :countries="countries"
                 :document-types="documentTypes"

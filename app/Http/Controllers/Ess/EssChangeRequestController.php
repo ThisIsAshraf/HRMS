@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Ess;
 
 use App\Domains\Administration\Services\EssChangeRequestService;
+use App\Domains\Administration\Services\EssFamilyAndReferenceChangeService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
@@ -12,7 +13,9 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class EssChangeRequestController extends Controller
@@ -20,6 +23,7 @@ class EssChangeRequestController extends Controller
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly EssChangeRequestService $changeRequests,
+        private readonly EssFamilyAndReferenceChangeService $familyRefChanges,
     ) {}
 
     public function approve(Request $request, string $uuid): RedirectResponse
@@ -84,6 +88,11 @@ class EssChangeRequestController extends Controller
             'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
+        $rawPayload = json_decode((string) $reqRow->payload_json, true);
+        if (is_array($rawPayload)) {
+            $this->familyRefChanges->cleanupStagedFiles($rawPayload);
+        }
+
         $reason = trim((string) ($validated['reason'] ?? '')) ?: 'Rejected by HR / Manager';
         $now = now('UTC');
 
@@ -115,9 +124,40 @@ class EssChangeRequestController extends Controller
         $isHrAdmin = $this->scopeService->hasGlobalScope($user) || $this->userHasPermission($user, 'employee.update');
         abort_unless($isOwnerPending || $isHrAdmin, 403, 'You are not authorized to delete this ESS change request.');
 
+        if ((string) $reqRow->status === 'pending') {
+            $rawPayload = json_decode((string) $reqRow->payload_json, true);
+            if (is_array($rawPayload)) {
+                $this->familyRefChanges->cleanupStagedFiles($rawPayload);
+            }
+        }
+
         DB::table('ess_change_requests')->where('id', (int) $reqRow->id)->delete();
 
         return redirect()->back()->with('success', $isOwnerPending && ! $isHrAdmin ? 'Your pending ESS request has been withdrawn.' : 'ESS change request deleted.');
+    }
+
+    public function stagedPhoto(Request $request, string $uuid): StreamedResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $reqRow = DB::table('ess_change_requests')->where('uuid', $uuid)->first();
+        abort_if($reqRow === null, 404);
+
+        $emp = DB::table('employments')->where('id', (int) $reqRow->employment_id)->first();
+        abort_if($emp === null, 404);
+
+        $isOwner = (int) $reqRow->requested_by_user_id === (int) $user->id;
+        abort_unless($isOwner || $this->canReviewRequest($user, $reqRow, $emp), 403);
+
+        $decoded = json_decode((string) $reqRow->payload_json, true);
+        $data = is_array($decoded['data'] ?? null) ? $decoded['data'] : (is_array($decoded) ? $decoded : []);
+        $path = trim((string) ($data['staged_photo_path'] ?? ''));
+
+        abort_if($path === '' || ! str_starts_with($path, 'ess_staged_photos/') || ! Storage::disk('local')->exists($path), 404);
+
+        return Storage::disk('local')->response($path, null, [
+            'Cache-Control' => 'private, max-age=600',
+        ]);
     }
 
     public function canReviewRequest(User $user, object $reqRow, object $emp): bool

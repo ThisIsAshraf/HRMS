@@ -2,6 +2,10 @@
 import { ref, watch } from "vue";
 import { router, useForm } from "@inertiajs/vue3";
 import FileDropzone from "@/components/FileDropzone.vue";
+import EssFamilySection from "@/components/Ess/EssFamilySection.vue";
+import EssReferencesSection, {
+    type EssReferenceItem,
+} from "@/components/Ess/EssReferencesSection.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -54,18 +58,9 @@ const props = defineProps<{
         address_line_2: string | null;
         postal_code: string | null;
     }>;
-    emergencyContacts: Array<{
-        id: number;
-        name: string;
-        phone: string;
-        relationship_name: string | null;
-    }>;
-    dependents: Array<{
-        id: number;
-        full_name: string;
-        date_of_birth: string | null;
-        relationship_name: string | null;
-    }>;
+    emergencyContacts: Array<Record<string, any>>;
+    dependents: Array<Record<string, any>>;
+    references?: EssReferenceItem[];
     bankAccounts: BankAccountRow[];
     countries: Array<{ id: number; iso2: string; name: string }>;
     documentTypes: Array<{ id: number; code: string; name: string }>;
@@ -73,7 +68,7 @@ const props = defineProps<{
 }>();
 
 const profileTab = ref<
-    "personal" | "bank" | "documents" | "family" | "security"
+    "personal" | "bank" | "documents" | "family" | "references" | "security"
 >("personal");
 
 const presentAddr = props.addresses.find((a) => a.type_code === "present");
@@ -204,14 +199,6 @@ const docForm = useForm<{
     expiry_date: "",
     file: null,
 });
-
-const familyForm = useForm({
-    type: "emergency" as "emergency" | "dependent",
-    name: "",
-    relationship_id: props.relationships[0]?.id ?? "",
-    phone: "",
-    date_of_birth: "",
-});
 </script>
 
 <template>
@@ -239,7 +226,10 @@ const familyForm = useForm({
                             Vault
                         </CardTitle>
                         <CardDescription>
-                            Name and Profile Photo update immediately. Contact, address, banking, and family changes require Global HR or Manager approval.
+                            Name and Profile Photo update immediately. Contact,
+                            address, banking, emergency/dependent, and reference
+                            modifications require Global Admin, HR, or Manager
+                            approval.
                         </CardDescription>
                     </div>
                 </div>
@@ -261,18 +251,28 @@ const familyForm = useForm({
                     <Button
                         size="sm"
                         :variant="
-                            profileTab === 'documents' ? 'default' : 'outline'
+                            profileTab === 'family' ? 'default' : 'outline'
                         "
-                        @click="profileTab = 'documents'"
-                        >My Documents</Button
+                        @click="profileTab = 'family'"
+                        >Emergency &amp; Family ({{
+                            emergencyContacts.length + dependents.length
+                        }})</Button
                     >
                     <Button
                         size="sm"
                         :variant="
-                            profileTab === 'family' ? 'default' : 'outline'
+                            profileTab === 'references' ? 'default' : 'outline'
                         "
-                        @click="profileTab = 'family'"
-                        >Emergency &amp; Family</Button
+                        @click="profileTab = 'references'"
+                        >References ({{ (references ?? []).length }})</Button
+                    >
+                    <Button
+                        size="sm"
+                        :variant="
+                            profileTab === 'documents' ? 'default' : 'outline'
+                        "
+                        @click="profileTab = 'documents'"
+                        >My Documents</Button
                     >
                     <Button
                         size="sm"
@@ -289,22 +289,28 @@ const familyForm = useForm({
         <CardContent class="text-xs space-y-5">
             <!-- 1. NAME (IMMEDIATE) + PERSONAL DETAILS & ADDRESSES (APPROVAL REQUIRED) -->
             <div v-if="profileTab === 'personal'" class="space-y-5">
-                <!-- Immediate Name Update Form (No Approval Required) -->
                 <form
                     class="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-3"
                     @submit.prevent="
                         nameForm.post('/ess/profile', { preserveScroll: true })
                     "
                 >
-                    <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2"
+                    >
                         <p class="font-semibold text-slate-900">
                             My Name (Updates Immediately — No Approval Required)
                         </p>
-                        <Badge variant="outline" class="bg-white text-emerald-700 border-emerald-300">
+                        <Badge
+                            variant="outline"
+                            class="bg-white text-emerald-700 border-emerald-300"
+                        >
                             Direct Update
                         </Badge>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
+                    <div
+                        class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5"
+                    >
                         <div>
                             <Label>First Name *</Label>
                             <Input
@@ -347,7 +353,6 @@ const familyForm = useForm({
                     </Button>
                 </form>
 
-                <!-- Approval-Governed Personal Details, Contacts & Addresses -->
                 <form
                     class="space-y-4 rounded-lg border p-3.5"
                     @submit.prevent="
@@ -356,7 +361,9 @@ const familyForm = useForm({
                         })
                     "
                 >
-                    <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2"
+                    >
                         <p class="font-semibold text-slate-900">
                             Personal Bio, Contact &amp; Addresses
                         </p>
@@ -669,7 +676,23 @@ const familyForm = useForm({
                 </div>
             </div>
 
-            <!-- 3. PERSONAL DOCUMENTS -->
+            <!-- 3. EMERGENCY CONTACTS & DEPENDENTS (ADD / EDIT / DELETE REQUIRE GLOBAL ADMIN, HR, OR MANAGER APPROVAL) -->
+            <EssFamilySection
+                v-else-if="profileTab === 'family'"
+                :my-employment="myEmployment"
+                :emergency-contacts="emergencyContacts as any"
+                :dependents="dependents as any"
+                :relationships="relationships"
+            />
+
+            <!-- 4. EMPLOYEE REFERENCES (ADD / EDIT / DELETE REQUIRE GLOBAL ADMIN, HR, OR MANAGER APPROVAL) -->
+            <EssReferencesSection
+                v-else-if="profileTab === 'references'"
+                :my-employment="myEmployment"
+                :references="references ?? []"
+            />
+
+            <!-- 5. PERSONAL DOCUMENTS -->
             <div v-else-if="profileTab === 'documents'" class="space-y-3">
                 <form
                     class="grid grid-cols-1 md:grid-cols-4 gap-2.5 items-end"
@@ -736,125 +759,7 @@ const familyForm = useForm({
                 </form>
             </div>
 
-            <!-- 4. EMERGENCY CONTACTS & DEPENDENTS (APPROVAL REQUIRED) -->
-            <div
-                v-else-if="profileTab === 'family'"
-                class="grid grid-cols-1 lg:grid-cols-2 gap-6"
-            >
-                <form
-                    class="space-y-2.5"
-                    @submit.prevent="
-                        familyForm.post('/ess/profile/family', {
-                            onSuccess: () =>
-                                familyForm.reset(
-                                    'name',
-                                    'phone',
-                                    'date_of_birth',
-                                ),
-                        })
-                    "
-                >
-                    <p class="font-semibold text-slate-800">
-                        Request Emergency Contact or Dependent Addition
-                    </p>
-                    <div class="grid grid-cols-2 gap-2">
-                        <select
-                            v-model="familyForm.type"
-                            class="rounded-md border border-slate-300 px-2.5 py-2 bg-white"
-                        >
-                            <option value="emergency">Emergency Contact</option>
-                            <option value="dependent">
-                                Dependent / Beneficiary
-                            </option>
-                        </select>
-                        <select
-                            v-model="familyForm.relationship_id"
-                            class="rounded-md border border-slate-300 px-2.5 py-2 bg-white"
-                        >
-                            <option
-                                v-for="r in relationships"
-                                :key="r.id"
-                                :value="r.id"
-                            >
-                                {{ r.name }}
-                            </option>
-                        </select>
-                        <Input
-                            v-model="familyForm.name"
-                            placeholder="Full Name *"
-                            required
-                        />
-                        <Input
-                            v-if="familyForm.type === 'emergency'"
-                            v-model="familyForm.phone"
-                            placeholder="Phone Number *"
-                            required
-                        />
-                        <Input
-                            v-else
-                            v-model="familyForm.date_of_birth"
-                            type="date"
-                        />
-                    </div>
-                    <Button
-                        type="submit"
-                        :disabled="familyForm.processing || !myEmployment"
-                        >Submit for Approval</Button
-                    >
-                </form>
-
-                <div class="space-y-2">
-                    <p class="font-semibold text-slate-800">
-                        Saved Emergency Contacts &amp; Dependents
-                    </p>
-                    <div
-                        v-for="ec in emergencyContacts"
-                        :key="`ec-${ec.id}`"
-                        class="p-2.5 rounded border bg-slate-50 flex justify-between items-center"
-                    >
-                        <span
-                            ><strong>Emergency:</strong> {{ ec.name }} ({{
-                                ec.relationship_name
-                            }}) · {{ ec.phone }}</span
-                        >
-                        <button
-                            type="button"
-                            class="text-red-600 underline"
-                            @click="
-                                router.delete(
-                                    `/ess/profile/family/emergency/${ec.id}`,
-                                )
-                            "
-                        >
-                            Remove
-                        </button>
-                    </div>
-                    <div
-                        v-for="dep in dependents"
-                        :key="`dep-${dep.id}`"
-                        class="p-2.5 rounded border bg-slate-50 flex justify-between items-center"
-                    >
-                        <span
-                            ><strong>Dependent:</strong> {{ dep.full_name }} ({{
-                                dep.relationship_name
-                            }})</span
-                        >
-                        <button
-                            type="button"
-                            class="text-red-600 underline"
-                            @click="
-                                router.delete(
-                                    `/ess/profile/family/dependent/${dep.id}`,
-                                )
-                            "
-                        >
-                            Remove
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 5. PROFILE PHOTO (IMMEDIATE) & PASSWORD -->
+            <!-- 6. PROFILE PHOTO (IMMEDIATE) & PASSWORD -->
             <div v-else class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <form
                     class="space-y-3"
@@ -869,7 +774,10 @@ const familyForm = useForm({
                         <p class="font-semibold text-slate-800">
                             Upload Profile Photo / Avatar
                         </p>
-                        <Badge variant="outline" class="text-emerald-700 border-emerald-300">
+                        <Badge
+                            variant="outline"
+                            class="text-emerald-700 border-emerald-300"
+                        >
                             Direct Update
                         </Badge>
                     </div>
@@ -883,7 +791,9 @@ const familyForm = useForm({
                     <div class="flex flex-wrap items-center gap-2">
                         <Button
                             type="submit"
-                            :disabled="avatarForm.processing || !avatarForm.avatar"
+                            :disabled="
+                                avatarForm.processing || !avatarForm.avatar
+                            "
                             >Update Profile Photo</Button
                         >
                         <Button

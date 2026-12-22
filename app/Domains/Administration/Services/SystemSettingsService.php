@@ -96,6 +96,7 @@ class SystemSettingsService
             'server_memory_limit_mb' => '2048',
             'server_max_execution_seconds' => '600',
             'server_backup_chunk_kb' => '768',
+            'ess_require_approval_references' => '1',
 
             // Onboarding Packet Emergency Contacts & References Counts
             'intake_emergency_contacts_count' => '2',

@@ -112,21 +112,16 @@ class EssPortalController extends Controller
                 ->get()
             : collect();
 
+        $empUuidStr = $myEmployment !== null ? (string) $myEmployment->uuid : '';
         $emergencyContacts = $personId > 0
-            ? DB::table('emergency_contacts')
-                ->leftJoin('relationships', 'relationships.id', '=', 'emergency_contacts.relationship_id')
-                ->where('emergency_contacts.person_id', $personId)
-                ->select(['emergency_contacts.id', 'emergency_contacts.name', 'emergency_contacts.phone', 'relationships.name as relationship_name'])
-                ->get()
-            : collect();
-
+            ? app(\App\Domains\EmployeeCore\Services\EmployeeFamilyRecordService::class)->listEmergencyContacts($personId, $empUuidStr)
+            : [];
         $dependents = $personId > 0
-            ? DB::table('dependents')
-                ->leftJoin('relationships', 'relationships.id', '=', 'dependents.relationship_id')
-                ->where('dependents.person_id', $personId)
-                ->select(['dependents.id', 'dependents.full_name', 'dependents.date_of_birth', 'relationships.name as relationship_name'])
-                ->get()
-            : collect();
+            ? app(\App\Domains\EmployeeCore\Services\EmployeeFamilyRecordService::class)->listDependents($personId, $empUuidStr)
+            : [];
+        $references = $personId > 0
+            ? app(\App\Domains\EmployeeCore\Services\EmployeeReferenceService::class)->listForPerson($personId)
+            : [];
 
         $bankAccounts = $empId > 0
             ? DB::table('employee_bank_accounts')
@@ -252,6 +247,7 @@ class EssPortalController extends Controller
             'addresses' => $addresses,
             'emergencyContacts' => $emergencyContacts,
             'dependents' => $dependents,
+            'references' => $references,
             'bankAccounts' => $bankAccounts,
             'myChangeRequests' => $myChangeRequests,
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->orderBy('name')->get(),

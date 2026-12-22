@@ -62,6 +62,8 @@ const smtpForm = useForm({
     ess_require_approval_bank: props.settings.ess_require_approval_bank ?? "1",
     ess_require_approval_emergency:
         props.settings.ess_require_approval_emergency ?? "1",
+    ess_require_approval_references:
+        props.settings.ess_require_approval_references ?? "1",
     ess_require_approval_profile:
         props.settings.ess_require_approval_profile ?? "1",
     ess_notify_manager_on_change:
@@ -287,6 +289,18 @@ const onProviderChange = () => {
                         <span>
                             <strong class="block text-slate-900">Require Approval: Emergency & Family</strong>
                             <span class="text-slate-500">Hold emergency contact & dependent changes until approved.</span>
+                        </span>
+                    </label>
+                    <label class="flex items-start gap-2 rounded-lg border p-2.5 bg-slate-50 cursor-pointer">
+                        <input
+                            type="checkbox"
+                            class="mt-0.5"
+                            :checked="smtpForm.ess_require_approval_references === '1'"
+                            @change="smtpForm.ess_require_approval_references = ($event.target as HTMLInputElement).checked ? '1' : '0'"
+                        />
+                        <span>
+                            <strong class="block text-slate-900">Require Approval: Employee References</strong>
+                            <span class="text-slate-500">Hold reference add, edit & removal requests until approved by Global Admin, HR, or Manager.</span>
                         </span>
                     </label>
                     <label class="flex items-start gap-2 rounded-lg border p-2.5 bg-slate-50 cursor-pointer">

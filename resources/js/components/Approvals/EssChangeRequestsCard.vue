@@ -31,6 +31,7 @@ export interface EssChangeRequestItem {
     reviewed_at: string | null;
     created_at: string | null;
     changes: Record<string, string>;
+    staged_photo_url?: string | null;
 }
 
 interface Paginated<T> {
@@ -97,7 +98,10 @@ const removeRequest = (uuid: string, refNo: string): void => {
                         }})
                     </CardTitle>
                     <CardDescription class="text-xs">
-                        Employee contact, address, banking, emergency contact &amp; dependent changes awaiting Global HR or Manager approval (Name &amp; Photo update directly).
+                        Employee contact, address, banking, emergency contact,
+                        dependent &amp; employee reference modifications
+                        awaiting Global Admin, HR, or Manager approval (Name
+                        &amp; Profile Photo update directly).
                     </CardDescription>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -117,7 +121,12 @@ const removeRequest = (uuid: string, refNo: string): void => {
                             placeholder="Search employee or summary..."
                             class="h-8 w-52 text-xs"
                         />
-                        <Button type="submit" size="sm" variant="outline" class="h-8">
+                        <Button
+                            type="submit"
+                            size="sm"
+                            variant="outline"
+                            class="h-8"
+                        >
                             Filter
                         </Button>
                     </form>
@@ -146,10 +155,16 @@ const removeRequest = (uuid: string, refNo: string): void => {
                 <div class="flex flex-wrap items-start justify-between gap-2">
                     <div class="space-y-0.5">
                         <div class="flex flex-wrap items-center gap-1.5">
-                            <Badge variant="outline" class="font-mono text-[10px]">
+                            <Badge
+                                variant="outline"
+                                class="font-mono text-[10px]"
+                            >
                                 {{ req.request_number }}
                             </Badge>
-                            <Badge variant="secondary" class="uppercase text-[10px]">
+                            <Badge
+                                variant="secondary"
+                                class="uppercase text-[10px]"
+                            >
                                 {{ req.category }}
                             </Badge>
                             <span class="font-semibold text-sm text-slate-900">
@@ -167,9 +182,13 @@ const removeRequest = (uuid: string, refNo: string): void => {
                             </Link>
                             <strong v-else>{{ req.employee_name }}</strong>
                             <span class="font-mono text-slate-500">
-                                ({{ req.employee_number }} · {{ req.legal_entity_code }})
+                                ({{ req.employee_number }} ·
+                                {{ req.legal_entity_code }})
                             </span>
-                            <span v-if="req.created_at" class="text-slate-400 ml-1">
+                            <span
+                                v-if="req.created_at"
+                                class="text-slate-400 ml-1"
+                            >
                                 · Submitted {{ formatDateTime(req.created_at) }}
                             </span>
                         </p>
@@ -198,18 +217,51 @@ const removeRequest = (uuid: string, refNo: string): void => {
                     </div>
                 </div>
 
-                <!-- Requested Field Changes -->
+                <!-- Requested Field Changes + Staged Photo Preview -->
                 <div
-                    v-if="Object.keys(req.changes ?? {}).length > 0"
-                    class="rounded-md border bg-white p-2.5 grid grid-cols-1 md:grid-cols-2 gap-1.5"
+                    v-if="
+                        Object.keys(req.changes ?? {}).length > 0 ||
+                        req.staged_photo_url
+                    "
+                    class="rounded-md border bg-white p-2.5 space-y-2"
                 >
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                        <div
+                            v-for="(val, key) in req.changes"
+                            :key="key"
+                            class="text-[11px] break-words"
+                        >
+                            <span class="font-semibold text-slate-700"
+                                >{{ key }}:</span
+                            >
+                            <span class="text-slate-800 ml-1">{{ val }}</span>
+                        </div>
+                    </div>
+
                     <div
-                        v-for="(val, key) in req.changes"
-                        :key="key"
-                        class="text-[11px] break-words"
+                        v-if="req.staged_photo_url"
+                        class="flex items-center gap-2.5 pt-1.5 border-t"
                     >
-                        <span class="font-semibold text-slate-700">{{ key }}:</span>
-                        <span class="text-slate-800 ml-1">{{ val }}</span>
+                        <a
+                            :href="req.staged_photo_url"
+                            target="_blank"
+                            rel="noopener"
+                            class="w-10 h-10 rounded-full overflow-hidden border shrink-0 block"
+                        >
+                            <img
+                                :src="req.staged_photo_url"
+                                alt="Staged Photo"
+                                class="w-full h-full object-cover"
+                            />
+                        </a>
+                        <a
+                            :href="req.staged_photo_url"
+                            target="_blank"
+                            rel="noopener"
+                            class="text-[11px] font-medium text-blue-700 hover:underline"
+                        >
+                            Preview Uploaded Contact / Dependent Photo →
+                        </a>
                     </div>
                 </div>
 
@@ -241,7 +293,8 @@ const removeRequest = (uuid: string, refNo: string): void => {
                     v-else-if="req.reviewed_by_name || req.rejection_reason"
                     class="text-[11px] text-slate-500"
                 >
-                    Reviewed by <strong>{{ req.reviewed_by_name ?? "HR" }}</strong>
+                    Reviewed by
+                    <strong>{{ req.reviewed_by_name ?? "HR" }}</strong>
                     <span v-if="req.reviewed_at">
                         on {{ formatDateTime(req.reviewed_at) }}
                     </span>

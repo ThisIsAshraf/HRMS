@@ -27,6 +27,7 @@ class EssChangeRequestService
             'name', 'photo' => false,
             'bank' => ($cfg['ess_require_approval_bank'] ?? '1') === '1',
             'emergency', 'family', 'dependent' => ($cfg['ess_require_approval_emergency'] ?? '1') === '1',
+            'reference', 'references' => ($cfg['ess_require_approval_references'] ?? '1') === '1',
             default => ($cfg['ess_require_approval_profile'] ?? '1') === '1',
         };
     }
@@ -111,6 +112,7 @@ class EssChangeRequestService
 
         DB::transaction(function () use (
             $actionType,
+            $employment,
             $payload,
             $empId,
             $personId,
@@ -120,6 +122,12 @@ class EssChangeRequestService
             $isApprovedFlow,
             $now,
         ): void {
+            $familyRefSvc = app(EssFamilyAndReferenceChangeService::class);
+            if ($familyRefSvc->supports($actionType)) {
+                $familyRefSvc->apply($actionType, $employment, $payload, $actorUserId);
+                return;
+            }
+
             if ($actionType === 'update_profile') {
                 $personUpdate = [];
                 foreach (['preferred_name', 'marital_status', 'blood_group'] as $field) {
@@ -520,6 +528,9 @@ class EssChangeRequestService
             'reviewed_at' => $row->reviewed_at ? (string) $row->reviewed_at : null,
             'created_at' => $row->created_at ? (string) $row->created_at : null,
             'changes' => $displayFields,
+            'staged_photo_url' => (! empty($data['staged_photo_path']) && \Illuminate\Support\Facades\Storage::disk('local')->exists((string) $data['staged_photo_path']))
+                ? "/ess/change-requests/{$row->uuid}/staged-photo"
+                : null,
         ];
     }
 

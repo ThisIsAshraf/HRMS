@@ -80,8 +80,13 @@ Route::middleware('auth')->group(function (): void {
     Route::delete('/ess/profile/bank/{id}', [EssPortalController::class, 'destroyBankAccount'])->name('ess.profile.bank.destroy');
     Route::post('/ess/profile/documents', [EssPortalController::class, 'uploadDocument'])->name('ess.profile.documents.store');
     Route::get('/ess/profile/documents/{uuid}/download', [EssPortalController::class, 'downloadDocument'])->name('ess.profile.documents.download');
-    Route::post('/ess/profile/family', [EssPortalController::class, 'storeFamilyMember'])->name('ess.profile.family.store');
-    Route::delete('/ess/profile/family/{type}/{id}', [EssPortalController::class, 'destroyFamilyMember'])->name('ess.profile.family.destroy');
+    Route::get('/ess/change-requests/{uuid}/staged-photo', [\App\Http\Controllers\Ess\EssChangeRequestController::class, 'stagedPhoto'])->name('ess.change-requests.staged-photo');
+    Route::post('/ess/profile/family', [\App\Http\Controllers\Ess\EssFamilyAndReferenceController::class, 'storeFamily'])->name('ess.profile.family.store');
+    Route::match(['POST', 'PATCH'], '/ess/profile/family/{type}/{id}', [\App\Http\Controllers\Ess\EssFamilyAndReferenceController::class, 'updateFamily'])->name('ess.profile.family.update');
+    Route::delete('/ess/profile/family/{type}/{id}', [\App\Http\Controllers\Ess\EssFamilyAndReferenceController::class, 'destroyFamily'])->name('ess.profile.family.destroy');
+    Route::post('/ess/profile/references', [\App\Http\Controllers\Ess\EssFamilyAndReferenceController::class, 'storeReference'])->name('ess.profile.references.store');
+    Route::patch('/ess/profile/references/{id}', [\App\Http\Controllers\Ess\EssFamilyAndReferenceController::class, 'updateReference'])->name('ess.profile.references.update');
+    Route::delete('/ess/profile/references/{id}', [\App\Http\Controllers\Ess\EssFamilyAndReferenceController::class, 'destroyReference'])->name('ess.profile.references.destroy');
 
     // Unified Approvals Inbox & Delegations
     Route::get('/approvals', [WorkflowAndConfigController::class, 'approvalsInbox'])->name('approvals.index');
