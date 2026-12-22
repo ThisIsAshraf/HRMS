@@ -139,6 +139,9 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
     Route::get('/employees/live-search', [\App\Http\Controllers\EmployeeCore\EmployeeDirectorySearchController::class, 'suggest'])->name('employees.live-search');
     Route::get('/employees/create', [EmployeeController::class, 'create'])->name('employees.create');
+    Route::get('/employees/existing-persons/search', [\App\Http\Controllers\EmployeeCore\ExistingPersonLookupController::class, 'search'])->name('employees.existing-persons.search');
+    Route::post('/administration/settings/hire-form-policy', [\App\Http\Controllers\EmployeeCore\ExistingPersonLookupController::class, 'updatePolicy'])->name('administration.settings.hire-form-policy.update');
+    Route::post('/administration/settings/hire-form-policy/cleanup-orphans', [\App\Http\Controllers\EmployeeCore\ExistingPersonLookupController::class, 'cleanupOrphans'])->name('administration.settings.hire-form-policy.cleanup');
     Route::get('/employees/bulk-template', [EmployeeController::class, 'downloadBulkTemplate'])->name('employees.bulk-template');
     Route::get('/employees/export', [\App\Http\Controllers\EmployeeCore\EmployeeController::class, 'exportEmployees'])->name('employees.export');
     Route::post('/employees/bulk-import', [EmployeeController::class, 'bulkImport'])->name('employees.bulk-import');

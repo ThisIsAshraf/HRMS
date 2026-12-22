@@ -12,6 +12,7 @@ import {
 import AppLayout from "@/Layouts/AppLayout.vue";
 import FileDropzone from "@/components/FileDropzone.vue";
 import GenderSelect from "@/components/Employees/GenderSelect.vue";
+import ExistingPersonPicker, { type LinkablePersonOption, type LinkablePersonPage } from "@/components/Employees/ExistingPersonPicker.vue";
 import SearchableSelect, { type SelectOption } from "@/components/SearchableSelect.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,11 +64,13 @@ const props = defineProps<{
         first_name: string;
         last_name: string | null;
     }>;
-    existingPersons: Array<{
-        id: number;
-        first_name: string;
-        last_name: string | null;
-    }>;
+    existingPersons: LinkablePersonOption[];
+    existingPersonsPage?: LinkablePersonPage | null;
+    hireFormPolicy?: {
+        allow_link_existing_person?: boolean;
+        require_active_workforce?: boolean;
+        per_page?: number;
+    } | null;
 }>();
 
 const defaultResumeTypeId =
@@ -408,24 +411,23 @@ const submit = (): void => {
                         >
                     </CardHeader>
                     <CardContent class="space-y-3 text-sm">
-                        <div>
-                            <Label>Link to Existing Person (Optional)</Label>
-                            <select
-                                v-model="form.person_id"
-                                class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                            >
-                                <option value="">
-                                    -- Create New Person Identity --
-                                </option>
-                                <option
-                                    v-for="p in existingPersons"
-                                    :key="p.id"
-                                    :value="p.id"
-                                >
-                                    {{ p.first_name }} {{ p.last_name }}
-                                </option>
-                            </select>
-                        </div>
+                        <ExistingPersonPicker
+                            v-model="form.person_id"
+                            :initial-page="existingPersonsPage"
+                            :fallback-persons="existingPersons"
+                            :policy="hireFormPolicy"
+                            @selected="
+                                (p) => {
+                                    if (p) {
+                                        form.first_name = p.first_name || form.first_name;
+                                        form.last_name = p.last_name || form.last_name;
+                                        if (p.preferred_name) {
+                                            form.preferred_name = p.preferred_name;
+                                        }
+                                    }
+                                }
+                            "
+                        />
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3">
                             <div>

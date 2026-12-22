@@ -125,6 +125,9 @@ class SystemSettingsService
 
             // Onboarding Packet Emergency Contacts & References Counts
             'intake_emergency_contacts_count' => '2',
+            'hire_allow_link_existing_person' => '1',
+            'hire_existing_person_require_active' => '1',
+            'hire_existing_person_per_page' => '10',
             'intake_references_count' => '2',
             'intake_require_ec_nid' => '1',
             'intake_require_ec_photo' => '0',

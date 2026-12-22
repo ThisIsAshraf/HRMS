@@ -27,7 +27,7 @@ class EmployeeUserLifecycleSyncService
                 ->delete();
         }
 
-        // 2. Only disable/soft-delete linked user if person has no other active employments
+        // 2. Only disable/soft-delete linked user & person identity if person has no other active employments
         $hasOtherEmployment = DB::table('employments')
             ->where('person_id', $employment->person_id)
             ->where('id', '!=', $employment->id)
@@ -36,6 +36,16 @@ class EmployeeUserLifecycleSyncService
 
         if ($hasOtherEmployment) {
             return;
+        }
+
+        if (Schema::hasTable('persons') && Schema::hasColumn('persons', 'deleted_at')) {
+            DB::table('persons')
+                ->where('id', $employment->person_id)
+                ->whereNull('deleted_at')
+                ->update([
+                    'deleted_at' => $now,
+                    'updated_at' => $now,
+                ]);
         }
 
         $userIds = DB::table('users')
@@ -69,6 +79,16 @@ class EmployeeUserLifecycleSyncService
             ->where('person_id', $employment->person_id)
             ->pluck('id')
             ->all();
+
+        if (in_array($code, self::ACTIVE_STATUS_CODES, true) && Schema::hasColumn('persons', 'deleted_at')) {
+            DB::table('persons')
+                ->where('id', $employment->person_id)
+                ->whereNotNull('deleted_at')
+                ->update([
+                    'deleted_at' => null,
+                    'updated_at' => $now,
+                ]);
+        }
 
         if ($userIds === []) {
             return;
@@ -113,6 +133,28 @@ class EmployeeUserLifecycleSyncService
     public function syncOrphanedDeletedEmployees(): int
     {
         $now = now('UTC');
+        $affected = 0;
+
+        if (Schema::hasTable('persons') && Schema::hasColumn('persons', 'deleted_at')) {
+            $affected += DB::table('persons')
+                ->whereNull('persons.deleted_at')
+                ->whereExists(static function ($q): void {
+                    $q->select(DB::raw(1))
+                        ->from('employments')
+                        ->whereColumn('employments.person_id', 'persons.id')
+                        ->whereNotNull('employments.deleted_at');
+                })
+                ->whereNotExists(static function ($q): void {
+                    $q->select(DB::raw(1))
+                        ->from('employments')
+                        ->whereColumn('employments.person_id', 'persons.id')
+                        ->whereNull('employments.deleted_at');
+                })
+                ->update([
+                    'deleted_at' => $now,
+                    'updated_at' => $now,
+                ]);
+        }
 
         $orphanUserIds = DB::table('users')
             ->whereNotNull('users.person_id')
@@ -132,22 +174,21 @@ class EmployeeUserLifecycleSyncService
             ->pluck('users.id')
             ->all();
 
-        if ($orphanUserIds === []) {
-            return 0;
+        if ($orphanUserIds !== []) {
+            DB::table('users')
+                ->whereIn('id', $orphanUserIds)
+                ->update([
+                    'is_active' => false,
+                    'remember_token' => null,
+                    'deleted_at' => $now,
+                    'updated_at' => $now,
+                ]);
+
+            $this->revokeUserSessions($orphanUserIds);
+            $affected += count($orphanUserIds);
         }
 
-        DB::table('users')
-            ->whereIn('id', $orphanUserIds)
-            ->update([
-                'is_active' => false,
-                'remember_token' => null,
-                'deleted_at' => $now,
-                'updated_at' => $now,
-            ]);
-
-        $this->revokeUserSessions($orphanUserIds);
-
-        return count($orphanUserIds);
+        return $affected;
     }
 
     /** @param array<int, int|string> $userIds */
