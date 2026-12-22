@@ -3,7 +3,6 @@ import { ref, computed } from "vue";
 import { Link, router, useForm } from "@inertiajs/vue3";
 import {
     Plus,
-    Search,
     Download,
     Upload,
     FileText,
@@ -16,8 +15,8 @@ import {
 import AppLayout from "@/Layouts/AppLayout.vue";
 import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import FileDropzone from "@/components/FileDropzone.vue";
+import EmployeeLiveSearchBar from "@/components/Employees/EmployeeLiveSearchBar.vue";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
     Card,
     CardContent,
@@ -35,7 +34,11 @@ const props = defineProps<{
             employee_number: string;
             hire_date: string;
             first_name: string;
+            middle_name?: string | null;
             last_name: string | null;
+            preferred_name?: string | null;
+            work_email?: string | null;
+            personal_email?: string | null;
             has_photo?: number | boolean;
             documents_count?: number;
             direct_reports_count?: number;
@@ -106,8 +109,13 @@ const runSearch = (): void => {
             status: statusFilter.value,
             per_page: rowsPerPage.value,
         },
-        { preserveState: true, replace: true },
+        { preserveState: true, preserveScroll: true, replace: true },
     );
+};
+
+const onLiveSearch = (query: string): void => {
+    search.value = query;
+    runSearch();
 };
 
 const clearFilters = (): void => {
@@ -223,7 +231,7 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                 </CardContent>
             </Card>
 
-            <!-- Paginated Employee Directory with Filters, Manager Badges & Full CRUD -->
+            <!-- Paginated Employee Directory with Live Search, Filters, Manager Badges & Full CRUD -->
             <Card>
                 <CardHeader class="space-y-4">
                     <div
@@ -259,23 +267,15 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                                 </select>
                             </div>
                         </div>
-                        <form
-                            class="flex items-center gap-2"
-                            @submit.prevent="runSearch"
-                        >
-                            <Input
-                                v-model="search"
-                                placeholder="Search name, title, or emp #..."
-                                class="w-64"
-                            />
-                            <Button
-                                type="submit"
-                                variant="secondary"
-                                size="sm"
-                            >
-                                <Search class="w-4 h-4" />
-                            </Button>
-                        </form>
+
+                        <EmployeeLiveSearchBar
+                            v-model="search"
+                            :role="roleFilter"
+                            :department-id="departmentId"
+                            :legal-entity-id="entityId"
+                            :status="statusFilter"
+                            @search="onLiveSearch"
+                        />
                     </div>
 
                     <!-- Filter Bar: Manager/Employee Role, Department, Entity, Status -->
@@ -401,17 +401,38 @@ const deleteEmployee = (uuid: string, empNum: string): void => {
                                                 {{ emp.first_name[0]
                                                 }}{{ emp.last_name?.[0] ?? "" }}
                                             </div>
-                                            <div>
+                                            <div class="min-w-0">
                                                 <p
                                                     class="font-semibold text-slate-900 group-hover:text-blue-700 group-hover:underline"
                                                 >
                                                     {{ emp.first_name }}
+                                                    <template v-if="emp.middle_name">
+                                                        {{ emp.middle_name }}
+                                                    </template>
                                                     {{ emp.last_name }}
                                                 </p>
                                                 <p
                                                     class="text-[11px] text-slate-500"
                                                 >
                                                     Hired: {{ formatDate(emp.hire_date) }}
+                                                </p>
+                                                <p
+                                                    v-if="emp.work_email"
+                                                    class="text-[11px] text-slate-500 truncate max-w-[230px]"
+                                                    :title="emp.work_email"
+                                                >
+                                                    {{ emp.work_email }}
+                                                </p>
+                                                <p
+                                                    v-if="
+                                                        emp.personal_email &&
+                                                        emp.personal_email !==
+                                                            emp.work_email
+                                                    "
+                                                    class="text-[10px] text-emerald-700 truncate max-w-[230px]"
+                                                    :title="emp.personal_email"
+                                                >
+                                                    Personal: {{ emp.personal_email }}
                                                 </p>
                                             </div>
                                         </Link>

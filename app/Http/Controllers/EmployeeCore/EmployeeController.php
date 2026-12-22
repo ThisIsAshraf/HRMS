@@ -100,13 +100,7 @@ class EmployeeController extends Controller
             ->when($isManagerOnly, fn($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
             ->when(! $isManagerOnly && $allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->when($search !== '', static function ($q) use ($search): void {
-                $q->where(static function ($sub) use ($search): void {
-                    $sub->where('employments.employee_number', 'like', "%{$search}%")
-                        ->orWhere('persons.first_name', 'like', "%{$search}%")
-                        ->orWhere('persons.last_name', 'like', "%{$search}%")
-                        ->orWhere('companies.name', 'like', "%{$search}%")
-                        ->orWhere('job_positions.title', 'like', "%{$search}%");
-                });
+                app(\App\Domains\EmployeeCore\Services\EmployeeDirectorySearchService::class)->applySearch($q, $search);
             })
             ->when($roleFilter === 'manager', static function ($q): void {
                 $q->whereRaw('COALESCE(dr.direct_reports_count, 0) > 0');
@@ -130,8 +124,10 @@ class EmployeeController extends Controller
                 'employments.employee_number',
                 'employments.hire_date',
                 'persons.first_name',
+                'persons.middle_name',
                 'persons.last_name',
                 'persons.preferred_name',
+                ...app(\App\Domains\EmployeeCore\Services\EmployeeDirectorySearchService::class)->emailSelectExpressions(),
                 DB::raw('CASE WHEN persons.profile_photo_path IS NOT NULL AND persons.profile_photo_path != "" THEN 1 ELSE 0 END as has_photo'),
                 DB::raw('(SELECT COUNT(*) FROM employee_documents WHERE employee_documents.employment_id = employments.id AND employee_documents.deleted_at IS NULL) as documents_count'),
                 DB::raw('COALESCE(dr.direct_reports_count, 0) as direct_reports_count'),
@@ -346,8 +342,10 @@ class EmployeeController extends Controller
                 'employments.person_id',
                 'employments.hire_date',
                 'persons.first_name',
+                'persons.middle_name',
                 'persons.last_name',
                 'persons.preferred_name',
+                ...app(\App\Domains\EmployeeCore\Services\EmployeeDirectorySearchService::class)->emailSelectExpressions(),
                 'persons.gender_code',
                 'persons.marital_status',
                 'persons.blood_group',

@@ -132,6 +132,7 @@ Route::middleware('auth')->group(function (): void {
 
     // Employee Core & 360° Lifecycle
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
+    Route::get('/employees/live-search', [\App\Http\Controllers\EmployeeCore\EmployeeDirectorySearchController::class, 'suggest'])->name('employees.live-search');
     Route::get('/employees/create', [EmployeeController::class, 'create'])->name('employees.create');
     Route::get('/employees/bulk-template', [EmployeeController::class, 'downloadBulkTemplate'])->name('employees.bulk-template');
     Route::get('/employees/export', [\App\Http\Controllers\EmployeeCore\EmployeeController::class, 'exportEmployees'])->name('employees.export');
