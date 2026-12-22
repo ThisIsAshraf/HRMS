@@ -4,6 +4,7 @@ import AppLayout from "@/Layouts/AppLayout.vue";
 import DocumentTypesTab from "@/Pages/Administration/Settings/DocumentTypesTab.vue";
 import GenderOptionsTab from "@/Pages/Administration/Settings/GenderOptionsTab.vue";
 import MilestoneAlertsTab from "@/Pages/Administration/Settings/MilestoneAlertsTab.vue";
+import ServerLimitsTab from "@/Pages/Administration/Settings/ServerLimitsTab.vue";
 import BrandingTab from "@/components/Settings/tabs/BrandingTab.vue";
 import OrgChartTab from "@/components/Settings/tabs/OrgChartTab.vue";
 import DateTimeCurrencyPagesTab from "@/components/Settings/tabs/DateTimeCurrencyPagesTab.vue";
@@ -23,6 +24,8 @@ const props = defineProps<{
     milestoneSettings?: Record<string, string>;
     milestonePreview?: any;
     milestoneLogs?: any[];
+    serverRuntime?: any;
+    serverLimitLogs?: any[];
     companies?: Array<{
         id: number;
         code: string;
@@ -87,14 +90,7 @@ const props = defineProps<{
         issuer_or_tenant_url: string | null;
         is_active: boolean;
     }>;
-    backups: Array<{
-        id: number;
-        uuid: string;
-        backup_label: string;
-        checksum_sha256: string;
-        status: string;
-        completed_at: string;
-    }>;
+    backups: any;
 }>();
 
 const activeTab = ref<string>(props.initialTab || "branding");
@@ -108,7 +104,9 @@ watch(
 const tabTitles: Record<string, string> = {
     "document-types": "Document Types",
     "gender-options": "Settings: Gender Options",
-    "milestone-alerts": "Settings: Milestone & Alert Rules (Anniversaries & Birthdays)",
+    "milestone-alerts":
+        "Settings: Milestone & Alert Rules (Anniversaries & Birthdays)",
+    "server-limits": "Settings: Server, Nginx & PHP-FPM Upload Limits",
     branding: "Settings: Branding & Theme",
     org_chart: "Settings: Org Chart & Hierarchy",
     datetime: "Settings: Date & Multi-Timezone",
@@ -142,6 +140,17 @@ const tabTitles: Record<string, string> = {
                 v-if="activeTab === 'maintenance'"
                 :settings="settings"
             />
+            <ServerLimitsTab
+                v-else-if="activeTab === 'server-limits'"
+                :settings="settings"
+                :server-runtime="serverRuntime"
+                :server-limit-logs="serverLimitLogs ?? []"
+                :per-page="
+                    Number(
+                        settings.per_page || settings.pagination_per_page || 15,
+                    )
+                "
+            />
             <BrandingTab
                 v-else-if="activeTab === 'branding'"
                 :settings="settings"
@@ -150,23 +159,41 @@ const tabTitles: Record<string, string> = {
                 v-else-if="activeTab === 'document-types'"
                 :document-types="documentTypes ?? []"
                 :per-page="
-                    Number(settings.per_page || settings.pagination_per_page || 15)
+                    Number(
+                        settings.per_page || settings.pagination_per_page || 15,
+                    )
                 "
             />
             <GenderOptionsTab
                 v-else-if="activeTab === 'gender-options'"
                 :gender-options="genderOptions ?? []"
                 :per-page="
-                    Number(settings.per_page || settings.pagination_per_page || 15)
+                    Number(
+                        settings.per_page || settings.pagination_per_page || 15,
+                    )
                 "
             />
             <MilestoneAlertsTab
                 v-else-if="activeTab === 'milestone-alerts'"
                 :milestone-settings="milestoneSettings ?? {}"
-                :milestone-preview="milestonePreview ?? { lead_days: 14, counts: { anniversary: 0, birthday: 0, probation: 0, contract: 0, total: 0 }, items: [] }"
+                :milestone-preview="
+                    milestonePreview ?? {
+                        lead_days: 14,
+                        counts: {
+                            anniversary: 0,
+                            birthday: 0,
+                            probation: 0,
+                            contract: 0,
+                            total: 0,
+                        },
+                        items: [],
+                    }
+                "
                 :milestone-logs="milestoneLogs ?? []"
                 :per-page="
-                    Number(settings.per_page || settings.pagination_per_page || 15)
+                    Number(
+                        settings.per_page || settings.pagination_per_page || 15,
+                    )
                 "
             />
             <OrgChartTab

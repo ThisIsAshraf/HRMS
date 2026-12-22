@@ -89,6 +89,14 @@ class SystemSettingsService
             'backup_hour' => '02:00',
             'backup_retention_days' => '30',
 
+            // Server, Nginx & PHP-FPM Runtime Limits
+            'server_client_max_body_mb' => '1024',
+            'server_upload_max_filesize_mb' => '1024',
+            'server_post_max_size_mb' => '1024',
+            'server_memory_limit_mb' => '2048',
+            'server_max_execution_seconds' => '600',
+            'server_backup_chunk_kb' => '768',
+
             // Page & Module Management
             'module_organization' => '1',
             'module_employees' => '1',

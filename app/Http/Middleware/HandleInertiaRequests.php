@@ -6,6 +6,7 @@ namespace App\Http\Middleware;
 
 use App\Domains\Administration\Services\GenderOptionService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Administration\Services\ServerRuntimeLimitsService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
 use Illuminate\Http\Request;
@@ -29,6 +30,10 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        if (class_exists(ServerRuntimeLimitsService::class)) {
+            app(ServerRuntimeLimitsService::class)->applyProcessRuntimeOverrides();
+        }
+
         /** @var User|null $user */
         $user = $request->user();
 
@@ -51,6 +56,8 @@ class HandleInertiaRequests extends Middleware
                         'org_prefix' => (string) ($all['org_prefix'] ?? 'NSG'),
                         'pagination_per_page' => (int) ($all['per_page'] ?? $all['pagination_per_page'] ?? 15),
                         'site_title' => (string) ($all['site_title'] ?? 'Enterprise HRMS'),
+                        'server_upload_max_filesize_mb' => (int) ($all['server_upload_max_filesize_mb'] ?? 1024),
+                        'server_backup_chunk_kb' => (int) ($all['server_backup_chunk_kb'] ?? 768),
                         'gender_options' => $genderOptions,
                     ];
                 } catch (\Throwable) {

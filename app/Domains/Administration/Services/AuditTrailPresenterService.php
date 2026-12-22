@@ -901,6 +901,7 @@ class AuditTrailPresenterService
             'employee.gender.updated' => ['Updated Employee Gender', 'update'],
             'employee.gender.deleted' => ['Cleared Employee Gender', 'delete'],
             'employee.hire_date.updated' => ['Updated Official Hire Date', 'update'],
+            'settings.server_limits.updated' => ['Updated Server & Upload Runtime Limits', 'update'],
             'employee.manager.updated' => ['Updated Reporting Manager Type', 'update'],
             'employee.manager.removed' => ['Removed Reporting Manager', 'delete'],
             'employee.contract.updated' => ['Updated Employment Contract', 'update'],

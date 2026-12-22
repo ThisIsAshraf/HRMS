@@ -95,6 +95,8 @@ class SystemSettingsController extends Controller
                 ->orderByDesc('id')
                 ->get(),
             'backups' => $this->backupService->paginateEnrichedSnapshots(),
+            'serverRuntime' => app(\App\Domains\Administration\Services\ServerRuntimeLimitsService::class)->inspectRuntime(),
+            'serverLimitLogs' => app(\App\Domains\Administration\Services\ServerRuntimeLimitsService::class)->recentChangeLogs(),
         ]);
     }
 

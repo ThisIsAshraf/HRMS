@@ -265,7 +265,7 @@ onBeforeUnmount(() => {
 });
 
 // 768 KB per chunk stays under even default 1 MB Nginx client_max_body_size & 2 MB PHP limits
-const CHUNK_SIZE_BYTES = 768 * 1024;
+const chunkSizeBytes = computed(() => Math.max(256, Math.min(16384, Number(props.settings?.server_backup_chunk_kb || 768))) * 1024);
 
 const restoreUploadForm = useForm<{
     backup_file: File | null;
@@ -388,13 +388,13 @@ const submitChunkedUploadRestore = async (): Promise<void> => {
     isChunkUploading.value = true;
 
     const totalSize = file.size;
-    const totalChunks = Math.max(1, Math.ceil(totalSize / CHUNK_SIZE_BYTES));
+    const totalChunks = Math.max(1, Math.ceil(totalSize / chunkSizeBytes.value));
     const uploadId = generateSafeUploadId();
 
     try {
         for (let idx = 0; idx < totalChunks; idx++) {
-            const start = idx * CHUNK_SIZE_BYTES;
-            const end = Math.min(totalSize, start + CHUNK_SIZE_BYTES);
+            const start = idx * chunkSizeBytes.value;
+            const end = Math.min(totalSize, start + chunkSizeBytes.value);
             const slice = file.slice(start, end);
 
             uploadStatusText.value = `Uploading archive (${formatMegabytes(end)} / ${formatMegabytes(totalSize)}) · Part ${idx + 1} of ${totalChunks}...`;
@@ -699,9 +699,10 @@ const confirmRestore = (uuid: string, label: string): void => {
 
             <Card>
                 <CardHeader>
-                    <CardTitle class="text-base"
-                        >Upload &amp; Restore Snapshot</CardTitle
-                    >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <CardTitle class="text-base">Upload &amp; Restore Snapshot</CardTitle>
+                        <Link href="/administration/settings?tab=server-limits" class="text-[11px] font-medium text-blue-700 hover:underline">Configure Upload &amp; Timeout Limits →</Link>
+                    </div>
                     <CardDescription
                         >Upload a previously exported HRMS `.zip` or `.json`
                         archive of any size (chunked upload bypasses server upload

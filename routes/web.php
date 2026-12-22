@@ -252,6 +252,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/settings/backups/upload-chunk', [BackupController::class, 'uploadChunk'])->name('administration.settings.backups.upload-chunk');
     Route::post('/administration/settings/backups/finalize-chunked-restore', [BackupController::class, 'finalizeChunkedRestore'])->name('administration.settings.backups.finalize-chunked-restore');
     Route::post('/administration/settings/backups/schedule', [BackupController::class, 'updateSchedule'])->name('administration.settings.backups.schedule');
+    Route::post('/administration/settings/server-limits', [\App\Http\Controllers\Administration\ServerRuntimeSettingsController::class, 'update'])->name('administration.settings.server-limits.update');
     Route::get('/administration/settings/backups/{uuid}/download', [BackupController::class, 'download'])->name('administration.settings.backups.download');
     Route::post('/administration/settings/backups/{uuid}/restore', [BackupController::class, 'restore'])->name('administration.settings.backups.restore');
     Route::delete('/administration/settings/backups/{uuid}', [BackupController::class, 'destroy'])->name('administration.settings.backups.delete');
