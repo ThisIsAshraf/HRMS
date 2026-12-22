@@ -61,6 +61,14 @@ return Application::configure(basePath: dirname(__DIR__))
                 return null;
             }
 
+            if ($e instanceof \Illuminate\Session\TokenMismatchException) {
+                if ($request->header('X-Inertia')) {
+                    return redirect()->back(303)->with('error', 'Your session expired. Please refresh and try again.');
+                }
+
+                return null;
+            }
+
             $status = $e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface
                 ? $e->getStatusCode()
                 : ($e instanceof \Illuminate\Auth\Access\AuthorizationException ? 403 : 500);
@@ -74,23 +82,54 @@ return Application::configure(basePath: dirname(__DIR__))
                 $cfg = [];
             }
 
-            if ($status === 403 && (($cfg['error_redirect_on_forbidden'] ?? '1') === '1') && ! $request->expectsJson() && ! $request->header('X-Inertia')) {
-                $user = $request->user();
-                $target = '/login';
-                if ($user) {
-                    $roles = $user->roles()->pluck('code')->all();
-                    $target = array_intersect($roles, ['global_super_admin','global_hr_admin','regional_hr_manager','country_hr_manager','branch_hr_manager','payroll_admin','finance_officer','it_admin','auditor']) !== []
-                        ? '/dashboard'
-                        : (array_intersect($roles, ['department_manager','reporting_manager']) !== [] ? '/approvals' : '/ess');
+            $resolveHomeTarget = static function (?User $user): string {
+                if (! $user) {
+                    return '/login';
                 }
-                return redirect()->to($target)->with('error', 'You do not have permission to access that page.');
+                $roles = $user->roles()->pluck('code')->all();
+
+                return array_intersect($roles, [
+                    'global_super_admin',
+                    'global_hr_admin',
+                    'regional_hr_manager',
+                    'country_hr_manager',
+                    'branch_hr_manager',
+                    'payroll_admin',
+                    'finance_officer',
+                    'it_admin',
+                    'auditor',
+                ]) !== []
+                    ? '/dashboard'
+                    : (array_intersect($roles, ['department_manager', 'reporting_manager']) !== [] ? '/approvals' : '/ess');
+            };
+
+            $friendlyMessage = match ($status) {
+                403 => trim($e->getMessage()) !== '' ? $e->getMessage() : 'You do not have permission to perform this action.',
+                404 => trim($e->getMessage()) !== '' ? $e->getMessage() : 'The requested record could not be found.',
+                default => (string) ($cfg['error_page_message'] ?? 'A temporary system issue occurred. Please contact your administrator.'),
+            };
+
+            // Inertia requests must ALWAYS receive a 303 redirect (or Inertia response), NEVER raw JSON
+            if ($request->header('X-Inertia')) {
+                if (! $request->isMethod('GET')) {
+                    return redirect()->back(303)->with('error', $friendlyMessage);
+                }
+
+                $previous = url()->previous();
+                if ($previous !== '' && $previous !== $request->fullUrl()) {
+                    return redirect()->to($previous, 303)->with('error', $friendlyMessage);
+                }
+
+                return redirect()->to($resolveHomeTarget($request->user()), 303)->with('error', $friendlyMessage);
             }
 
-            if ($request->expectsJson() || $request->header('X-Inertia')) {
-                $msg = $status === 403
-                    ? 'You do not have permission to perform this action.'
-                    : (string) ($cfg['error_page_message'] ?? 'A temporary system issue occurred. Please contact your administrator.');
-                return response()->json(['message' => $msg, 'status' => $status], $status);
+            // Pure JSON / API requests (non-Inertia)
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $friendlyMessage, 'status' => $status], $status);
+            }
+
+            if ($status === 403 && (($cfg['error_redirect_on_forbidden'] ?? '1') === '1')) {
+                return redirect()->to($resolveHomeTarget($request->user()))->with('error', 'You do not have permission to access that page.');
             }
 
             $title = $status === 403

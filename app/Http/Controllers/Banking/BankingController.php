@@ -146,7 +146,7 @@ class BankingController extends Controller
 
         $isGlobalAdmin = method_exists($user, 'isGlobalAdmin')
             ? $user->isGlobalAdmin()
-            : ($user->hasRole('global_admin') || $user->hasRole('Global Administrator'));
+            : ($user->hasRole('global_super_admin') || $user->hasRole('global_hr_admin') || $user->hasRole('global_admin') || $user->hasRole('Global Administrator'));
         abort_unless($isGlobalAdmin, 403, 'Only Global Administrator can delete bank accounts.');
 
         /** @var Employment $employment */

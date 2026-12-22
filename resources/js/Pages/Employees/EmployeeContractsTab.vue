@@ -21,8 +21,14 @@ const props = defineProps<{
 
 const inertiaPage = usePage();
 const { formatDate } = useDateTimeFormat();
-const siteSettings = computed(() => ((inertiaPage.props as any)?.siteSettings ?? {}) as Record<string, any>);
-const orgPrefix = computed(() => String(siteSettings.value.org_prefix || "NSG").trim().toUpperCase());
+const siteSettings = computed(
+    () => ((inertiaPage.props as any)?.siteSettings ?? {}) as Record<string, any>,
+);
+const orgPrefix = computed(() =>
+    String(siteSettings.value.org_prefix || "NSG")
+        .trim()
+        .toUpperCase(),
+);
 const configuredPerPage = computed(() => {
     const shared = Number(siteSettings.value.pagination_per_page || 0);
     return props.perPage || (shared > 0 ? shared : 15);
@@ -50,7 +56,10 @@ const applySuggestedContractNumber = () => {
 };
 
 onMounted(() => {
-    if (props.contractForm && !String(props.contractForm.contract_number || "").trim()) {
+    if (
+        props.contractForm &&
+        !String(props.contractForm.contract_number || "").trim()
+    ) {
         props.contractForm.contract_number = suggestedContractNumber.value;
     }
 });
@@ -93,8 +102,12 @@ const startEditContract = (c: any) => {
     editingContractId.value = c.id;
     editContractForm.contract_number = c.contract_number ?? "";
     editContractForm.contract_type = normalizeContractTypeCode(c.contract_type);
-    editContractForm.start_date = c.start_date ? String(c.start_date).slice(0, 10) : "";
-    editContractForm.end_date = c.end_date ? String(c.end_date).slice(0, 10) : "";
+    editContractForm.start_date = c.start_date
+        ? String(c.start_date).slice(0, 10)
+        : "";
+    editContractForm.end_date = c.end_date
+        ? String(c.end_date).slice(0, 10)
+        : "";
     editContractForm.notice_period_days = Number(c.notice_period_days ?? 30);
     editContractForm.status = c.status ?? "active";
 };
@@ -102,6 +115,7 @@ const startEditContract = (c: any) => {
 const submitEditContract = (id: number) => {
     editContractForm.patch(`/employees/${props.employmentUuid}/contracts/${id}`, {
         preserveScroll: true,
+        preserveState: true,
         onSuccess: () => {
             editingContractId.value = null;
         },
@@ -116,6 +130,7 @@ const startEditManager = (m: any) => {
 const submitEditManager = (id: number) => {
     editMgrForm.patch(`/employees/${props.employmentUuid}/managers/${id}`, {
         preserveScroll: true,
+        preserveState: true,
         onSuccess: () => {
             editingMgrId.value = null;
         },
@@ -126,45 +141,76 @@ const filteredContracts = computed(() => {
     const q = contractSearch.value.trim().toLowerCase();
     if (!q) return props.contracts ?? [];
     return (props.contracts ?? []).filter((c) =>
-        `${c.contract_number} ${c.contract_type} ${c.status}`.toLowerCase().includes(q),
+        `${c.contract_number} ${c.contract_type} ${c.status}`
+            .toLowerCase()
+            .includes(q),
     );
 });
 const contractTotalPages = computed(() =>
-    Math.max(1, Math.ceil(filteredContracts.value.length / contractPageSize.value)),
+    Math.max(
+        1,
+        Math.ceil(filteredContracts.value.length / contractPageSize.value),
+    ),
 );
+watch(contractTotalPages, (maxP) => {
+    if (contractPage.value > maxP) contractPage.value = maxP;
+});
 const pagedContracts = computed(() => {
-    const safePage = Math.min(Math.max(1, contractPage.value), contractTotalPages.value);
+    const safePage = Math.min(
+        Math.max(1, contractPage.value),
+        contractTotalPages.value,
+    );
     const start = (safePage - 1) * contractPageSize.value;
     return filteredContracts.value.slice(start, start + contractPageSize.value);
 });
 const contractRangeStart = computed(() =>
-    filteredContracts.value.length === 0 ? 0 : (contractPage.value - 1) * contractPageSize.value + 1,
+    filteredContracts.value.length === 0
+        ? 0
+        : (contractPage.value - 1) * contractPageSize.value + 1,
 );
 const contractRangeEnd = computed(() =>
-    Math.min(filteredContracts.value.length, contractPage.value * contractPageSize.value),
+    Math.min(
+        filteredContracts.value.length,
+        contractPage.value * contractPageSize.value,
+    ),
 );
 
 const filteredManagers = computed(() => {
     const q = mgrSearch.value.trim().toLowerCase();
     if (!q) return props.managers ?? [];
     return (props.managers ?? []).filter((m) =>
-        `${m.first_name} ${m.last_name} ${m.employee_number} ${m.manager_type}`.toLowerCase().includes(q),
+        `${m.first_name} ${m.last_name} ${m.employee_number} ${m.manager_type}`
+            .toLowerCase()
+            .includes(q),
     );
 });
-const mgrTotalPages = computed(() => Math.max(1, Math.ceil(filteredManagers.value.length / mgrPageSize.value)));
+const mgrTotalPages = computed(() =>
+    Math.max(1, Math.ceil(filteredManagers.value.length / mgrPageSize.value)),
+);
+watch(mgrTotalPages, (maxP) => {
+    if (mgrPage.value > maxP) mgrPage.value = maxP;
+});
 const pagedManagers = computed(() => {
     const safePage = Math.min(Math.max(1, mgrPage.value), mgrTotalPages.value);
     const start = (safePage - 1) * mgrPageSize.value;
     return filteredManagers.value.slice(start, start + mgrPageSize.value);
 });
 const mgrRangeStart = computed(() =>
-    filteredManagers.value.length === 0 ? 0 : (mgrPage.value - 1) * mgrPageSize.value + 1,
+    filteredManagers.value.length === 0
+        ? 0
+        : (mgrPage.value - 1) * mgrPageSize.value + 1,
 );
-const mgrRangeEnd = computed(() => Math.min(filteredManagers.value.length, mgrPage.value * mgrPageSize.value));
+const mgrRangeEnd = computed(() =>
+    Math.min(
+        filteredManagers.value.length,
+        mgrPage.value * mgrPageSize.value,
+    ),
+);
 
 const submitNewContract = () => {
     props.contractForm.post(`/employees/${props.employmentUuid}/contracts`, {
         preserveScroll: true,
+        preserveState: true,
         onSuccess: () => {
             props.contractForm.contract_number = `${orgPrefix.value}-CTR-${String((props.contracts?.length ?? 0) + 1).padStart(3, "0")}`;
         },
@@ -173,12 +219,18 @@ const submitNewContract = () => {
 
 const deleteContract = (id: number) => {
     if (!confirm("Delete this employment contract permanently?")) return;
-    router.delete(`/employees/${props.employmentUuid}/contracts/${id}`, { preserveScroll: true });
+    router.delete(`/employees/${props.employmentUuid}/contracts/${id}`, {
+        preserveScroll: true,
+        preserveState: true,
+    });
 };
 
 const deleteManager = (id: number) => {
     if (!confirm("Remove this reporting manager?")) return;
-    router.delete(`/employees/${props.employmentUuid}/managers/${id}`, { preserveScroll: true });
+    router.delete(`/employees/${props.employmentUuid}/managers/${id}`, {
+        preserveScroll: true,
+        preserveState: true,
+    });
 };
 </script>
 
@@ -188,7 +240,11 @@ const deleteManager = (id: number) => {
         <Card>
             <CardHeader class="pb-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle class="text-base">Employment Contracts ({{ filteredContracts.length }})</CardTitle>
+                    <CardTitle class="text-base"
+                        >Employment Contracts ({{
+                            filteredContracts.length
+                        }})</CardTitle
+                    >
                     <Input
                         v-model="contractSearch"
                         placeholder="Search contracts..."
@@ -225,7 +281,11 @@ const deleteManager = (id: number) => {
                         </select>
                     </div>
                     <div class="grid grid-cols-2 gap-2">
-                        <Input v-model="contractForm.start_date" type="date" required />
+                        <Input
+                            v-model="contractForm.start_date"
+                            type="date"
+                            required
+                        />
                         <Input
                             v-model="contractForm.notice_period_days"
                             type="number"
@@ -235,7 +295,12 @@ const deleteManager = (id: number) => {
                             required
                         />
                     </div>
-                    <Button type="submit" size="sm" :disabled="contractForm.processing">Issue Contract</Button>
+                    <Button
+                        type="submit"
+                        size="sm"
+                        :disabled="contractForm.processing"
+                        >Issue Contract</Button
+                    >
                 </form>
 
                 <div class="border-t pt-3 space-y-2 text-xs">
@@ -251,17 +316,27 @@ const deleteManager = (id: number) => {
                         :key="c.id"
                         class="p-2.5 rounded-lg bg-slate-50/80 border border-slate-200 space-y-2"
                     >
-                        <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div
+                            class="flex flex-wrap items-center justify-between gap-2"
+                        >
                             <div>
                                 <p class="font-semibold text-slate-900">
                                     {{ c.contract_number }}
                                     <span class="font-normal text-slate-500">
-                                        ({{ c.contract_type }} · {{ c.notice_period_days }}d notice)
+                                        ({{ c.contract_type }} ·
+                                        {{ c.notice_period_days }}d notice)
                                     </span>
                                 </p>
                                 <p class="text-[11px] text-slate-500 mt-0.5">
-                                    Start: {{ c.start_date ? formatDate(c.start_date) : "N/A" }}
-                                    <span v-if="c.end_date"> · End: {{ formatDate(c.end_date) }}</span>
+                                    Start:
+                                    {{
+                                        c.start_date
+                                            ? formatDate(c.start_date)
+                                            : "N/A"
+                                    }}
+                                    <span v-if="c.end_date">
+                                        · End: {{ formatDate(c.end_date) }}</span
+                                    >
                                 </p>
                             </div>
                             <div class="flex items-center gap-1.5 shrink-0">
@@ -300,15 +375,30 @@ const deleteManager = (id: number) => {
                                     class="h-8 rounded-md border border-slate-300 px-2 text-xs bg-white"
                                 >
                                     <option value="permanent">Permanent</option>
-                                    <option value="fixed_term">Fixed Term</option>
-                                    <option value="probationary">Probationary</option>
+                                    <option value="fixed_term">
+                                        Fixed Term
+                                    </option>
+                                    <option value="probationary">
+                                        Probationary
+                                    </option>
                                 </select>
                             </div>
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                <Input v-model="editContractForm.start_date" type="date" class="h-8 text-xs" required />
-                                <Input v-model="editContractForm.end_date" type="date" class="h-8 text-xs" />
                                 <Input
-                                    v-model.number="editContractForm.notice_period_days"
+                                    v-model="editContractForm.start_date"
+                                    type="date"
+                                    class="h-8 text-xs"
+                                    required
+                                />
+                                <Input
+                                    v-model="editContractForm.end_date"
+                                    type="date"
+                                    class="h-8 text-xs"
+                                />
+                                <Input
+                                    v-model.number="
+                                        editContractForm.notice_period_days
+                                    "
                                     type="number"
                                     min="0"
                                     max="365"
@@ -317,7 +407,12 @@ const deleteManager = (id: number) => {
                                 />
                             </div>
                             <div class="flex items-center gap-2">
-                                <Button type="submit" size="sm" :disabled="editContractForm.processing">Save</Button>
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    :disabled="editContractForm.processing"
+                                    >Save</Button
+                                >
                                 <Button
                                     type="button"
                                     size="sm"
@@ -335,9 +430,15 @@ const deleteManager = (id: number) => {
                         class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-slate-600"
                     >
                         <span>
-                            Showing <strong>{{ contractRangeStart }}–{{ contractRangeEnd }}</strong> of
-                            <strong>{{ filteredContracts.length }}</strong> · Page
-                            <strong>{{ contractPage }}</strong> of <strong>{{ contractTotalPages }}</strong>
+                            Showing
+                            <strong
+                                >{{ contractRangeStart }}–{{
+                                    contractRangeEnd
+                                }}</strong
+                            >
+                            of <strong>{{ filteredContracts.length }}</strong> ·
+                            Page <strong>{{ contractPage }}</strong> of
+                            <strong>{{ contractTotalPages }}</strong>
                         </span>
                         <div class="flex items-center gap-1.5">
                             <select
@@ -379,7 +480,11 @@ const deleteManager = (id: number) => {
         <Card>
             <CardHeader class="pb-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle class="text-base">Reporting Line & Managers ({{ filteredManagers.length }})</CardTitle>
+                    <CardTitle class="text-base"
+                        >Reporting Line &amp; Managers ({{
+                            filteredManagers.length
+                        }})</CardTitle
+                    >
                     <Input
                         v-model="mgrSearch"
                         placeholder="Search managers..."
@@ -391,7 +496,12 @@ const deleteManager = (id: number) => {
             <CardContent class="space-y-3">
                 <form
                     class="space-y-2"
-                    @submit.prevent="mgrForm.post(`/employees/${props.employmentUuid}/managers`, { preserveScroll: true })"
+                    @submit.prevent="
+                        mgrForm.post(
+                            `/employees/${props.employmentUuid}/managers`,
+                            { preserveScroll: true, preserveState: true },
+                        )
+                    "
                 >
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <SearchableSelect
@@ -404,12 +514,22 @@ const deleteManager = (id: number) => {
                             v-model="mgrForm.manager_type"
                             class="rounded-md border border-slate-300 px-2 py-1.5 text-sm bg-white"
                         >
-                            <option value="primary">Primary Line Manager</option>
-                            <option value="dotted_line">Dotted-Line / Matrix</option>
+                            <option value="primary">
+                                Primary Line Manager
+                            </option>
+                            <option value="dotted_line">
+                                Dotted-Line / Matrix
+                            </option>
                             <option value="functional">Functional Lead</option>
                         </select>
                     </div>
-                    <Button type="submit" size="sm" :disabled="availableManagers.length === 0 || mgrForm.processing">
+                    <Button
+                        type="submit"
+                        size="sm"
+                        :disabled="
+                            availableManagers.length === 0 || mgrForm.processing
+                        "
+                    >
                         Assign Manager
                     </Button>
                 </form>
@@ -427,13 +547,22 @@ const deleteManager = (id: number) => {
                         :key="m.id"
                         class="p-2.5 rounded-lg bg-slate-50/80 border border-slate-200 space-y-2"
                     >
-                        <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div
+                            class="flex flex-wrap items-center justify-between gap-2"
+                        >
                             <span>
-                                <strong>{{ m.first_name }} {{ m.last_name }}</strong>
-                                <span class="text-slate-500 ml-1">({{ m.employee_number }})</span>
+                                <strong
+                                    >{{ m.first_name }}
+                                    {{ m.last_name }}</strong
+                                >
+                                <span class="text-slate-500 ml-1"
+                                    >({{ m.employee_number }})</span
+                                >
                             </span>
                             <div class="flex items-center gap-1.5 shrink-0">
-                                <Badge variant="outline">{{ m.manager_type }}</Badge>
+                                <Badge variant="outline">{{
+                                    m.manager_type
+                                }}</Badge>
                                 <button
                                     type="button"
                                     class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
@@ -460,12 +589,28 @@ const deleteManager = (id: number) => {
                                 v-model="editMgrForm.manager_type"
                                 class="h-8 flex-1 min-w-[11rem] rounded-md border border-slate-300 px-2 text-xs bg-white"
                             >
-                                <option value="primary">Primary Line Manager</option>
-                                <option value="dotted_line">Dotted-Line / Matrix</option>
-                                <option value="functional">Functional Lead</option>
+                                <option value="primary">
+                                    Primary Line Manager
+                                </option>
+                                <option value="dotted_line">
+                                    Dotted-Line / Matrix
+                                </option>
+                                <option value="functional">
+                                    Functional Lead
+                                </option>
                             </select>
-                            <Button type="submit" size="sm" :disabled="editMgrForm.processing">Save</Button>
-                            <Button type="button" size="sm" variant="outline" @click="editingMgrId = null">
+                            <Button
+                                type="submit"
+                                size="sm"
+                                :disabled="editMgrForm.processing"
+                                >Save</Button
+                            >
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                @click="editingMgrId = null"
+                            >
                                 Cancel
                             </Button>
                         </form>
@@ -476,9 +621,11 @@ const deleteManager = (id: number) => {
                         class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-slate-600"
                     >
                         <span>
-                            Showing <strong>{{ mgrRangeStart }}–{{ mgrRangeEnd }}</strong> of
-                            <strong>{{ filteredManagers.length }}</strong> · Page
-                            <strong>{{ mgrPage }}</strong> of <strong>{{ mgrTotalPages }}</strong>
+                            Showing
+                            <strong>{{ mgrRangeStart }}–{{ mgrRangeEnd }}</strong>
+                            of <strong>{{ filteredManagers.length }}</strong> ·
+                            Page <strong>{{ mgrPage }}</strong> of
+                            <strong>{{ mgrTotalPages }}</strong>
                         </span>
                         <div class="flex items-center gap-1.5">
                             <select
