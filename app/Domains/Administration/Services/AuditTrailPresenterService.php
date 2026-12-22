@@ -901,6 +901,7 @@ class AuditTrailPresenterService
             'employee.gender.updated' => ['Updated Employee Gender', 'update'],
             'employee.gender.deleted' => ['Cleared Employee Gender', 'delete'],
             'employee.hire_date.updated' => ['Updated Official Hire Date', 'update'],
+            'settings.command_dashboard.updated' => ['Updated Command Dashboard Layout & Widgets', 'update'],
             'employee.emergency_contact.created' => ['Added Emergency Contact', 'create'],
             'employee.emergency_contact.updated' => ['Updated Emergency Contact', 'update'],
             'employee.emergency_contact.deleted' => ['Deleted Emergency Contact', 'delete'],

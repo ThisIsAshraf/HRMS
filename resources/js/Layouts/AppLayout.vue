@@ -216,6 +216,7 @@ const selectPortal = (mode: PortalMode): void => {
 };
 
 const settingsSubItems = [
+    { label: "Command Dashboard", tab: "command-dashboard", icon: Layers },
     { label: "Branding & Theme", tab: "branding", icon: Palette },
     { label: "Org Chart", tab: "org_chart", icon: Building2 },
     { label: "Date & Timezone", tab: "datetime", icon: Clock },

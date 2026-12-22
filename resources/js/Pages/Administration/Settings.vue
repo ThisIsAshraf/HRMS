@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import AppLayout from "@/Layouts/AppLayout.vue";
+import CommandDashboardSettingsTab from "@/Pages/Administration/Settings/CommandDashboardSettingsTab.vue";
 import DocumentTypesTab from "@/Pages/Administration/Settings/DocumentTypesTab.vue";
 import FamilySettingsTab from "@/Pages/Administration/Settings/FamilySettingsTab.vue";
 import GenderOptionsTab from "@/Pages/Administration/Settings/GenderOptionsTab.vue";
@@ -20,6 +21,8 @@ import MaintenanceErrorTab from "@/components/Settings/tabs/MaintenanceErrorTab.
 const props = defineProps<{
     initialTab?: string;
     settings: Record<string, string>;
+    dashboardSettings?: any;
+    dashboardLogs?: any[];
     emailTemplates?: any[];
     documentTypes?: any[];
     genderOptions?: any[];
@@ -108,6 +111,8 @@ watch(
 );
 
 const tabTitles: Record<string, string> = {
+    "command-dashboard":
+        "Settings: Command Dashboard (Theme, Widgets & Quick-Action Launchpad)",
     "document-types": "Document Types",
     "gender-options": "Settings: Gender Options",
     "family-settings":
@@ -145,8 +150,18 @@ const tabTitles: Record<string, string> = {
                 </p>
             </div>
 
+            <CommandDashboardSettingsTab
+                v-if="activeTab === 'command-dashboard'"
+                :dashboard-settings="dashboardSettings"
+                :dashboard-logs="dashboardLogs ?? []"
+                :per-page="
+                    Number(
+                        settings.per_page || settings.pagination_per_page || 15,
+                    )
+                "
+            />
             <MaintenanceErrorTab
-                v-if="activeTab === 'maintenance'"
+                v-else-if="activeTab === 'maintenance'"
                 :settings="settings"
             />
             <ServerLimitsTab

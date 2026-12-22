@@ -252,6 +252,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/settings/milestone-alerts', [\App\Http\Controllers\Administration\MilestoneAlertSettingsController::class, 'update'])->name('administration.settings.milestone-alerts.update');
     Route::post('/administration/settings/milestone-alerts/send-now', [\App\Http\Controllers\Administration\MilestoneAlertSettingsController::class, 'sendNow'])->name('administration.settings.milestone-alerts.send-now');
     Route::post('/dashboard/milestone-alerts/dismiss', [\App\Http\Controllers\Administration\MilestoneAlertSettingsController::class, 'dismissDashboardPopup'])->name('dashboard.milestone-alerts.dismiss');
+    Route::post('/administration/settings/command-dashboard', [\App\Http\Controllers\Administration\DashboardSettingsController::class, 'updateSettings'])->name('administration.settings.command-dashboard.update');
+    Route::post('/administration/settings/command-dashboard/quick-actions/reset', [\App\Http\Controllers\Administration\DashboardSettingsController::class, 'resetQuickActions'])->name('administration.settings.command-dashboard.quick-actions.reset');
+    Route::post('/administration/settings/command-dashboard/quick-actions', [\App\Http\Controllers\Administration\DashboardSettingsController::class, 'storeQuickAction'])->name('administration.settings.command-dashboard.quick-actions.store');
+    Route::patch('/administration/settings/command-dashboard/quick-actions/{code}', [\App\Http\Controllers\Administration\DashboardSettingsController::class, 'updateQuickAction'])->name('administration.settings.command-dashboard.quick-actions.update');
+    Route::delete('/administration/settings/command-dashboard/quick-actions/{code}', [\App\Http\Controllers\Administration\DashboardSettingsController::class, 'destroyQuickAction'])->name('administration.settings.command-dashboard.quick-actions.destroy');
     Route::post('/administration/settings/smtp', [SystemSettingsController::class, 'updateSmtp'])->name('administration.settings.smtp');
     Route::post('/administration/settings/smtp/test', [SystemSettingsController::class, 'sendTestEmail'])->name('administration.settings.smtp.test');
     Route::post('/administration/settings/api-clients', [SystemSettingsController::class, 'storeApiClient'])->name('administration.settings.api.store');
