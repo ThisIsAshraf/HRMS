@@ -35,7 +35,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $settings = $this->settingsService->allSettings();
         $settings['smtp_password'] = $settings['smtp_password'] !== '' ? '••••••••' : '';
@@ -111,7 +111,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'site_title' => ['required', 'string', 'max:120'],
@@ -188,7 +188,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'org_chart_template' => ['required', 'in:executive_pill,corporate_banner,horizontal_pill,department'],
@@ -226,7 +226,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'default_timezone' => ['required', 'string', 'max:64'],
@@ -264,7 +264,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'base_reporting_currency' => ['required', 'string', 'max:10'],
@@ -283,7 +283,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'per_page' => ['required', 'integer', 'min:5', 'max:100'],
@@ -356,7 +356,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'smtp_host' => ['required', 'string', 'max:150'],
@@ -447,7 +447,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'test_recipient' => ['required', 'email'],
@@ -478,7 +478,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -559,7 +559,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $client = DB::table('api_clients')->where('uuid', $uuid)->first();
         abort_if($client === null, 404);
@@ -576,7 +576,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $client = DB::table('api_clients')->where('uuid', $uuid)->first();
         abort_if($client === null, 404);
@@ -593,7 +593,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         DB::table('api_clients')->where('uuid', $uuid)->delete();
 
@@ -604,7 +604,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $logs = DB::table('audit_logs')->where('action', 'like', 'api.%')->orderByDesc('id')->limit(200)->get();
         $csv = "ID,Event,Auditable Type,Occurred At\n";
@@ -622,7 +622,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'provider_key' => ['required', 'string', 'max:60'],
@@ -663,7 +663,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         DB::table('sso_providers')->where('uuid', $uuid)->delete();
 
@@ -674,7 +674,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'intake_enabled' => ['nullable', 'in:0,1'],
@@ -711,7 +711,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'templates' => ['required', 'array'],
@@ -729,7 +729,7 @@ class SystemSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'maintenance_mode_enabled' => ['nullable', 'in:0,1'],

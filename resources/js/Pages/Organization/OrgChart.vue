@@ -229,6 +229,15 @@ const secondaryNames = (node: OrgNode): string[] => {
         })
         .filter((v): v is string => v !== null);
 };
+
+const _authForSettings = computed(() => (usePage().props as any)?.auth?.user ?? null);
+const canManageSiteSettings = computed(() => {
+    const u = _authForSettings.value;
+    if (!u) return false;
+    const roles: string[] = Array.isArray(u.roles) ? u.roles : [];
+    const perms: string[] = Array.isArray(u.permissions) ? u.permissions : [];
+    return roles.includes('global_super_admin') || perms.includes('settings.manage');
+});
 </script>
 
 <template>
@@ -265,7 +274,7 @@ const secondaryNames = (node: OrgNode): string[] => {
                     <a :href="`/organization/org-chart/export/pdf${exportQueryString}`">
                         <Button size="sm" variant="outline">Export PDF</Button>
                     </a>
-                    <Link href="/administration/settings?tab=org_chart">
+                    <Link v-if="canManageSiteSettings" href="/administration/settings?tab=org_chart">
                         <Button size="sm" variant="ghost">Customize Template</Button>
                     </Link>
                 </div>

@@ -25,7 +25,7 @@ class FormsAndCertificatesController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'payslip_show_logo' => ['required', 'in:0,1'],
@@ -68,7 +68,7 @@ class FormsAndCertificatesController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'offer_show_logo' => ['required', 'in:0,1'],

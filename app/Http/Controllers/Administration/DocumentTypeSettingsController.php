@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Administration;
 
+use App\Domains\Administration\Services\ScopeAuthorizationService;
+use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,8 +16,16 @@ use Illuminate\Validation\Rule;
 
 class DocumentTypeSettingsController extends Controller
 {
+    public function __construct(
+        private readonly ScopeAuthorizationService $scopeService,
+    ) {}
+
     public function store(Request $request): RedirectResponse
     {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizeSettingsManage($user);
+
         $validated = $request->validate([
             'document_category_id' => ['required', 'integer'],
             'country_id' => ['nullable', 'integer'],
@@ -51,6 +61,10 @@ class DocumentTypeSettingsController extends Controller
 
     public function update(Request $request, int $id): RedirectResponse
     {
+        /** @var User $user */
+        $user = $request->user();
+        $this->scopeService->authorizeSettingsManage($user);
+
         $exists = DB::table('document_types')->where('id', $id)->exists();
         abort_if(! $exists, 404);
 
@@ -80,11 +94,9 @@ class DocumentTypeSettingsController extends Controller
 
     public function destroy(Request $request, int $id): RedirectResponse
     {
+        /** @var User $user */
         $user = $request->user();
-        $isGlobalAdmin = method_exists($user, 'isGlobalAdmin')
-            ? $user->isGlobalAdmin()
-            : ($user->hasRole('global_super_admin') || $user->hasRole('global_hr_admin') || $user->hasRole('global_admin') || $user->hasRole('Global Administrator'));
-        abort_unless($isGlobalAdmin, 403, 'Only Global Administrator can delete document types.');
+        $this->scopeService->authorizeSettingsManage($user);
 
         if (Schema::hasTable('employee_documents')) {
             $inUse = DB::table('employee_documents')->where('document_type_id', $id)->exists();

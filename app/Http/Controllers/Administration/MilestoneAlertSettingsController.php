@@ -24,7 +24,7 @@ class MilestoneAlertSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'milestone_alerts_enabled' => ['nullable', 'boolean'],
@@ -65,7 +65,7 @@ class MilestoneAlertSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'test_recipient' => ['nullable', 'email', 'max:255'],

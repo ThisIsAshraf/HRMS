@@ -32,7 +32,7 @@ class BackupController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'backup_label' => ['nullable', 'string', 'max:150'],
@@ -54,7 +54,7 @@ class BackupController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         try {
             $res = $this->backupService->restoreFromStoredUuid($uuid, true);
@@ -72,7 +72,7 @@ class BackupController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'upload_id' => ['required', 'string', 'min:8', 'max:96'],
@@ -112,7 +112,7 @@ class BackupController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'upload_id' => ['required', 'string', 'min:8', 'max:96'],
@@ -151,7 +151,7 @@ class BackupController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'backup_file' => ['required', 'file', 'max:2097152'],
@@ -178,7 +178,7 @@ class BackupController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'backup_frequency' => ['required', 'in:hourly,daily,weekly'],
@@ -198,7 +198,7 @@ class BackupController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $snap = DB::table('system_backup_snapshots')->where('uuid', $uuid)->first();
         abort_if($snap === null, 404);
@@ -217,7 +217,7 @@ class BackupController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         Storage::disk('local')->delete(["backups/{$uuid}.zip", "backups/{$uuid}.json"]);
         DB::table('system_backup_snapshots')->where('uuid', $uuid)->delete();

@@ -78,7 +78,7 @@ const siteSettings = computed(
 
 const canManageSettings = computed(() => {
     const perms = (inertiaPage.props as any)?.auth?.user?.permissions ?? [];
-    return Array.isArray(perms) && perms.includes("audit.view");
+    return Array.isArray(perms) && perms.includes("settings.manage");
 });
 
 const familySettings = computed(() => {

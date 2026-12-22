@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Link } from "@inertiajs/vue3";
+import { Link, usePage } from "@inertiajs/vue3";
 import {
     Award,
     Building2,
@@ -236,6 +236,15 @@ const scopedMilestoneAlerts = computed(() => {
         items,
     };
 });
+
+const _authForSettings = computed(() => (usePage().props as any)?.auth?.user ?? null);
+const canManageSiteSettings = computed(() => {
+    const u = _authForSettings.value;
+    if (!u) return false;
+    const roles: string[] = Array.isArray(u.roles) ? u.roles : [];
+    const perms: string[] = Array.isArray(u.permissions) ? u.permissions : [];
+    return roles.includes('global_super_admin') || perms.includes('settings.manage');
+});
 </script>
 
 <template>
@@ -266,7 +275,7 @@ const scopedMilestoneAlerts = computed(() => {
                     </p>
                 </div>
                 <Link
-                    href="/administration/settings?tab=command-dashboard"
+                    v-if="canManageSiteSettings" href="/administration/settings?tab=command-dashboard"
                     class="text-xs font-semibold text-blue-700 hover:underline"
                 >
                     Customize Dashboard →
@@ -390,7 +399,7 @@ const scopedMilestoneAlerts = computed(() => {
                 </Link>
 
                 <Link
-                    href="/administration/settings?tab=milestone-alerts"
+                    :href="canManageSiteSettings ? '/administration/settings?tab=milestone-alerts' : '/employees'"
                     class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs hover:shadow-md hover:border-slate-300 transition border-t-4 border-t-violet-600 flex flex-col justify-between gap-2"
                 >
                     <div class="flex items-center justify-between">

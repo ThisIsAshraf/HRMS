@@ -54,9 +54,7 @@ const canManageSettings = computed(() => {
     const roles: string[] = Array.isArray(u.roles) ? u.roles : [];
     const perms: string[] = Array.isArray(u.permissions) ? u.permissions : [];
     return (
-        roles.includes("global_super_admin") ||
-        roles.includes("global_hr_admin") ||
-        perms.includes("audit.view")
+        roles.includes("global_super_admin") || perms.includes("settings.manage")
     );
 });
 

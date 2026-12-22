@@ -59,19 +59,19 @@ const userPermissions = computed<string[]>(
             ?.permissions ?? [],
 );
 
-const hasGlobalScope = computed<boolean>(
-    () =>
-        Boolean(
-            (page.props.auth.user as { has_global_scope?: boolean } | null)
-                ?.has_global_scope,
-        ) || userRoles.value.includes("global_super_admin"),
+const isGlobalSuperAdmin = computed<boolean>(() =>
+    userRoles.value.includes("global_super_admin"),
 );
 
 const hasPermission = (perm: string | string[]): boolean => {
-    if (hasGlobalScope.value) return true;
+    if (isGlobalSuperAdmin.value) return true;
     const list = Array.isArray(perm) ? perm : [perm];
     return list.some((p) => userPermissions.value.includes(p));
 };
+
+const canManageSettings = computed<boolean>(() =>
+    hasPermission("settings.manage"),
+);
 
 const ADMIN_ROLES = [
     "global_super_admin",
@@ -625,7 +625,7 @@ const logout = (): void => {
                     v-if="
                         activePortal === 'admin' &&
                         canAccessAdminPortal &&
-                        hasPermission('audit.view')
+                        canManageSettings
                     "
                     class="pt-2 border-t border-white/15"
                 >
@@ -737,7 +737,7 @@ const logout = (): void => {
                 >
                     <Link
                         v-if="
-                            canAccessAdminPortal && hasPermission('audit.view')
+                            canAccessAdminPortal && canManageSettings
                         "
                         href="/administration/settings?tab=branding"
                         class="font-medium hover:underline whitespace-nowrap"

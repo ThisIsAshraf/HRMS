@@ -27,9 +27,9 @@ class ServerRuntimeSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
-        if (! $this->scopeService->hasGlobalAdminRole($user)) {
+        if (! $this->scopeService->hasGlobalSuperAdminRole($user)) {
             abort(403, 'Only a Global Administrator can modify Nginx and PHP-FPM server runtime limits.');
         }
 

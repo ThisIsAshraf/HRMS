@@ -28,7 +28,7 @@ class ReferenceSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'reference_min_count' => ['required', 'integer', 'min:0', 'max:20'],
@@ -80,7 +80,7 @@ class ReferenceSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -118,7 +118,7 @@ class ReferenceSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -155,7 +155,7 @@ class ReferenceSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $cfg = $this->referenceService->settings();
         $remaining = array_values(array_filter(

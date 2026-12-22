@@ -475,14 +475,18 @@ class UserAccessController extends Controller
         $now = now('UTC');
         DB::table('role_permissions')->where('role_id', $roleId)->delete();
 
+        $hasPivotTimestamps = \Illuminate\Support\Facades\Schema::hasColumn('role_permissions', 'created_at');
         $rows = [];
         foreach ($validated['permission_ids'] ?? [] as $permId) {
-            $rows[] = [
+            $row = [
                 'role_id' => $roleId,
                 'permission_id' => (int) $permId,
-                'created_at' => $now,
-                'updated_at' => $now,
             ];
+            if ($hasPivotTimestamps) {
+                $row['created_at'] = $now;
+                $row['updated_at'] = $now;
+            }
+            $rows[] = $row;
         }
         if ($rows !== []) {
             DB::table('role_permissions')->insert($rows);

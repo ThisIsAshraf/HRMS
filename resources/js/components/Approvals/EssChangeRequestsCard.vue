@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { Link, router } from "@inertiajs/vue3";
+import { Eye, X } from "@lucide/vue";
 import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +54,7 @@ const { formatDateTime } = useDateTimeFormat();
 const statusFilter = ref(props.essFilters?.ess_status ?? "pending");
 const searchQuery = ref(props.essFilters?.ess_q ?? "");
 const reasonByUuid = ref<Record<string, string>>({});
+const expandedPhotoByUuid = ref<Record<string, boolean>>({});
 
 const applyFilter = (): void => {
     router.get(
@@ -88,7 +90,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
 </script>
 
 <template>
-    <Card class="border-slate-300">
+    <Card class="border-slate-300 min-w-0 overflow-hidden">
         <CardHeader class="pb-3 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -119,7 +121,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
                         <Input
                             v-model="searchQuery"
                             placeholder="Search employee or summary..."
-                            class="h-8 w-52 text-xs"
+                            class="h-8 w-44 sm:w-52 text-xs"
                         />
                         <Button
                             type="submit"
@@ -217,7 +219,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
                     </div>
                 </div>
 
-                <!-- Requested Field Changes + Staged Photo Preview -->
+                <!-- Requested Field Changes + Inline Staged Photo Preview -->
                 <div
                     v-if="
                         Object.keys(req.changes ?? {}).length > 0 ||
@@ -240,42 +242,65 @@ const removeRequest = (uuid: string, refNo: string): void => {
 
                     <div
                         v-if="req.staged_photo_url"
-                        class="flex items-center gap-2.5 pt-1.5 border-t"
+                        class="pt-2 border-t space-y-2"
                     >
-                        <a
-                            :href="req.staged_photo_url"
-                            target="_blank"
-                            rel="noopener"
-                            class="w-10 h-10 rounded-full overflow-hidden border shrink-0 block"
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100 text-[11px] font-medium"
+                                @click="
+                                    expandedPhotoByUuid[req.uuid] =
+                                        !expandedPhotoByUuid[req.uuid]
+                                "
+                            >
+                                <Eye class="w-3.5 h-3.5" />
+                                {{
+                                    expandedPhotoByUuid[req.uuid]
+                                        ? "Hide Inline Photo Preview"
+                                        : "Preview Uploaded Photo Inline"
+                                }}
+                            </button>
+                            <a
+                                :href="req.staged_photo_url"
+                                target="_blank"
+                                rel="noopener"
+                                class="text-[11px] font-medium text-blue-700 hover:underline"
+                            >
+                                Open in New Tab →
+                            </a>
+                        </div>
+
+                        <div
+                            v-if="expandedPhotoByUuid[req.uuid]"
+                            class="rounded-lg border border-slate-300 bg-slate-50 p-2 relative"
                         >
+                            <button
+                                type="button"
+                                class="absolute top-2 right-2 p-1 rounded bg-white/90 border text-slate-600 hover:text-slate-900"
+                                @click="expandedPhotoByUuid[req.uuid] = false"
+                            >
+                                <X class="w-3.5 h-3.5" />
+                            </button>
                             <img
                                 :src="req.staged_photo_url"
-                                alt="Staged Photo"
-                                class="w-full h-full object-cover"
+                                alt="Uploaded Photo Preview"
+                                class="max-h-72 mx-auto rounded border bg-white object-contain"
                             />
-                        </a>
-                        <a
-                            :href="req.staged_photo_url"
-                            target="_blank"
-                            rel="noopener"
-                            class="text-[11px] font-medium text-blue-700 hover:underline"
-                        >
-                            Preview Uploaded Contact / Dependent Photo →
-                        </a>
+                        </div>
                     </div>
                 </div>
 
                 <!-- Decision Controls -->
                 <div
                     v-if="req.status === 'pending'"
-                    class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1"
+                    class="flex flex-col md:flex-row items-stretch md:items-center gap-2 pt-1"
                 >
                     <Input
                         v-model="reasonByUuid[req.uuid]"
                         placeholder="Optional rejection reason / reviewer note..."
                         class="h-8 text-xs bg-white flex-1"
                     />
-                    <div class="flex items-center gap-2 shrink-0">
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
                         <Button size="sm" @click="approve(req.uuid)">
                             Approve &amp; Apply
                         </Button>

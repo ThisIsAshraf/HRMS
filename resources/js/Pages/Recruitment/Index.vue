@@ -344,6 +344,15 @@ const hireOffer = (offerUuid: string): void => {
         branch_id: branchId,
     });
 };
+
+const _authForSettings = computed(() => (usePage().props as any)?.auth?.user ?? null);
+const canManageSiteSettings = computed(() => {
+    const u = _authForSettings.value;
+    if (!u) return false;
+    const roles: string[] = Array.isArray(u.roles) ? u.roles : [];
+    const perms: string[] = Array.isArray(u.permissions) ? u.permissions : [];
+    return roles.includes('global_super_admin') || perms.includes('settings.manage');
+});
 </script>
 
 <template>
@@ -364,7 +373,7 @@ const hireOffer = (offerUuid: string): void => {
                         pipelines.
                     </p>
                 </div>
-                <Link href="/administration/settings?tab=forms">
+                <Link v-if="canManageSiteSettings" href="/administration/settings?tab=forms">
                     <Button size="sm" variant="outline"
                         >Customize 4-Page Offer Letter Template</Button
                     >

@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { Link, router } from "@inertiajs/vue3";
+import { Eye } from "@lucide/vue";
 import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
+import IntakeDocumentPreviewPane, {
+    type PreviewableIntakeFile,
+} from "@/components/Approvals/IntakeDocumentPreviewPane.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -34,13 +38,7 @@ export interface OnboardingIntakeApprovalRow {
     masked_account_number: string;
     routing_swift: string;
     file_count: number;
-    files: Array<{
-        uuid: string;
-        file_category: string;
-        original_name: string;
-        preview_url: string;
-        download_url: string;
-    }>;
+    files: PreviewableIntakeFile[];
     emergency_contacts?: Array<{
         full_name: string;
         relationship: string;
@@ -48,6 +46,7 @@ export interface OnboardingIntakeApprovalRow {
         address: string;
         identifier_type_label: string;
         identifier_number: string;
+        photo_file?: PreviewableIntakeFile | null;
         photo_preview_url?: string | null;
     }>;
     references?: Array<{
@@ -82,6 +81,25 @@ const statusFilter = ref(
 );
 const searchQuery = ref(props.intakeFilters?.intake_q ?? "");
 const remarksByUuid = ref<Record<string, string>>({});
+const activePreviewFileByIntake = ref<Record<string, string | null>>({});
+
+const togglePreviewFile = (intakeUuid: string, fileUuid: string): void => {
+    if (activePreviewFileByIntake.value[intakeUuid] === fileUuid) {
+        activePreviewFileByIntake.value[intakeUuid] = null;
+    } else {
+        activePreviewFileByIntake.value[intakeUuid] = fileUuid;
+    }
+};
+
+const openFirstPreview = (row: OnboardingIntakeApprovalRow): void => {
+    const first = row.files?.[0];
+    if (!first) return;
+    if (activePreviewFileByIntake.value[row.uuid]) {
+        activePreviewFileByIntake.value[row.uuid] = null;
+    } else {
+        activePreviewFileByIntake.value[row.uuid] = first.uuid;
+    }
+};
 
 const applyFilter = (): void => {
     router.get(
@@ -123,23 +141,27 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
         { preserveScroll: true },
     );
 };
+
+const labelCategory = (cat: string): string =>
+    cat
+        .replace(/^ec_photo_(\d+)$/, (_, n) => `EC #${Number(n) + 1} Photo`)
+        .replaceAll("_", " ");
 </script>
 
 <template>
-    <Card class="border-slate-300">
+    <Card class="border-slate-300 min-w-0 overflow-hidden">
         <CardHeader class="pb-3 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
+                <div class="min-w-0">
                     <CardTitle class="text-base">
                         Onboarding Packet Submissions ({{
                             pendingOnboardingIntakes.total
                         }})
                     </CardTitle>
                     <CardDescription class="text-xs">
-                        New-hire onboarding packets, emergency contacts,
-                        references &amp; document uploads reviewable by Global
-                        Admin, Global HR Admin, and the employee's Reporting
-                        Manager.
+                        Review uploaded ID, checkbook, photo, emergency
+                        contacts, and employee references inline before
+                        approving.
                     </CardDescription>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -164,7 +186,7 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                         <Input
                             v-model="searchQuery"
                             placeholder="Search candidate or email..."
-                            class="h-8 w-52 text-xs"
+                            class="h-8 w-44 sm:w-52 text-xs"
                         />
                         <Button
                             type="submit"
@@ -179,7 +201,7 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
             </div>
         </CardHeader>
 
-        <CardContent class="space-y-3 text-xs">
+        <CardContent class="space-y-3 text-xs min-w-0">
             <div
                 v-if="pendingOnboardingIntakes.data.length === 0"
                 class="p-5 text-center text-slate-500 rounded-lg border bg-slate-50"
@@ -190,7 +212,7 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
             <div
                 v-for="row in pendingOnboardingIntakes.data"
                 :key="row.uuid"
-                class="p-3.5 rounded-lg border space-y-2.5"
+                class="p-3.5 rounded-lg border space-y-2.5 min-w-0 overflow-hidden"
                 :class="
                     row.status === 'submitted_for_review'
                         ? 'bg-emerald-50/40 border-emerald-200'
@@ -198,11 +220,11 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                 "
             >
                 <div class="flex flex-wrap items-start justify-between gap-2">
-                    <div class="space-y-0.5">
+                    <div class="space-y-0.5 min-w-0">
                         <div class="flex flex-wrap items-center gap-1.5">
                             <Badge
                                 variant="outline"
-                                class="font-mono text-[10px]"
+                                class="font-mono text-[10px] bg-white"
                             >
                                 {{ row.intake_number }}
                             </Badge>
@@ -211,7 +233,7 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                             </span>
                             <span
                                 v-if="row.personal_email"
-                                class="text-slate-500"
+                                class="text-slate-500 break-all"
                             >
                                 · {{ row.personal_email }}
                             </span>
@@ -226,35 +248,58 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                             </span>
                         </p>
                     </div>
-                    <Badge
-                        :variant="
-                            row.status === 'approved'
-                                ? 'default'
-                                : row.status === 'changes_requested'
-                                  ? 'destructive'
-                                  : 'secondary'
-                        "
-                    >
-                        {{ row.status.replace(/_/g, " ") }}
-                    </Badge>
+
+                    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <Button
+                            v-if="row.files && row.files.length > 0"
+                            type="button"
+                            size="sm"
+                            :variant="
+                                activePreviewFileByIntake[row.uuid]
+                                    ? 'default'
+                                    : 'outline'
+                            "
+                            class="h-7 px-2.5 text-[11px]"
+                            @click="openFirstPreview(row)"
+                        >
+                            <Eye class="w-3.5 h-3.5 mr-1" />
+                            {{
+                                activePreviewFileByIntake[row.uuid]
+                                    ? "Hide Preview"
+                                    : `Preview Docs (${row.files.length})`
+                            }}
+                        </Button>
+                        <Badge
+                            :variant="
+                                row.status === 'approved'
+                                    ? 'default'
+                                    : row.status === 'changes_requested'
+                                      ? 'destructive'
+                                      : 'secondary'
+                            "
+                        >
+                            {{ row.status.replace(/_/g, " ") }}
+                        </Badge>
+                    </div>
                 </div>
 
+                <!-- Identity, Banking & Clickable Inline-Preview Attachment Chips -->
                 <div
-                    class="rounded-md border bg-white p-2.5 grid grid-cols-1 md:grid-cols-2 gap-1.5 text-[11px]"
+                    class="rounded-md border bg-white p-2.5 grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]"
                 >
-                    <div v-if="row.address">
+                    <div v-if="row.address" class="break-words">
                         <span class="font-semibold text-slate-700"
                             >Address:</span
                         >
                         {{ row.address }}
                     </div>
-                    <div v-if="row.id_number">
+                    <div v-if="row.id_number" class="break-words">
                         <span class="font-semibold text-slate-700">
                             Govt ID ({{ (row.id_type || "ID").toUpperCase() }}):
                         </span>
                         <span class="font-mono">{{ row.id_number }}</span>
                     </div>
-                    <div v-if="row.bank_name">
+                    <div v-if="row.bank_name" class="break-words">
                         <span class="font-semibold text-slate-700">Bank:</span>
                         {{ row.bank_name }} ·
                         <span class="font-mono">{{
@@ -264,33 +309,54 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                             ({{ row.routing_swift }})
                         </span>
                     </div>
-                    <div v-if="row.files && row.files.length > 0">
+                    <div
+                        v-if="row.files && row.files.length > 0"
+                        class="flex flex-wrap items-center gap-1.5"
+                    >
                         <span class="font-semibold text-slate-700">
                             Attachments ({{ row.files.length }}):
                         </span>
                         <span
                             v-for="f in row.files"
                             :key="f.uuid"
-                            class="inline-flex items-center gap-1 ml-2"
+                            class="inline-flex items-center rounded border overflow-hidden"
+                            :class="
+                                activePreviewFileByIntake[row.uuid] === f.uuid
+                                    ? 'border-slate-900 bg-slate-900 text-white'
+                                    : 'border-slate-200 bg-slate-50'
+                            "
                         >
-                            <a
-                                :href="f.preview_url"
-                                target="_blank"
-                                rel="noopener"
-                                class="text-blue-700 hover:underline"
+                            <button
+                                type="button"
+                                class="px-2 py-0.5 font-medium hover:underline"
+                                :class="
+                                    activePreviewFileByIntake[row.uuid] ===
+                                    f.uuid
+                                        ? 'text-white'
+                                        : 'text-blue-700'
+                                "
+                                @click="togglePreviewFile(row.uuid, f.uuid)"
                             >
-                                {{ f.file_category }}
-                            </a>
+                                {{ labelCategory(f.file_category) }}
+                            </button>
                             <a
                                 :href="f.download_url"
-                                class="text-slate-500 hover:underline"
-                                >(dl)</a
+                                class="px-1.5 py-0.5 border-l text-[10px]"
+                                :class="
+                                    activePreviewFileByIntake[row.uuid] ===
+                                    f.uuid
+                                        ? 'border-slate-700 text-slate-200 hover:text-white'
+                                        : 'border-slate-200 text-slate-500 hover:text-slate-800'
+                                "
+                                title="Download file"
                             >
+                                dl
+                            </a>
                         </span>
                     </div>
                 </div>
 
-                <!-- Submitted Emergency Contacts & References Preview -->
+                <!-- Submitted Emergency Contacts & References -->
                 <div
                     v-if="
                         row.emergency_contacts?.length ||
@@ -300,7 +366,7 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                 >
                     <div
                         v-if="row.emergency_contacts?.length"
-                        class="rounded-md border bg-white p-2.5 space-y-1"
+                        class="rounded-md border bg-white p-2.5 space-y-1 min-w-0"
                     >
                         <p class="font-semibold text-slate-800">
                             Emergency Contacts ({{
@@ -310,7 +376,7 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                         <div
                             v-for="(ec, i) in row.emergency_contacts"
                             :key="i"
-                            class="border-t pt-1 first:border-t-0 first:pt-0"
+                            class="border-t pt-1 first:border-t-0 first:pt-0 break-words"
                         >
                             <span class="font-medium text-slate-900">
                                 #{{ i + 1 }} {{ ec.full_name }}
@@ -324,8 +390,21 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                                 · {{ ec.identifier_type_label || "ID" }}:
                                 {{ ec.identifier_number }}
                             </span>
+                            <button
+                                v-if="ec.photo_file"
+                                type="button"
+                                class="ml-1.5 text-blue-700 font-medium hover:underline"
+                                @click="
+                                    togglePreviewFile(
+                                        row.uuid,
+                                        ec.photo_file.uuid,
+                                    )
+                                "
+                            >
+                                [Preview Photo]
+                            </button>
                             <a
-                                v-if="ec.photo_preview_url"
+                                v-else-if="ec.photo_preview_url"
                                 :href="ec.photo_preview_url"
                                 target="_blank"
                                 rel="noopener"
@@ -341,7 +420,7 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
 
                     <div
                         v-if="row.references?.length"
-                        class="rounded-md border bg-white p-2.5 space-y-1"
+                        class="rounded-md border bg-white p-2.5 space-y-1 min-w-0"
                     >
                         <p class="font-semibold text-slate-800">
                             Employee References ({{ row.references.length }})
@@ -349,7 +428,7 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                         <div
                             v-for="(rf, i) in row.references"
                             :key="i"
-                            class="border-t pt-1 first:border-t-0 first:pt-0"
+                            class="border-t pt-1 first:border-t-0 first:pt-0 break-words"
                         >
                             <span class="font-medium text-slate-900">
                                 #{{ i + 1 }} {{ rf.full_name }}
@@ -375,16 +454,34 @@ const requestChanges = (row: OnboardingIntakeApprovalRow): void => {
                     </div>
                 </div>
 
+                <!-- Restored Dedicated Inline Document Preview Pane (Images & PDFs) -->
+                <IntakeDocumentPreviewPane
+                    v-if="
+                        activePreviewFileByIntake[row.uuid] &&
+                        row.files &&
+                        row.files.length > 0
+                    "
+                    :candidate-name="row.full_legal_name || row.intake_number"
+                    :files="row.files"
+                    :active-file-uuid="activePreviewFileByIntake[row.uuid]"
+                    @select="
+                        (fileUuid) =>
+                            (activePreviewFileByIntake[row.uuid] = fileUuid)
+                    "
+                    @close="activePreviewFileByIntake[row.uuid] = null"
+                />
+
+                <!-- Action Bar (Clean Wrap, Never Clips Off Right Edge) -->
                 <div
                     v-if="row.status !== 'approved'"
-                    class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1"
+                    class="flex flex-col md:flex-row items-stretch md:items-center gap-2 pt-1 min-w-0"
                 >
                     <Input
                         v-model="remarksByUuid[row.uuid]"
                         placeholder="Correction remarks if requesting candidate changes..."
-                        class="h-8 text-xs bg-white flex-1"
+                        class="h-8 text-xs bg-white flex-1 min-w-0"
                     />
-                    <div class="flex items-center gap-2 shrink-0">
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
                         <Button size="sm" @click="approveIntake(row)">
                             Approve &amp; Commit
                         </Button>

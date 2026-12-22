@@ -44,9 +44,7 @@ class ExistingPersonLookupController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        if (! $this->scopeService->hasGlobalAdminRole($user)) {
-            $this->scopeService->authorizePermission($user, 'audit.view');
-        }
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'hire_allow_link_existing_person' => ['required', 'boolean'],
@@ -81,9 +79,7 @@ class ExistingPersonLookupController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        if (! $this->scopeService->hasGlobalAdminRole($user)) {
-            $this->scopeService->authorizePermission($user, 'audit.view');
-        }
+        $this->scopeService->authorizeSettingsManage($user);
 
         $cleaned = $this->lifecycleSync->syncOrphanedDeletedEmployees();
 

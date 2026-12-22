@@ -393,11 +393,7 @@ class DashboardSettingsController extends Controller
 
     private function authorizeSettingsAdmin(User $user): void
     {
-        if ($this->scopeService->hasGlobalAdminRole($user)) {
-            return;
-        }
-
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
     }
 
     private function recordLog(User $user, string $summary): void

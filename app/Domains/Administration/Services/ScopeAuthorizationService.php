@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\DB;
 
 class ScopeAuthorizationService
 {
+    public const SUPER_ADMIN_ROLE_CODE = 'global_super_admin';
+
     /** @var list<string> */
     public const GLOBAL_ADMIN_ROLE_CODES = [
         'global_super_admin',
@@ -31,6 +33,16 @@ class ScopeAuthorizationService
         return $this->isGlobalAdminRoleCode(is_string($code) ? $code : null);
     }
 
+    public function hasGlobalSuperAdminRole(User $user): bool
+    {
+        return DB::table('user_roles')
+            ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+            ->where('user_roles.user_id', $user->id)
+            ->whereNull('user_roles.effective_to')
+            ->where('roles.code', self::SUPER_ADMIN_ROLE_CODE)
+            ->exists();
+    }
+
     public function hasGlobalAdminRole(User $user): bool
     {
         return DB::table('user_roles')
@@ -39,6 +51,31 @@ class ScopeAuthorizationService
             ->whereNull('user_roles.effective_to')
             ->whereIn('roles.code', self::GLOBAL_ADMIN_ROLE_CODES)
             ->exists();
+    }
+
+    public function canManageSystemSettings(User $user): bool
+    {
+        if ($this->hasGlobalSuperAdminRole($user)) {
+            return true;
+        }
+
+        return $user->hasPermission('settings.manage');
+    }
+
+    public function authorizeSettingsManage(User $user): void
+    {
+        if (! $this->canManageSystemSettings($user)) {
+            $this->securityAudit->recordSecurityEvent(
+                userId: $user->id,
+                eventType: 'unauthorized_settings_access',
+                severity: 'high',
+                metadata: [
+                    'permission' => 'settings.manage',
+                ]
+            );
+
+            abort(403, 'Site Settings access is restricted to Global Super Administrator or roles explicitly granted settings.manage.');
+        }
     }
 
     public function hasGlobalScope(User $user): bool
@@ -287,7 +324,7 @@ class ScopeAuthorizationService
 
     public function authorizePermission(User $user, string $permissionCode, ?int $legalEntityId = null): void
     {
-        if (! $user->hasPermission($permissionCode)) {
+        if (! $this->hasGlobalSuperAdminRole($user) && ! $user->hasPermission($permissionCode)) {
             $this->securityAudit->recordSecurityEvent(
                 userId: $user->id,
                 eventType: 'unauthorized_permission_attempt',

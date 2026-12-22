@@ -29,7 +29,7 @@ class FamilySettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'family_ec_max_count' => ['required', 'integer', 'min:0', 'max:50'],
@@ -69,7 +69,7 @@ class FamilySettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -106,7 +106,7 @@ class FamilySettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -141,7 +141,7 @@ class FamilySettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $current = $this->familyService->settings()['identifier_types'];
         $remaining = array_values(array_filter(
@@ -168,7 +168,7 @@ class FamilySettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -201,7 +201,7 @@ class FamilySettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -224,7 +224,7 @@ class FamilySettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $existing = DB::table('relationships')->where('id', $id)->first();
         abort_if($existing === null, 404, 'Relationship option not found.');

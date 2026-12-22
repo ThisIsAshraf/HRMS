@@ -48,6 +48,13 @@ const props = defineProps<{
 }>();
 
 const page = usePage();
+const canManageSettings = computed(() => {
+    const u = (page.props as any)?.auth?.user;
+    if (!u) return false;
+    const roles: string[] = Array.isArray(u.roles) ? u.roles : [];
+    const perms: string[] = Array.isArray(u.permissions) ? u.permissions : [];
+    return roles.includes('global_super_admin') || perms.includes('settings.manage');
+});
 const { formatDate } = useDateTimeFormat();
 
 const configuredPerPage = computed(() => {
@@ -253,7 +260,7 @@ const whenBadgeLabel = (days: number): string => {
 
                     <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <Link
-                            href="/administration/settings?tab=milestone-alerts"
+                            v-if="canManageSettings" href="/administration/settings?tab=milestone-alerts"
                             class="text-blue-700 hover:underline font-medium"
                         >
                             Configure Email &amp; Alert Rules →
@@ -299,7 +306,7 @@ const whenBadgeLabel = (days: number): string => {
                         >
                             Open Popup ({{ milestoneAlerts.counts.total }})
                         </Button>
-                        <Link href="/administration/settings?tab=milestone-alerts">
+                        <Link v-if="canManageSettings" href="/administration/settings?tab=milestone-alerts">
                             <Button size="sm" variant="outline" class="h-8 text-xs">
                                 Alert Settings
                             </Button>

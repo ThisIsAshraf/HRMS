@@ -26,7 +26,7 @@ class GenderOptionSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $validated = $request->validate([
             'option_number' => ['nullable', 'string', 'max:40', 'unique:gender_options,option_number'],
@@ -72,7 +72,7 @@ class GenderOptionSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $existing = DB::table('gender_options')->where('id', $id)->first();
         abort_if($existing === null, 404, 'Gender option not found.');
@@ -129,7 +129,7 @@ class GenderOptionSettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $this->scopeService->authorizePermission($user, 'audit.view');
+        $this->scopeService->authorizeSettingsManage($user);
 
         $existing = DB::table('gender_options')->where('id', $id)->first();
         abort_if($existing === null, 404, 'Gender option not found.');
