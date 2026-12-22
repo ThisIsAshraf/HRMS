@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import FileDropzone from "@/components/FileDropzone.vue";
 import { Button } from "@/components/ui/button";
@@ -69,6 +69,18 @@ const backupTotal = computed<number>(() =>
 const backupPagination = computed<Paginated<BackupRow> | null>(() =>
     Array.isArray(props.backups) ? null : props.backups,
 );
+
+const apiClientPage = ref(1);
+const apiClientsPerPage = computed(() =>
+    Math.max(5, Math.min(100, Number(props.settings?.per_page ?? 15))),
+);
+const apiClientTotalPages = computed(() =>
+    Math.max(1, Math.ceil(props.apiClients.length / apiClientsPerPage.value)),
+);
+const paginatedApiClients = computed(() => {
+    const start = (apiClientPage.value - 1) * apiClientsPerPage.value;
+    return props.apiClients.slice(start, start + apiClientsPerPage.value);
+});
 
 const page = usePage();
 const flashSuccess = computed(
@@ -156,12 +168,102 @@ const parseClientMeta = (
     }
 };
 
-const orgPrefix = computed(() =>
-    (props.settings.org_prefix || "nsg").toLowerCase(),
-);
+/**
+ * Format: hrms_backup_YYYY_MM_DD_DayName_HH_MM_SS (24-hour clock in configured timezone)
+ */
+const buildDefaultBackupLabel = (now: Date = new Date()): string => {
+    const tz = (props.settings?.default_timezone || "UTC").trim() || "UTC";
+    try {
+        const parts = new Intl.DateTimeFormat("en-US", {
+            timeZone: tz,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            weekday: "long",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hourCycle: "h23",
+        }).formatToParts(now);
+
+        const get = (type: string): string =>
+            parts.find((p) => p.type === type)?.value ?? "";
+
+        const year = get("year");
+        const month = get("month");
+        const day = get("day");
+        const weekday = get("weekday");
+        const hour = get("hour");
+        const minute = get("minute");
+        const second = get("second");
+
+        if (year && month && day && weekday && hour && minute && second) {
+            return `hrms_backup_${year}_${month}_${day}_${weekday}_${hour}_${minute}_${second}`;
+        }
+    } catch {
+        // Fallback to UTC if custom timezone identifier is unsupported in browser Intl
+    }
+
+    const pad = (n: number): string => String(n).padStart(2, "0");
+    const days = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
+    return `hrms_backup_${now.getUTCFullYear()}_${pad(now.getUTCMonth() + 1)}_${pad(now.getUTCDate())}_${days[now.getUTCDay()]}_${pad(now.getUTCHours())}_${pad(now.getUTCMinutes())}_${pad(now.getUTCSeconds())}`;
+};
+
+const hasCustomBackupLabel = ref(false);
+const isLabelInputFocused = ref(false);
+let labelTicker: ReturnType<typeof setInterval> | null = null;
+
 const backupForm = useForm({
-    backup_label: `${orgPrefix.value}_hrms_backup_${new Date().toISOString().slice(0, 10).replace(/-/g, "")}`,
+    backup_label: buildDefaultBackupLabel(),
 });
+
+const resetToLiveBackupLabel = (): void => {
+    hasCustomBackupLabel.value = false;
+    backupForm.backup_label = buildDefaultBackupLabel();
+};
+
+const submitBackupSnapshot = (): void => {
+    if (!hasCustomBackupLabel.value || !backupForm.backup_label.trim()) {
+        backupForm.backup_label = buildDefaultBackupLabel();
+    }
+
+    backupForm.post("/administration/settings/backups", {
+        preserveScroll: true,
+        onSuccess: () => {
+            hasCustomBackupLabel.value = false;
+            backupForm.backup_label = buildDefaultBackupLabel();
+        },
+    });
+};
+
+onMounted(() => {
+    labelTicker = setInterval(() => {
+        if (
+            props.mode === "backup" &&
+            !hasCustomBackupLabel.value &&
+            !isLabelInputFocused.value &&
+            !backupForm.processing
+        ) {
+            backupForm.backup_label = buildDefaultBackupLabel();
+        }
+    }, 1000);
+});
+
+onBeforeUnmount(() => {
+    if (labelTicker !== null) {
+        clearInterval(labelTicker);
+        labelTicker = null;
+    }
+});
+
 const restoreUploadForm = useForm<{
     backup_file: File | null;
     restore_attachments: boolean;
@@ -275,7 +377,7 @@ const confirmRestore = (uuid: string, label: string): void => {
                 >
                 <CardContent class="space-y-2 text-xs">
                     <div
-                        v-for="c in apiClients"
+                        v-for="c in paginatedApiClients"
                         :key="c.uuid"
                         class="p-2.5 rounded bg-slate-50 border flex items-center justify-between gap-2"
                     >
@@ -321,6 +423,36 @@ const confirmRestore = (uuid: string, label: string): void => {
                             </button>
                         </div>
                     </div>
+                    <div
+                        v-if="apiClientTotalPages > 1"
+                        class="flex items-center justify-between pt-2 text-[11px] text-slate-500"
+                    >
+                        <span>
+                            Page {{ apiClientPage }} of {{ apiClientTotalPages }}
+                        </span>
+                        <div class="flex gap-1.5">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                class="h-6 px-2"
+                                :disabled="apiClientPage <= 1"
+                                @click="apiClientPage--"
+                            >
+                                Prev
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                class="h-6 px-2"
+                                :disabled="apiClientPage >= apiClientTotalPages"
+                                @click="apiClientPage++"
+                            >
+                                Next
+                            </Button>
+                        </div>
+                    </div>
                 </CardContent>
             </Card>
         </div>
@@ -339,14 +471,19 @@ const confirmRestore = (uuid: string, label: string): void => {
                         into a SHA-256 verified ZIP archive.</CardDescription
                     >
                 </CardHeader>
-                <CardContent>
+                <CardContent class="space-y-2">
                     <form
                         class="flex gap-2"
-                        @submit.prevent="
-                            backupForm.post('/administration/settings/backups')
-                        "
+                        @submit.prevent="submitBackupSnapshot"
                     >
-                        <Input required v-model="backupForm.backup_label" />
+                        <Input
+                            v-model="backupForm.backup_label"
+                            required
+                            class="font-mono text-xs"
+                            @focus="isLabelInputFocused = true"
+                            @blur="isLabelInputFocused = false"
+                            @input="hasCustomBackupLabel = true"
+                        />
                         <Button
                             type="submit"
                             :disabled="backupForm.processing"
@@ -357,6 +494,22 @@ const confirmRestore = (uuid: string, label: string): void => {
                             }}</Button
                         >
                     </form>
+                    <div
+                        class="flex items-center justify-between text-[11px] text-slate-500"
+                    >
+                        <span>
+                            Auto-named with year, month, date, weekday &amp;
+                            24-hour timestamp.
+                        </span>
+                        <button
+                            v-if="hasCustomBackupLabel"
+                            type="button"
+                            class="text-blue-700 hover:underline font-medium"
+                            @click="resetToLiveBackupLabel"
+                        >
+                            Reset to live timestamp
+                        </button>
+                    </div>
                 </CardContent>
             </Card>
 
@@ -501,8 +654,8 @@ const confirmRestore = (uuid: string, label: string): void => {
                     class="p-3 rounded bg-slate-50 border flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
                     <div class="min-w-0">
-                        <div class="flex items-center gap-2">
-                            <p class="font-bold truncate">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <p class="font-bold font-mono text-xs break-all">
                                 {{ b.backup_label }}
                             </p>
                             <Badge variant="outline" class="text-[10px]">{{

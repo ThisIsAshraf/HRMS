@@ -31,7 +31,7 @@ Artisan::command('hrms:backup-scheduled', function (SystemBackupService $backupS
         return;
     }
 
-    $label = 'auto_' . $freq . '_' . $now->format('Ymd_His');
+    $label = $backupService->generateDefaultBackupLabel('hrms_backup');
     $meta = $backupService->createSnapshot($label, null);
     $pruned = $backupService->pruneExpiredSnapshots();
 

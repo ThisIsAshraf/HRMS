@@ -32,11 +32,11 @@ class BackupController extends Controller
         $this->scopeService->authorizePermission($user, 'audit.view');
 
         $validated = $request->validate([
-            'backup_label' => ['required', 'string', 'max:150'],
+            'backup_label' => ['nullable', 'string', 'max:150'],
         ]);
 
         try {
-            $meta = $this->backupService->createSnapshot($validated['backup_label'], $user->id);
+            $meta = $this->backupService->createSnapshot((string) ($validated['backup_label'] ?? ''), $user->id);
 
             return redirect()->back()->with(
                 'success',

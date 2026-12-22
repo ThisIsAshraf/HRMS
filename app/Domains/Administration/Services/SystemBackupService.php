@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domains\Administration\Services;
 
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -38,18 +40,106 @@ class SystemBackupService
         private readonly SystemSettingsService $settingsService,
     ) {}
 
+    public function configuredBackupTimezone(): string
+    {
+        $tz = trim((string) ($this->settingsService->allSettings()['default_timezone'] ?? 'UTC'));
+        if ($tz !== '' && in_array($tz, timezone_identifiers_list(), true)) {
+            return $tz;
+        }
+
+        return 'UTC';
+    }
+
+    /**
+     * Build default backup name: hrms_backup_YYYY_MM_DD_DayName_HH_MM_SS (24-hour clock).
+     */
+    public function generateDefaultBackupLabel(string $prefix = 'hrms_backup', ?CarbonInterface $moment = null): string
+    {
+        $tz = $this->configuredBackupTimezone();
+        $dt = $moment !== null
+            ? CarbonImmutable::instance($moment)->setTimezone($tz)
+            : CarbonImmutable::now($tz);
+
+        $cleanPrefix = trim((string) preg_replace('/[^A-Za-z0-9._-]+/', '_', trim($prefix)), '_');
+        if ($cleanPrefix === '') {
+            $cleanPrefix = 'hrms_backup';
+        }
+
+        return sprintf('%s_%s', $cleanPrefix, $dt->format('Y_m_d_l_H_i_s'));
+    }
+
+    /**
+     * Normalize and deduplicate a backup label against system_backup_snapshots.
+     */
+    public function ensureUniqueBackupLabel(?string $requestedLabel = null, ?CarbonInterface $moment = null): string
+    {
+        $raw = trim((string) $requestedLabel);
+
+        // Upgrade empty or legacy date-only labels (e.g. nsg_hrms_backup_20261222) to full timestamp format
+        if (
+            $raw === ''
+            || preg_match('/^(?:[A-Za-z0-9]+_)?hrms_backup_\d{8}$/i', $raw) === 1
+            || preg_match('/^HRMS-SNAPSHOT-\d{4}-\d{2}-\d{2}$/i', $raw) === 1
+        ) {
+            $candidate = $this->generateDefaultBackupLabel('hrms_backup', $moment);
+        } else {
+            $candidate = trim((string) preg_replace('/[^A-Za-z0-9._-]+/', '_', $raw), '_');
+            if ($candidate === '') {
+                $candidate = $this->generateDefaultBackupLabel('hrms_backup', $moment);
+            }
+        }
+
+        $candidate = substr($candidate, 0, 145);
+
+        if (! $this->backupLabelExists($candidate)) {
+            return $candidate;
+        }
+
+        // If an auto-generated hrms_backup_* label collided with an earlier second, refresh to current live timestamp first
+        if (preg_match('/^hrms_backup_\d{4}_\d{2}_\d{2}_[A-Za-z]+_\d{2}_\d{2}_\d{2}$/', $candidate) === 1 && $moment === null) {
+            $fresh = $this->generateDefaultBackupLabel('hrms_backup');
+            if (! $this->backupLabelExists($fresh)) {
+                return $fresh;
+            }
+            $base = $fresh;
+        } elseif (preg_match('/_\d{4}_\d{2}_\d{2}_[A-Za-z]+_\d{2}_\d{2}_\d{2}$/', $candidate) !== 1) {
+            $tz = $this->configuredBackupTimezone();
+            $dt = $moment !== null ? CarbonImmutable::instance($moment)->setTimezone($tz) : CarbonImmutable::now($tz);
+            $stamp = $dt->format('Y_m_d_l_H_i_s');
+            $stamped = substr($candidate, 0, max(1, 144 - strlen($stamp))) . '_' . $stamp;
+            if (! $this->backupLabelExists($stamped)) {
+                return $stamped;
+            }
+            $base = $stamped;
+        } else {
+            $base = $candidate;
+        }
+
+        $trimmedBase = substr($base, 0, 144);
+        $seq = 2;
+        while ($seq < 1000) {
+            $suffixed = sprintf('%s_%02d', $trimmedBase, $seq);
+            if (! $this->backupLabelExists($suffixed)) {
+                return $suffixed;
+            }
+            $seq++;
+        }
+
+        return substr($trimmedBase, 0, 138) . '_' . Str::lower(Str::random(6));
+    }
+
     /**
      * Create a verified full-database + all private & public storage attachments snapshot.
      *
      * @return array{uuid:string,label:string,tables:int,rows:int,files:int,size_bytes:int,checksum:string}
      */
-    public function createSnapshot(string $label, ?int $actorUserId = null): array
+    public function createSnapshot(string $label = '', ?int $actorUserId = null): array
     {
         @ini_set('memory_limit', '1024M');
         @set_time_limit(300);
 
         $uuid = (string) Str::uuid();
-        $cleanLabel = preg_replace('/[^A-Za-z0-9._-]+/', '_', trim($label)) ?: 'hrms_backup_' . now('UTC')->format('Ymd_His');
+        $cleanLabel = $this->ensureUniqueBackupLabel($label);
 
         $tables = $this->discoverApplicationTables();
         $data = [];
@@ -61,7 +151,7 @@ class SystemBackupService
             }
 
             try {
-                $rows = DB::table($table)->get()->map(static fn($r): array => (array) $r)->all();
+                $rows = DB::table($table)->get()->map(static fn ($r): array => (array) $r)->all();
                 $data[$table] = $rows;
                 $totalRows += count($rows);
             } catch (Throwable) {
@@ -231,7 +321,7 @@ class SystemBackupService
         /** @var array<string, array<int, array<string, mixed>>> $tableMap */
         $tableMap = isset($decoded['tables']) && is_array($decoded['tables'])
             ? $decoded['tables']
-            : array_filter($decoded, static fn($v, $k): bool => is_array($v) && $k !== 'manifest' && $k !== 'attachments', ARRAY_FILTER_USE_BOTH);
+            : array_filter($decoded, static fn ($v, $k): bool => is_array($v) && $k !== 'manifest' && $k !== 'attachments', ARRAY_FILTER_USE_BOTH);
 
         if ($tableMap === []) {
             throw new RuntimeException('Backup archive contains no restorable database tables.');
@@ -300,7 +390,6 @@ class SystemBackupService
 
                 $relPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string) $att['path']), '/');
 
-                // Normalize legacy v3 snapshots where storage/app/private/* was scanned relative to storage/app
                 if ($disk === 'local' && str_starts_with($relPath, 'private/') && rtrim(Storage::disk('local')->path(''), '/\\') === rtrim(storage_path('app/private'), '/\\')) {
                     $relPath = substr($relPath, strlen('private/'));
                 }
@@ -320,7 +409,6 @@ class SystemBackupService
             }
         }
 
-        // Ensure admin@noorstaffing.com always retains an active local user_identities row after any restore
         if (Schema::hasTable('users') && Schema::hasTable('user_identities')) {
             $adminUser = DB::table('users')->where('email', 'admin@noorstaffing.com')->first();
             if ($adminUser !== null) {
@@ -348,7 +436,6 @@ class SystemBackupService
             // Never block restore completion
         }
 
-        // Flush cached system settings & permissions so restored branding logo, prefix, and theme appear immediately
         Cache::flush();
 
         return [
@@ -391,7 +478,18 @@ class SystemBackupService
             ->orderByDesc('id')
             ->paginate($perPage, ['*'], 'backups_page')
             ->withQueryString()
-            ->through(fn($r): array => $this->formatSnapshotRow($r));
+            ->through(fn ($r): array => $this->formatSnapshotRow($r));
+    }
+
+    private function backupLabelExists(string $label): bool
+    {
+        if (! Schema::hasTable('system_backup_snapshots')) {
+            return false;
+        }
+
+        return DB::table('system_backup_snapshots')
+            ->where('backup_label', $label)
+            ->exists();
     }
 
     /**
