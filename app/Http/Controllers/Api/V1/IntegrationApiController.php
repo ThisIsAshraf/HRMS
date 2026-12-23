@@ -11,6 +11,7 @@ use App\Domains\EmployeeCore\Services\EmployeeLifecycleService;
 use App\Domains\Expenses\Models\ExpenseClaim;
 use App\Domains\Expenses\Services\ExpenseManagementService;
 use App\Domains\Identity\Models\User;
+use App\Domains\Identity\Services\SignInPolicyService;
 use App\Domains\Leave\Models\LeaveRequest;
 use App\Domains\Leave\Services\LeaveManagementService;
 use App\Domains\Organization\Models\LegalEntity;
@@ -39,6 +40,7 @@ class IntegrationApiController extends Controller
         private readonly RecruitmentService $recruitmentService,
         private readonly WorkflowEngineService $workflowEngine,
         private readonly IntegrationWebhookService $webhooks,
+        private readonly SignInPolicyService $signInPolicy,
     ) {}
 
     public function health(Request $request): JsonResponse
@@ -60,6 +62,13 @@ class IntegrationApiController extends Controller
 
     public function mobileLogin(Request $request): JsonResponse
     {
+        if (! $this->signInPolicy->isPasswordLoginEnabled()) {
+            return response()->json([
+                'error' => 'password_login_disabled',
+                'message' => 'Password sign-in is disabled. Use your organization SSO.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
@@ -69,6 +78,13 @@ class IntegrationApiController extends Controller
         $user = User::where('email', $validated['email'])->where('is_active', true)->first();
         if ($user === null || ! Hash::check($validated['password'], (string) $user->password)) {
             return response()->json(['error' => 'invalid_credentials', 'message' => 'Invalid email or password.'], 401);
+        }
+
+        if (! $this->signInPolicy->userAllowsPasswordLogin($user)) {
+            return response()->json([
+                'error' => 'sso_only',
+                'message' => 'This account must sign in with SSO.',
+            ], 403);
         }
 
         $employment = DB::table('employments')

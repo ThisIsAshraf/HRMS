@@ -16,6 +16,7 @@ const props = defineProps<{
         google?: boolean;
         microsoft?: boolean;
     };
+    passwordLoginEnabled?: boolean;
 }>();
 
 const page = usePage<{
@@ -62,6 +63,7 @@ const submit = (): void => {
 
 const showGoogleSso = computed(() => props.ssoEnabled?.google !== false);
 const showMicrosoftSso = computed(() => props.ssoEnabled?.microsoft !== false);
+const showPasswordLogin = computed(() => props.passwordLoginEnabled !== false);
 </script>
 
 <template>
@@ -206,7 +208,10 @@ const showMicrosoftSso = computed(() => props.ssoEnabled?.microsoft !== false);
                     </a>
                 </div>
 
-                <div class="relative flex items-center justify-center">
+                <div
+                    v-if="showPasswordLogin && (showGoogleSso || showMicrosoftSso)"
+                    class="relative flex items-center justify-center"
+                >
                     <div class="w-full border-t border-slate-200"></div>
                     <span
                         class="bg-white/90 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400 whitespace-nowrap"
@@ -215,7 +220,18 @@ const showMicrosoftSso = computed(() => props.ssoEnabled?.microsoft !== false);
                     </span>
                 </div>
 
-                <form class="space-y-4" @submit.prevent="submit">
+                <div
+                    v-if="!showPasswordLogin && !showGoogleSso && !showMicrosoftSso"
+                    class="rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800"
+                >
+                    Sign-in is currently unavailable. Contact your administrator.
+                </div>
+
+                <form
+                    v-if="showPasswordLogin"
+                    class="space-y-4"
+                    @submit.prevent="submit"
+                >
                     <div class="space-y-1.5">
                         <label
                             for="email"

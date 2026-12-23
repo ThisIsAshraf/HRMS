@@ -629,7 +629,7 @@ class SystemSettingsController extends Controller
             'display_name' => ['required', 'string', 'max:120'],
             'client_id' => ['required', 'string', 'max:255'],
             'client_secret' => ['required', 'string', 'max:255'],
-            'issuer_or_tenant_url' => ['nullable', 'string', 'max:255'],
+            'issuer_or_tenant_url' => ['nullable', 'string', 'max:65535'],
         ]);
 
         DB::table('sso_providers')->updateOrInsert(

@@ -32,4 +32,17 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Password Login
+    |--------------------------------------------------------------------------
+    |
+    | When false, the login page hides email/password fields and the backend
+    | rejects password authentication on POST /login and the mobile login API.
+    | SSO remains available. Defaults to true so existing installs keep working.
+    |
+    */
+
+    'password_login_enabled' => filter_var(env('AUTH_PASSWORD_LOGIN_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+
 ];

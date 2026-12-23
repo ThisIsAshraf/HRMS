@@ -606,6 +606,11 @@ SESSION_SAME_SITE=lax
 CACHE_STORE=database
 QUEUE_CONNECTION=database
 FILESYSTEM_DISK=local
+
+# Password login (default true). Set false for Google/Microsoft SSO-only deployments.
+# When false, /login hides the password form and the app rejects POST /login
+# and POST /api/v1/auth/mobile-login. Per-user sso_only is still enforced when true.
+AUTH_PASSWORD_LOGIN_ENABLED=true
 ```
 
 Ensure writable runtime directories (including `branding/`) exist and link `public/storage`:
@@ -1147,8 +1152,9 @@ _(Replace `hrms.example.com` with `hrms.com` or `hrms.app.example.com` as approp
 3. **Save in HRMS Admin Panel:**
     - Open `https://<your-domain>/administration/settings?tab=sso`.
     - Confirm the copyable callback URIs match your exact domain.
-    - Enter **Client ID**, **Client Secret**, and **Allowed Google Workspace Domain(s)** (e.g., `noorstaffing.com`) or **Microsoft Entra Tenant ID (Directory ID)**.
+    - Enter **Client ID**, **Client Secret**, and **Allowed Google Workspace Domain(s)** (comma-separated; the field accepts a long list stored as TEXT) or **Microsoft Entra Tenant ID (Directory ID)**.
     - Configure **Auto-Provisioning** and **Default Role** (`Employee (ESS)` recommended), then click **Save SSO Provider & Policy**.
+    - For Google-only (or SSO-only) production, set `AUTH_PASSWORD_LOGIN_ENABLED=false` in `.env`, then rebuild the config cache. The login page will show only the SSO buttons, and password authentication is rejected by the application even if a client posts credentials directly.
 
 > **Critical Microsoft Entra Security Note:** The **Microsoft Entra Tenant ID (Directory ID)** field is **mandatory** for single-tenant M365 lockdown. Leaving `issuer_or_tenant_url` blank causes `EnterpriseSsoService::resolveMicrosoftTenant()` to fall back to `organizations`, allowing accounts from other M365 tenants to attempt sign-in unless restricted.
 
@@ -1291,7 +1297,7 @@ sudo tail -n 30 /var/www/enterprise-hrms/storage/logs/laravel.log
 ### 15.2 Browser & Security Checks
 
 1. Open `https://<your-domain>/login` in your browser and confirm the padlock icon shows a valid certificate.
-2. Sign in with `admin@noorstaffing.com` / `Admin@12345!`, **immediately change the default password**, and enroll TOTP MFA at `/auth/mfa/setup`.
+2. If `AUTH_PASSWORD_LOGIN_ENABLED` is still `true`, sign in with `admin@noorstaffing.com` / `Admin@12345!`, **immediately change the default password**, and enroll TOTP MFA at `/auth/mfa/setup`. If password login is disabled, sign in with the configured Google or Microsoft SSO account instead.
 3. Verify **Site Settings** (`/administration/settings`), **Organization & Entities** (`/organization`), and **Employees, Docs & Banking** (`/employees`).
 4. If migrating existing company data, restore your full `.zip` backup (with attachments) under **Site Settings -> Backup & Restore** and verify branding logos and avatars render cleanly.
 5. Test **SSO Save & Login** (or verify dummy save/refresh/remove in **Site Settings -> Google & Microsoft SSO** before entering live credentials).
