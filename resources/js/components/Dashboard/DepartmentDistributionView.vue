@@ -97,11 +97,15 @@ const totalHeadcount = computed(() =>
     scopedRawRows.value.reduce((sum, d) => sum + d.employees_count, 0),
 );
 
-// Grouped by functional department (7 rows across all entities, with multi-entity stacked bars)
+// Grouped by functional department (always reflects true distinct active departments, e.g., 7)
 const allUnifiedGroups = computed<UnifiedDepartmentGroup[]>(() => {
     const grouped = new Map<string, UnifiedDepartmentGroup>();
     for (const row of scopedRawRows.value) {
-        const codeKey = (row.department_code || row.department_name || "UNASSIGNED").toUpperCase();
+        const codeKey = (
+            row.department_code ||
+            row.department_name ||
+            "UNASSIGNED"
+        ).toUpperCase();
         let entry = grouped.get(codeKey);
         if (!entry) {
             entry = {
@@ -249,27 +253,29 @@ const buildDirectoryHref = (
 
 <template>
     <div class="space-y-3.5 text-xs">
-        <!-- Compact Executive Summary Strip -->
+        <!-- Compact Executive Summary Strip (Always displays true distinct active department count) -->
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div
                 class="rounded-xl border border-slate-200/90 bg-gradient-to-br from-slate-50 to-white px-3 py-2.5"
             >
-                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <p
+                    class="text-[10px] font-semibold uppercase tracking-wider text-slate-500"
+                >
                     Active Departments
                 </p>
                 <div class="flex items-baseline gap-1.5 mt-0.5">
-                    <span class="text-lg font-extrabold font-mono text-slate-900">
-                        {{
-                            effectiveMode === "unified"
-                                ? allUnifiedGroups.length
-                                : scopedRawRows.length
-                        }}
+                    <span
+                        class="text-lg font-extrabold font-mono text-slate-900"
+                    >
+                        {{ allUnifiedGroups.length }}
                     </span>
                     <span class="text-[11px] text-slate-500">
                         {{
-                            effectiveMode === "unified"
-                                ? `functional (${scopedRawRows.length} entity units)`
-                                : "in active scope"
+                            selectedEntityId !== null
+                                ? "active in entity"
+                                : effectiveMode === "entity_split"
+                                  ? `shared (${scopedRawRows.length} entity teams)`
+                                  : `shared across ${legalEntities.length} entities`
                         }}
                     </span>
                 </div>
@@ -278,11 +284,15 @@ const buildDirectoryHref = (
             <div
                 class="rounded-xl border border-slate-200/90 bg-gradient-to-br from-slate-50 to-white px-3 py-2.5"
             >
-                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <p
+                    class="text-[10px] font-semibold uppercase tracking-wider text-slate-500"
+                >
                     Allocated Workforce
                 </p>
                 <div class="flex items-baseline gap-1.5 mt-0.5">
-                    <span class="text-lg font-extrabold font-mono text-slate-900">
+                    <span
+                        class="text-lg font-extrabold font-mono text-slate-900"
+                    >
                         {{ totalHeadcount }}
                     </span>
                     <span class="text-[11px] text-slate-500">
@@ -299,7 +309,9 @@ const buildDirectoryHref = (
             <div
                 class="rounded-xl border border-slate-200/90 bg-gradient-to-br from-slate-50 to-white px-3 py-2.5 min-w-0"
             >
-                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <p
+                    class="text-[10px] font-semibold uppercase tracking-wider text-slate-500"
+                >
                     Largest Unit
                 </p>
                 <p
@@ -336,7 +348,7 @@ const buildDirectoryHref = (
                             page = 1;
                         "
                     >
-                        Grouped ({{ allUnifiedGroups.length }})
+                        Departments ({{ allUnifiedGroups.length }})
                     </button>
                     <button
                         type="button"
@@ -351,13 +363,15 @@ const buildDirectoryHref = (
                             page = 1;
                         "
                     >
-                        Per Entity ({{ scopedRawRows.length }})
+                        Entity Teams ({{ scopedRawRows.length }})
                     </button>
                 </div>
 
                 <!-- Color Key for Entities when in Unified Stacked Mode -->
                 <div
-                    v-if="effectiveMode === 'unified' && legalEntities.length > 1"
+                    v-if="
+                        effectiveMode === 'unified' && legalEntities.length > 1
+                    "
                     class="flex flex-wrap items-center gap-2 text-[11px] text-slate-600"
                 >
                     <span
@@ -395,7 +409,7 @@ const buildDirectoryHref = (
             No departments match the current filter.
         </div>
 
-        <!-- VIEW A: Unified Functional Departments with Stacked Multi-Entity Progress Bars -->
+        <!-- VIEW A: Unified Shared Departments with Stacked Multi-Entity Progress Bars -->
         <div v-else-if="effectiveMode === 'unified'" class="space-y-2.5">
             <div
                 v-for="(grp, idx) in pagedUnified"
@@ -498,7 +512,7 @@ const buildDirectoryHref = (
             </div>
         </div>
 
-        <!-- VIEW B: Clean 2-Column Per-Entity Department Card Grid (Zero Duplicates) -->
+        <!-- VIEW B: Clean 2-Column Entity Team Breakdown Grid -->
         <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <Link
                 v-for="dept in pagedSplit"
@@ -539,7 +553,9 @@ const buildDirectoryHref = (
                     </div>
 
                     <div class="text-right font-mono shrink-0">
-                        <p class="text-base font-extrabold text-slate-900 leading-none">
+                        <p
+                            class="text-base font-extrabold text-slate-900 leading-none"
+                        >
                             {{ dept.employees_count }}
                         </p>
                         <p class="text-[10px] text-slate-500 mt-0.5">
@@ -569,8 +585,13 @@ const buildDirectoryHref = (
         >
             <span>
                 Showing <strong>{{ rangeStart }}–{{ rangeEnd }}</strong> of
-                <strong>{{ activeTotalItems }}</strong> · Page
-                <strong>{{ page }}</strong> of
+                <strong>{{ activeTotalItems }}</strong>
+                {{
+                    effectiveMode === "unified" || selectedEntityId !== null
+                        ? "departments"
+                        : "entity teams"
+                }}
+                · Page <strong>{{ page }}</strong> of
                 <strong>{{ totalPages }}</strong>
             </span>
             <div class="flex items-center gap-1.5">

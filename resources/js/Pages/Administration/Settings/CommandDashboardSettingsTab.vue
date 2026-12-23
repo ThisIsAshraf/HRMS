@@ -411,10 +411,10 @@ watch(
                             class="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 bg-white"
                         >
                             <option value="unified">
-                                Grouped by Function (Stacked Entity Bars)
+                                Departments Overview (Unified Stacked Bars)
                             </option>
                             <option value="entity_split">
-                                Per Legal Entity (2-Column Grid)
+                                Entity Teams Breakdown (2-Column Grid)
                             </option>
                         </select>
                     </div>

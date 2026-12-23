@@ -501,15 +501,38 @@ class CommandDashboardService
             ->pluck('cnt', 'legal_entity_id')
             ->all();
 
-        $deptCountsByEntity = Schema::hasTable('departments')
-            ? DB::table('departments')
-                ->when($entityFilter !== null, fn ($q) => $q->whereIn('legal_entity_id', $entityFilter))
-                ->whereNull('deleted_at')
-                ->select('legal_entity_id', DB::raw('COUNT(*) as cnt'))
-                ->groupBy('legal_entity_id')
-                ->pluck('cnt', 'legal_entity_id')
-                ->all()
-            : [];
+        // Active departments: HQ (company_type = 'parent') departments are shared across all entities
+        $activeDepartments = Schema::hasTable('departments')
+            ? DB::table('departments as d')
+                ->join('legal_entities as le', 'le.id', '=', 'd.legal_entity_id')
+                ->join('companies as c', 'c.id', '=', 'le.company_id')
+                ->whereNull('d.deleted_at')
+                ->when($entityFilter !== null, static function ($q) use ($entityFilter): void {
+                    $q->where(static function ($sub) use ($entityFilter): void {
+                        $sub->whereIn('d.legal_entity_id', $entityFilter)
+                            ->orWhere('c.company_type', '=', 'parent');
+                    });
+                })
+                ->get(['d.id', 'd.legal_entity_id', 'c.company_type'])
+            : collect();
+
+        $departmentsTotal = $activeDepartments->count();
+        $hqDeptIds = $activeDepartments
+            ->filter(static fn (object $d): bool => (string) $d->company_type === 'parent')
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        $deptCountsByEntity = [];
+        foreach ($rawEntities as $le) {
+            $eid = (int) $le->id;
+            $ownedIds = $activeDepartments
+                ->filter(static fn (object $d): bool => (int) $d->legal_entity_id === $eid)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+            $deptCountsByEntity[$eid] = count(array_unique(array_merge($ownedIds, $hqDeptIds)));
+        }
 
         $employmentRows = DB::table('employments as e')
             ->leftJoin('employment_statuses as es', 'es.id', '=', 'e.employment_status_id')
@@ -581,7 +604,7 @@ class CommandDashboardService
             ];
         }
 
-        // Duplicate-proof Department Distribution: deduplicate by (employment_id) and merge by (legal_entity_id, department_code)
+        // Duplicate-proof Department Distribution: deduplicate by employment_id and merge by (legal_entity_id, department_code)
         $deptRawRows = DB::table('employments as e')
             ->join('legal_entities as le', 'le.id', '=', 'e.legal_entity_id')
             ->leftJoin('employee_assignments as ea', static function ($join): void {
@@ -629,7 +652,6 @@ class CommandDashboardService
                     'employees_count' => 0,
                 ];
             } elseif (! $deptBuckets[$bucketKey]['is_native_dept_id'] && $r->dept_owner_entity_id !== null && (int) $r->dept_owner_entity_id === $eid) {
-                // Prefer the department_id natively owned by the employee's own legal entity for drill-down links
                 $deptBuckets[$bucketKey]['department_id'] = (int) $r->department_id;
                 $deptBuckets[$bucketKey]['is_native_dept_id'] = true;
             }
@@ -776,7 +798,6 @@ class CommandDashboardService
             : [];
 
         $branchesTotal = array_sum(array_map('intval', $branchCountsByEntity));
-        $departmentsTotal = array_sum(array_map('intval', $deptCountsByEntity));
         $activeEmployeesTotal = $employmentRows->count();
 
         usort($statusBuckets, static fn (array $a, array $b): int => $b['total'] <=> $a['total']);
