@@ -65,6 +65,7 @@ class DashboardSettingsController extends Controller
             'clock_format' => ['nullable', 'string', Rule::in(['12h', '24h'])],
             'allow_clock_switcher' => ['nullable', 'boolean'],
             'dashboard_default_chart_tab' => ['required', 'string', Rule::in(CommandDashboardService::DEFAULT_CHART_TABS)],
+            'dashboard_dept_display_mode' => ['nullable', 'string', Rule::in(CommandDashboardService::DEPT_DISPLAY_MODES)],
             'dashboard_hiring_trend_months' => ['required', 'integer', Rule::in([6, 12])],
             'dashboard_widget_per_page' => ['required', 'integer', 'min:4', 'max:50'],
             'dashboard_show_live_clock' => ['required', 'boolean'],
@@ -108,6 +109,7 @@ class DashboardSettingsController extends Controller
         $allowSwitcher = array_key_exists('allow_clock_switcher', $validated)
             ? (bool) $validated['allow_clock_switcher']
             : (bool) ($currentCfg['clock']['allow_switcher'] ?? true);
+        $deptDisplayMode = (string) ($validated['dashboard_dept_display_mode'] ?? $currentCfg['dept_display_mode'] ?? 'unified');
 
         $this->settingsService->upsertMany('command_dashboard', [
             'dashboard_hero_title' => trim($validated['dashboard_hero_title']),
@@ -126,6 +128,7 @@ class DashboardSettingsController extends Controller
             'dashboard_clock_format' => $clockFormat,
             'dashboard_allow_clock_switcher' => $allowSwitcher ? '1' : '0',
             'dashboard_default_chart_tab' => $validated['dashboard_default_chart_tab'],
+            'dashboard_dept_display_mode' => $deptDisplayMode,
             'dashboard_hiring_trend_months' => (string) $validated['dashboard_hiring_trend_months'],
             'dashboard_widget_per_page' => (string) $validated['dashboard_widget_per_page'],
             'dashboard_show_live_clock' => $validated['dashboard_show_live_clock'] ? '1' : '0',
@@ -137,8 +140,9 @@ class DashboardSettingsController extends Controller
         $this->recordLog(
             $user,
             sprintf(
-                'Saved dashboard config: Theme=%s, Clock=%s (%s, %s), Widgets=%d/%d',
+                'Saved dashboard config: Theme=%s, DeptView=%s, Clock=%s (%s, %s), Widgets=%d/%d',
                 ucfirst($preset),
+                $deptDisplayMode,
                 $clockLabel,
                 $clockTz,
                 $clockFormat,
@@ -147,7 +151,7 @@ class DashboardSettingsController extends Controller
             ),
         );
 
-        return redirect()->back()->with('success', "Command Dashboard text, colors, and clock region ({$clockLabel} · {$clockTz}) saved.");
+        return redirect()->back()->with('success', "Command Dashboard layout, colors, and clock region ({$clockLabel} · {$clockTz}) saved.");
     }
 
     public function storeWorldClock(Request $request): RedirectResponse

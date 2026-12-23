@@ -77,6 +77,7 @@ const props = defineProps<{
             is_active: boolean;
         }>;
         default_chart_tab: string;
+        dept_display_mode?: string;
         hiring_trend_months: number;
         widget_per_page: number;
         show_live_clock: boolean;
@@ -143,6 +144,7 @@ const resolvedConfig = computed(
             },
             active_world_clocks: [],
             default_chart_tab: "departments",
+            dept_display_mode: "unified",
             hiring_trend_months: 12,
             widget_per_page: 6,
             show_live_clock: true,
@@ -447,6 +449,7 @@ const canManageSiteSettings = computed(() => {
                     resolvedConfig.widgets.show_status_donut_and_pulse !== false
                 "
                 :default-chart-tab="resolvedConfig.default_chart_tab"
+                :default-dept-view="resolvedConfig.dept_display_mode || 'unified'"
                 :default-trend-months="resolvedConfig.hiring_trend_months"
                 :default-per-page="resolvedConfig.widget_per_page"
                 :selected-entity-id="selectedEntityId"

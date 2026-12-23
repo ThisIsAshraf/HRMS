@@ -53,6 +53,7 @@ const props = defineProps<{
         world_clocks?: WorldClockRow[];
         available_timezones?: string[];
         default_chart_tab: string;
+        dept_display_mode?: string;
         hiring_trend_months: number;
         widget_per_page: number;
         show_live_clock: boolean;
@@ -177,6 +178,8 @@ const layoutForm = useForm({
     allow_clock_switcher: Boolean(
         props.dashboardSettings?.clock?.allow_switcher ?? true,
     ),
+    dashboard_dept_display_mode:
+        props.dashboardSettings?.dept_display_mode ?? "unified",
     dashboard_default_chart_tab:
         props.dashboardSettings?.default_chart_tab ?? "departments",
     dashboard_hiring_trend_months: Number(
@@ -401,6 +404,20 @@ watch(
                         </select>
                     </div>
 
+                    <div>
+                        <Label class="text-xs">Default Department Display</Label>
+                        <select
+                            v-model="layoutForm.dashboard_dept_display_mode"
+                            class="mt-1 h-9 w-full rounded-md border border-slate-300 px-2 bg-white"
+                        >
+                            <option value="unified">
+                                Grouped by Function (Stacked Entity Bars)
+                            </option>
+                            <option value="entity_split">
+                                Per Legal Entity (2-Column Grid)
+                            </option>
+                        </select>
+                    </div>
                     <div>
                         <Label class="text-xs">Hiring Trend Window</Label>
                         <select

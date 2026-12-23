@@ -18,6 +18,8 @@ class CommandDashboardService
 
     public const DEFAULT_CHART_TABS = ['departments', 'entities', 'hiring_trend'];
 
+    public const DEPT_DISPLAY_MODES = ['unified', 'entity_split'];
+
     public function __construct(
         private readonly SystemSettingsService $settingsService,
         private readonly ScopeAuthorizationService $scopeService,
@@ -283,11 +285,16 @@ class CommandDashboardService
             $defaultChart = 'departments';
         }
 
+        $deptDisplayMode = (string) ($all['dashboard_dept_display_mode'] ?? 'unified');
+        if (! in_array($deptDisplayMode, self::DEPT_DISPLAY_MODES, true)) {
+            $deptDisplayMode = 'unified';
+        }
+
         $trendMonths = in_array((int) ($all['dashboard_hiring_trend_months'] ?? 12), [6, 12], true)
             ? (int) ($all['dashboard_hiring_trend_months'] ?? 12)
             : 12;
 
-        $widgetPerPage = max(4, min(50, (int) ($all['dashboard_widget_per_page'] ?? 6)));
+        $widgetPerPage = max(4, min(50, (int) ($all['dashboard_widget_per_page'] ?? 8)));
 
         $rawWidgets = (string) ($all['dashboard_widgets_json'] ?? '');
         $decodedWidgets = $rawWidgets !== '' ? json_decode($rawWidgets, true) : null;
@@ -332,6 +339,7 @@ class CommandDashboardService
             'world_clocks' => $worldClocks,
             'active_world_clocks' => $activeWorldClocks,
             'default_chart_tab' => $defaultChart,
+            'dept_display_mode' => $deptDisplayMode,
             'hiring_trend_months' => $trendMonths,
             'widget_per_page' => $widgetPerPage,
             'show_live_clock' => ($all['dashboard_show_live_clock'] ?? '1') === '1',
@@ -350,7 +358,7 @@ class CommandDashboardService
 
     /**
      * @param  array<int, mixed>  $rawList
-     * @param  list<string>  $validTimezones
+     * @param  list<string>|null  $validTimezones
      * @return list<array{code:string,label:string,timezone:string,is_active:bool}>
      */
     public function normalizeWorldClocks(array $rawList, ?array $validTimezones = null): array
@@ -573,7 +581,8 @@ class CommandDashboardService
             ];
         }
 
-        $departmentsBreakdown = DB::table('employments as e')
+        // Duplicate-proof Department Distribution: deduplicate by (employment_id) and merge by (legal_entity_id, department_code)
+        $deptRawRows = DB::table('employments as e')
             ->join('legal_entities as le', 'le.id', '=', 'e.legal_entity_id')
             ->leftJoin('employee_assignments as ea', static function ($join): void {
                 $join->on('ea.employment_id', '=', 'e.id')
@@ -583,25 +592,62 @@ class CommandDashboardService
             ->leftJoin('departments as d', 'd.id', '=', 'ea.department_id')
             ->when($entityFilter !== null, fn ($q) => $q->whereIn('e.legal_entity_id', $entityFilter))
             ->whereNull('e.deleted_at')
-            ->groupBy('e.legal_entity_id', 'le.code', 'd.id', 'd.name', 'd.code')
-            ->select([
+            ->orderBy('e.id')
+            ->get([
+                'e.id as employment_id',
                 'e.legal_entity_id',
                 'le.code as legal_entity_code',
-                DB::raw("COALESCE(d.name, 'Unassigned Department') as department_name"),
-                DB::raw("COALESCE(d.code, 'UNASSIGNED') as department_code"),
-                DB::raw('COUNT(DISTINCT e.id) as employees_count'),
-            ])
-            ->orderByDesc('employees_count')
-            ->get()
-            ->map(static fn (object $r): array => [
-                'key' => $r->legal_entity_id . '-' . ($r->department_code ?? 'unassigned'),
-                'legal_entity_id' => (int) $r->legal_entity_id,
-                'legal_entity_code' => (string) $r->legal_entity_code,
-                'department_name' => (string) $r->department_name,
-                'department_code' => (string) $r->department_code,
-                'employees_count' => (int) $r->employees_count,
-            ])
-            ->all();
+                'd.id as department_id',
+                'd.legal_entity_id as dept_owner_entity_id',
+                'd.code as department_code',
+                'd.name as department_name',
+            ]);
+
+        $deptBuckets = [];
+        $seenEmploymentInDept = [];
+        foreach ($deptRawRows as $r) {
+            $empId = (int) $r->employment_id;
+            if (isset($seenEmploymentInDept[$empId])) {
+                continue;
+            }
+            $seenEmploymentInDept[$empId] = true;
+
+            $eid = (int) $r->legal_entity_id;
+            $deptCode = strtoupper(trim((string) ($r->department_code ?: 'UNASSIGNED')));
+            $deptName = trim((string) ($r->department_name ?: 'Unassigned Department'));
+            $bucketKey = $eid . '-' . $deptCode;
+
+            if (! isset($deptBuckets[$bucketKey])) {
+                $deptBuckets[$bucketKey] = [
+                    'key' => $bucketKey,
+                    'department_id' => $r->department_id !== null ? (int) $r->department_id : null,
+                    'is_native_dept_id' => $r->dept_owner_entity_id !== null && (int) $r->dept_owner_entity_id === $eid,
+                    'legal_entity_id' => $eid,
+                    'legal_entity_code' => (string) $r->legal_entity_code,
+                    'department_name' => $deptName,
+                    'department_code' => $deptCode,
+                    'employees_count' => 0,
+                ];
+            } elseif (! $deptBuckets[$bucketKey]['is_native_dept_id'] && $r->dept_owner_entity_id !== null && (int) $r->dept_owner_entity_id === $eid) {
+                // Prefer the department_id natively owned by the employee's own legal entity for drill-down links
+                $deptBuckets[$bucketKey]['department_id'] = (int) $r->department_id;
+                $deptBuckets[$bucketKey]['is_native_dept_id'] = true;
+            }
+
+            $deptBuckets[$bucketKey]['employees_count']++;
+        }
+
+        $departmentsBreakdown = array_values(array_map(static function (array $b): array {
+            unset($b['is_native_dept_id']);
+
+            return $b;
+        }, $deptBuckets));
+
+        usort($departmentsBreakdown, static function (array $a, array $b): int {
+            return ($b['employees_count'] <=> $a['employees_count'])
+                ?: strcmp($a['department_name'], $b['department_name'])
+                ?: strcmp($a['legal_entity_code'], $b['legal_entity_code']);
+        });
 
         $startMonth = $nowUtc->startOfMonth()->subMonths(11);
         $monthSeries = [];

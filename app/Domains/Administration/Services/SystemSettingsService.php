@@ -115,6 +115,7 @@ class SystemSettingsService
             'dashboard_allow_clock_switcher' => '1',
             'dashboard_world_clocks_json' => '[{"code":"new_york_usa","label":"New York, USA","timezone":"America/New_York","is_active":true},{"code":"dhaka_bd","label":"Dhaka, BD","timezone":"Asia/Dhaka","is_active":true},{"code":"utc_global","label":"UTC Global","timezone":"UTC","is_active":false}]',
             'dashboard_default_chart_tab' => 'departments',
+            'dashboard_dept_display_mode' => 'unified',
             'dashboard_hiring_trend_months' => '12',
             'dashboard_widget_per_page' => '6',
             'dashboard_show_live_clock' => '1',

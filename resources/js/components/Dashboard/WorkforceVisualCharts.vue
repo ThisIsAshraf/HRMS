@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Link } from "@inertiajs/vue3";
-import { Inbox, Layers, Search, Users } from "@lucide/vue";
+import { Inbox, Layers, Users } from "@lucide/vue";
+import DepartmentDistributionView, {
+    type DeptBreakdownRow,
+} from "@/components/Dashboard/DepartmentDistributionView.vue";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
     Card,
@@ -13,14 +15,7 @@ import {
     CardTitle,
 } from "@/components/ui/card";
 
-export interface DeptBreakdownRow {
-    key: string;
-    legal_entity_id: number;
-    legal_entity_code: string;
-    department_name: string;
-    department_code: string;
-    employees_count: number;
-}
+export type { DeptBreakdownRow };
 
 export interface StatusBreakdownRow {
     code: string;
@@ -42,6 +37,7 @@ const props = defineProps<{
     showVisualCharts: boolean;
     showDonutAndPulse: boolean;
     defaultChartTab: "departments" | "entities" | "hiring_trend" | string;
+    defaultDeptView?: "unified" | "entity_split" | string;
     defaultTrendMonths: number;
     defaultPerPage: number;
     selectedEntityId: number | null;
@@ -101,66 +97,16 @@ const activeChartTab = ref<"departments" | "entities" | "hiring_trend">(
 
 const trendWindow = ref<6 | 12>(props.defaultTrendMonths === 6 ? 6 : 12);
 
-const deptSearch = ref("");
-const deptPage = ref(1);
-const deptPageSize = ref(Math.max(4, props.defaultPerPage || 6));
-
-const scopedDepartments = computed(() => {
-    const base =
-        props.selectedEntityId !== null
-            ? props.departments.filter(
-                  (d) => d.legal_entity_id === props.selectedEntityId,
-              )
-            : props.departments;
-    const q = deptSearch.value.trim().toLowerCase();
-    return q
-        ? base.filter((d) =>
-              `${d.department_name} ${d.department_code} ${d.legal_entity_code}`
-                  .toLowerCase()
-                  .includes(q),
-          )
-        : base;
-});
-
-const totalScopedDeptHeadcount = computed(() =>
-    Math.max(
-        1,
-        scopedDepartments.value.reduce((s, d) => s + d.employees_count, 0),
-    ),
-);
-const maxDeptHeadcount = computed(() =>
-    Math.max(1, ...scopedDepartments.value.map((d) => d.employees_count)),
-);
-const deptTotalPages = computed(() =>
-    Math.max(1, Math.ceil(scopedDepartments.value.length / deptPageSize.value)),
-);
-const pagedDepartments = computed(() => {
-    const safe = Math.min(Math.max(1, deptPage.value), deptTotalPages.value);
-    const start = (safe - 1) * deptPageSize.value;
-    return scopedDepartments.value.slice(start, start + deptPageSize.value);
-});
-const deptRangeStart = computed(() =>
-    scopedDepartments.value.length === 0
-        ? 0
-        : (deptPage.value - 1) * deptPageSize.value + 1,
-);
-const deptRangeEnd = computed(() =>
-    Math.min(
-        scopedDepartments.value.length,
-        deptPage.value * deptPageSize.value,
-    ),
-);
+const entityPage = ref(1);
+const entityPageSize = ref(Math.max(4, props.defaultPerPage || 8));
 
 watch(
     () => props.selectedEntityId,
     () => {
-        deptPage.value = 1;
         entityPage.value = 1;
     },
 );
 
-const entityPage = ref(1);
-const entityPageSize = ref(Math.max(4, props.defaultPerPage || 6));
 const totalEntityEmployees = computed(() =>
     Math.max(
         1,
@@ -199,6 +145,11 @@ const maxTrendValue = computed(() =>
 );
 const totalHiresInWindow = computed(() =>
     visibleTrend.value.reduce((s, p) => s + p.scopedCount, 0),
+);
+const avgHiresPerMonth = computed(() =>
+    (totalHiresInWindow.value / Math.max(1, visibleTrend.value.length)).toFixed(
+        1,
+    ),
 );
 const hoveredMonthObj = computed(() =>
     visibleTrend.value.find((m) => m.month_key === hoveredMonthKey.value),
@@ -375,138 +326,17 @@ const actionRows = computed(() => [
             </CardHeader>
 
             <CardContent class="space-y-4 text-xs">
-                <!-- TAB 1: Paginated Department Distribution Bars -->
-                <div v-if="activeChartTab === 'departments'" class="space-y-3">
-                    <div
-                        class="flex flex-wrap items-center justify-between gap-2"
-                    >
-                        <span class="text-slate-600">
-                            <strong>{{ scopedDepartments.length }}</strong>
-                            department(s) in active scope
-                        </span>
-                        <div class="relative w-56">
-                            <Search
-                                class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"
-                            />
-                            <Input
-                                v-model="deptSearch"
-                                placeholder="Filter departments..."
-                                class="h-8 pl-8 text-xs"
-                                @input="deptPage = 1"
-                            />
-                        </div>
-                    </div>
-
-                    <div
-                        v-if="pagedDepartments.length === 0"
-                        class="p-6 text-center text-slate-500 border rounded-lg bg-slate-50"
-                    >
-                        No departments match the current filter.
-                    </div>
-
-                    <div v-else class="space-y-2.5">
-                        <div
-                            v-for="dept in pagedDepartments"
-                            :key="dept.key"
-                            class="rounded-lg border border-slate-200/90 bg-slate-50/60 p-2.5 hover:bg-slate-50 transition space-y-1.5"
-                        >
-                            <div
-                                class="flex items-center justify-between gap-2"
-                            >
-                                <div
-                                    class="flex items-center gap-2 min-w-0 truncate"
-                                >
-                                    <span
-                                        class="font-semibold text-slate-900 truncate"
-                                    >
-                                        {{ dept.department_name }}
-                                    </span>
-                                    <Badge
-                                        variant="outline"
-                                        class="font-mono text-[10px] bg-white shrink-0"
-                                    >
-                                        {{ dept.legal_entity_code }}
-                                    </Badge>
-                                </div>
-                                <div
-                                    class="flex items-center gap-2 shrink-0 font-mono"
-                                >
-                                    <span class="font-bold text-slate-900">
-                                        {{ dept.employees_count }}
-                                    </span>
-                                    <span class="text-[11px] text-slate-500">
-                                        ({{
-                                            Math.round(
-                                                (dept.employees_count /
-                                                    totalScopedDeptHeadcount) *
-                                                    1000,
-                                            ) / 10
-                                        }}%)
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div
-                                class="h-2 w-full rounded-full bg-slate-200/80 overflow-hidden"
-                            >
-                                <div
-                                    class="h-full rounded-full transition-all duration-500"
-                                    :style="{
-                                        width: `${Math.max(4, Math.round((dept.employees_count / maxDeptHeadcount) * 100))}%`,
-                                        background: `linear-gradient(90deg, ${chartPrimary}, ${chartSecondary})`,
-                                    }"
-                                />
-                            </div>
-                        </div>
-                    </div>
-
-                    <div
-                        v-if="scopedDepartments.length > 0"
-                        class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-slate-600"
-                    >
-                        <span>
-                            Showing
-                            <strong
-                                >{{ deptRangeStart }}–{{ deptRangeEnd }}</strong
-                            >
-                            of
-                            <strong>{{ scopedDepartments.length }}</strong> ·
-                            Page <strong>{{ deptPage }}</strong> of
-                            <strong>{{ deptTotalPages }}</strong>
-                        </span>
-                        <div class="flex items-center gap-1.5">
-                            <select
-                                v-model.number="deptPageSize"
-                                class="h-7 rounded border border-slate-300 px-1.5 text-xs bg-white"
-                                @change="deptPage = 1"
-                            >
-                                <option :value="5">5 / page</option>
-                                <option :value="6">6 / page</option>
-                                <option :value="10">10 / page</option>
-                                <option :value="15">15 / page</option>
-                                <option :value="25">25 / page</option>
-                            </select>
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                class="h-7 px-2.5 text-xs"
-                                :disabled="deptPage <= 1"
-                                @click="deptPage--"
-                            >
-                                Prev
-                            </Button>
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                class="h-7 px-2.5 text-xs"
-                                :disabled="deptPage >= deptTotalPages"
-                                @click="deptPage++"
-                            >
-                                Next
-                            </Button>
-                        </div>
-                    </div>
-                </div>
+                <!-- TAB 1: Modular Grouped / Per-Entity Department Distribution -->
+                <DepartmentDistributionView
+                    v-if="activeChartTab === 'departments'"
+                    :departments="departments"
+                    :legal-entities="legalEntities"
+                    :selected-entity-id="selectedEntityId"
+                    :default-view-mode="defaultDeptView || 'unified'"
+                    :default-per-page="defaultPerPage"
+                    :chart-primary="chartPrimary"
+                    :chart-secondary="chartSecondary"
+                />
 
                 <!-- TAB 2: Paginated Legal Entity & Jurisdiction Comparison -->
                 <div
@@ -516,11 +346,11 @@ const actionRows = computed(() => [
                     <div
                         v-for="le in pagedEntities"
                         :key="le.id"
-                        class="rounded-xl border p-3.5 transition space-y-2"
+                        class="rounded-xl border p-3.5 transition space-y-2.5"
                         :class="
                             selectedEntityId === le.id
-                                ? 'border-slate-900 bg-slate-50'
-                                : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50'
+                                ? 'border-slate-900 bg-slate-50 shadow-xs'
+                                : 'border-slate-200 bg-white hover:border-slate-300'
                         "
                     >
                         <div
@@ -530,7 +360,7 @@ const actionRows = computed(() => [
                                 <div class="flex items-center gap-2">
                                     <Badge
                                         variant="outline"
-                                        class="font-mono bg-white"
+                                        class="font-mono bg-slate-50"
                                     >
                                         {{ le.code }}
                                     </Badge>
@@ -541,7 +371,7 @@ const actionRows = computed(() => [
                                         {{ le.legal_name }}
                                     </Link>
                                 </div>
-                                <p class="text-[11px] text-slate-500 mt-0.5">
+                                <p class="text-[11px] text-slate-500 mt-1">
                                     {{ le.country_name }} ·
                                     {{ le.currency_code }} · {{ le.timezone }} ·
                                     {{ le.branches_count }} Branch(es) ·
@@ -549,13 +379,24 @@ const actionRows = computed(() => [
                                 </p>
                             </div>
 
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-2.5">
                                 <div class="text-right font-mono">
-                                    <p class="text-sm font-bold text-slate-900">
+                                    <p class="text-sm font-extrabold text-slate-900">
                                         {{ le.employees_count }} emp
+                                        <span class="text-[11px] font-normal text-slate-500">
+                                            ({{
+                                                (
+                                                    Math.round(
+                                                        (le.employees_count /
+                                                            totalEntityEmployees) *
+                                                            1000,
+                                                    ) / 10
+                                                ).toFixed(1)
+                                            }}%)
+                                        </span>
                                     </p>
                                     <p class="text-[10px] text-emerald-700">
-                                        +{{ le.new_hires_90d }} (90d)
+                                        +{{ le.new_hires_90d }} hired (90d)
                                     </p>
                                 </div>
                                 <Button
@@ -586,7 +427,7 @@ const actionRows = computed(() => [
                         </div>
 
                         <div
-                            class="h-2.5 w-full rounded-full bg-slate-200 overflow-hidden"
+                            class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden"
                         >
                             <div
                                 class="h-full rounded-full transition-all duration-500"
@@ -637,16 +478,20 @@ const actionRows = computed(() => [
                     <div
                         class="flex flex-wrap items-center justify-between gap-2"
                     >
-                        <div>
-                            <span class="font-semibold text-slate-900">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-bold text-slate-900">
                                 {{ totalHiresInWindow }} Hire(s)
                             </span>
-                            <span class="text-slate-500 ml-1">
-                                over last {{ trendWindow }} months
+                            <span class="text-slate-500">
+                                over {{ trendWindow }}M · Avg
+                                <strong class="font-mono text-slate-700">{{
+                                    avgHiresPerMonth
+                                }}</strong>
+                                /mo
                             </span>
                             <span
                                 v-if="hoveredMonthObj"
-                                class="ml-2 inline-flex items-center rounded-md bg-slate-900 text-white px-2 py-0.5 text-[11px] font-mono"
+                                class="inline-flex items-center rounded-md bg-slate-900 text-white px-2 py-0.5 text-[11px] font-mono"
                             >
                                 {{ hoveredMonthObj.full_label }}:
                                 {{ hoveredMonthObj.scopedCount }} hire(s)
@@ -684,10 +529,10 @@ const actionRows = computed(() => [
                     </div>
 
                     <div
-                        class="rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+                        class="rounded-xl border border-slate-200 bg-gradient-to-b from-slate-50/90 to-white p-4"
                     >
                         <div
-                            class="grid gap-2 items-end h-48"
+                            class="grid gap-2 items-end h-52"
                             :style="{
                                 gridTemplateColumns: `repeat(${Math.max(1, visibleTrend.length)}, minmax(0, 1fr))`,
                             }"
@@ -711,8 +556,13 @@ const actionRows = computed(() => [
                                 </span>
                                 <div
                                     class="w-full max-w-[34px] rounded-t-md transition-all duration-300"
+                                    :class="
+                                        hoveredMonthKey === pt.month_key
+                                            ? 'ring-2 ring-slate-900/20 brightness-110'
+                                            : ''
+                                    "
                                     :style="{
-                                        height: `${Math.max(6, Math.round((pt.scopedCount / maxTrendValue) * 135))}px`,
+                                        height: `${Math.max(6, Math.round((pt.scopedCount / maxTrendValue) * 145))}px`,
                                         background:
                                             pt.scopedCount > 0
                                                 ? `linear-gradient(0deg, ${chartPrimary}, ${chartSecondary})`
