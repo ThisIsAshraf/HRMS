@@ -112,6 +112,7 @@ const props = defineProps<{
             total: number;
         };
         items: MilestoneAlertItem[];
+        widget_config?: Record<string, any>;
     };
 }>();
 

@@ -42,6 +42,7 @@ class DashboardController extends Controller
                 'lead_days' => $milestones['lead_days'],
                 'counts' => $milestones['counts'],
                 'items' => $milestones['items'],
+                'widget_config' => $this->milestoneAlertService->widgetConfig($milestoneCfg),
             ],
         ]);
     }

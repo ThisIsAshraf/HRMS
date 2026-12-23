@@ -11,6 +11,7 @@ use App\Domains\Identity\Models\User;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class MilestoneAlertSettingsController extends Controller
 {
@@ -39,8 +40,14 @@ class MilestoneAlertSettingsController extends Controller
             'milestone_include_global_admins' => ['nullable', 'boolean'],
             'milestone_email_subject_prefix' => ['nullable', 'string', 'max:120'],
             'milestone_email_intro' => ['nullable', 'string', 'max:1000'],
+            'milestone_widget_title' => ['nullable', 'string', 'max:140'],
+            'milestone_widget_subtitle' => ['nullable', 'string', 'max:240'],
+            'milestone_widget_default_view' => ['nullable', 'string', Rule::in(MilestoneAlertService::WIDGET_VIEW_MODES)],
+            'milestone_widget_show_today_spotlight' => ['nullable', 'boolean'],
+            'milestone_widget_per_page' => ['nullable', 'integer', 'min:3', 'max:50'],
         ]);
 
+        $current = $this->alertService->settings();
         $pairs = [
             'milestone_alerts_enabled' => ! empty($validated['milestone_alerts_enabled']) ? '1' : '0',
             'milestone_anniversary_email_enabled' => ! empty($validated['milestone_anniversary_email_enabled']) ? '1' : '0',
@@ -54,11 +61,18 @@ class MilestoneAlertSettingsController extends Controller
             'milestone_include_global_admins' => ! empty($validated['milestone_include_global_admins']) ? '1' : '0',
             'milestone_email_subject_prefix' => trim((string) ($validated['milestone_email_subject_prefix'] ?? '')),
             'milestone_email_intro' => trim((string) ($validated['milestone_email_intro'] ?? '')),
+            'milestone_widget_title' => trim((string) ($validated['milestone_widget_title'] ?? '')) ?: $current['milestone_widget_title'],
+            'milestone_widget_subtitle' => trim((string) ($validated['milestone_widget_subtitle'] ?? '')) ?: $current['milestone_widget_subtitle'],
+            'milestone_widget_default_view' => (string) ($validated['milestone_widget_default_view'] ?? $current['milestone_widget_default_view']),
+            'milestone_widget_show_today_spotlight' => array_key_exists('milestone_widget_show_today_spotlight', $validated)
+                ? (! empty($validated['milestone_widget_show_today_spotlight']) ? '1' : '0')
+                : $current['milestone_widget_show_today_spotlight'],
+            'milestone_widget_per_page' => (string) ($validated['milestone_widget_per_page'] ?? $current['milestone_widget_per_page']),
         ];
 
         $this->settingsService->upsertMany('milestones', $pairs);
 
-        return redirect()->back()->with('success', 'Work Anniversary, Birthday & Milestone alert rules saved.');
+        return redirect()->back()->with('success', 'Work Anniversary, Birthday & Milestone alert rules and Dashboard widget view saved.');
     }
 
     public function sendNow(Request $request): RedirectResponse

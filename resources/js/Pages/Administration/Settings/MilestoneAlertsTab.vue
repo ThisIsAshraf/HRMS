@@ -50,6 +50,10 @@ const configuredPerPage = computed(() => {
     return props.perPage || (shared > 0 ? shared : 15);
 });
 
+const orgPrefix = computed(
+    () => props.milestoneSettings?.org_prefix || "NSG",
+);
+
 const cfgForm = useForm({
     milestone_alerts_enabled:
         (props.milestoneSettings?.milestone_alerts_enabled ?? "1") === "1",
@@ -79,10 +83,24 @@ const cfgForm = useForm({
         "1",
     milestone_email_subject_prefix:
         props.milestoneSettings?.milestone_email_subject_prefix ??
-        "[NSG HR Milestone Alert]",
+        `[${orgPrefix.value} HR Milestone Alert]`,
     milestone_email_intro:
         props.milestoneSettings?.milestone_email_intro ??
         "Below is your upcoming employee Work Anniversary, Birthday, and HR Compliance alert summary.",
+    milestone_widget_title:
+        props.milestoneSettings?.milestone_widget_title ??
+        "Upcoming Anniversaries, Birthdays & HR Alerts",
+    milestone_widget_subtitle:
+        props.milestoneSettings?.milestone_widget_subtitle ??
+        "Automated celebrations, work milestones & compliance alerts across your authorized scope.",
+    milestone_widget_default_view:
+        props.milestoneSettings?.milestone_widget_default_view ?? "cards",
+    milestone_widget_show_today_spotlight:
+        (props.milestoneSettings?.milestone_widget_show_today_spotlight ?? "1") ===
+        "1",
+    milestone_widget_per_page: Number(
+        props.milestoneSettings?.milestone_widget_per_page ?? 9,
+    ),
 });
 
 const sendNowForm = useForm({
@@ -143,15 +161,27 @@ const pagedLogs = computed(() => {
 <template>
     <div class="space-y-6 text-xs">
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-            <!-- Left 2 Columns: Main Milestone & Alert Rules Form -->
+            <!-- Left 2 Columns: Main Milestone Rules + Dashboard Widget Appearance -->
             <Card class="lg:col-span-2">
                 <CardHeader>
-                    <CardTitle class="text-base">
-                        Work Anniversary, Birthday &amp; Compliance Alert Settings
-                    </CardTitle>
-                    <CardDescription>
-                        Configure HR and Global Admin email recipients, lead window, daily UTC schedule, and Dashboard popup notifications.
-                    </CardDescription>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <CardTitle class="text-base">
+                                Work Anniversary, Birthday &amp; Compliance Alert Settings
+                            </CardTitle>
+                            <CardDescription>
+                                Alert Ref Prefix:
+                                <code class="font-mono font-semibold">{{ orgPrefix }}-MLST-####</code>
+                                · Configure lookahead days, Dashboard widget layout, popup &amp; automated emails.
+                            </CardDescription>
+                        </div>
+                        <Link
+                            href="/dashboard"
+                            class="text-xs font-semibold text-blue-700 hover:underline"
+                        >
+                            View on Dashboard →
+                        </Link>
+                    </div>
                 </CardHeader>
                 <CardContent>
                     <form class="space-y-4" @submit.prevent="saveSettings">
@@ -182,6 +212,56 @@ const pagedLogs = computed(() => {
                             </label>
                         </div>
 
+                        <!-- Dashboard Widget Layout & Text Controls -->
+                        <div class="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                            <p class="font-bold text-slate-900">
+                                Dashboard Milestone Widget Display &amp; Defaults
+                            </p>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <Label class="text-xs">Widget Heading Title</Label>
+                                    <Input
+                                        v-model="cfgForm.milestone_widget_title"
+                                        class="mt-1 h-8 text-xs bg-white"
+                                    />
+                                </div>
+                                <div>
+                                    <Label class="text-xs">Widget Subtitle</Label>
+                                    <Input
+                                        v-model="cfgForm.milestone_widget_subtitle"
+                                        class="mt-1 h-8 text-xs bg-white"
+                                    />
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                                <div>
+                                    <Label class="text-xs">Default Display Style</Label>
+                                    <select
+                                        v-model="cfgForm.milestone_widget_default_view"
+                                        class="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 bg-white text-xs"
+                                    >
+                                        <option value="cards">Visual Cards Grid</option>
+                                        <option value="timeline">Grouped Date Timeline</option>
+                                        <option value="table">Executive Table</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <Label class="text-xs">Default Items / Page (3–50)</Label>
+                                    <Input
+                                        v-model.number="cfgForm.milestone_widget_per_page"
+                                        type="number"
+                                        min="3"
+                                        max="50"
+                                        class="mt-1 h-8 text-xs bg-white font-mono"
+                                    />
+                                </div>
+                                <label class="inline-flex items-center gap-2 font-medium text-slate-800 pb-1.5 cursor-pointer">
+                                    <input v-model="cfgForm.milestone_widget_show_today_spotlight" type="checkbox" />
+                                    <span>Show "Happening Today" Spotlight</span>
+                                </label>
+                            </div>
+                        </div>
+
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                                 <Label class="text-xs">Alert Lead Window (Days Ahead) *</Label>
@@ -190,7 +270,7 @@ const pagedLogs = computed(() => {
                                     type="number"
                                     min="1"
                                     max="90"
-                                    class="mt-1 h-9 text-xs"
+                                    class="mt-1 h-9 text-xs font-mono"
                                     required
                                 />
                             </div>
@@ -376,10 +456,10 @@ const pagedLogs = computed(() => {
                 </table>
 
                 <div
-                    v-if="previewTotalPages > 1"
+                    v-if="filteredPreview.length > 0"
                     class="flex items-center justify-between pt-2 border-t text-slate-600"
                 >
-                    <span>Page {{ previewPage }} of {{ previewTotalPages }}</span>
+                    <span>Page {{ previewPage }} of {{ previewTotalPages }} ({{ filteredPreview.length }} items)</span>
                     <div class="flex gap-1.5">
                         <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs" :disabled="previewPage <= 1" @click="previewPage--">
                             Prev
@@ -431,10 +511,10 @@ const pagedLogs = computed(() => {
                 </table>
 
                 <div
-                    v-if="logsTotalPages > 1"
+                    v-if="(milestoneLogs?.length ?? 0) > 0"
                     class="flex items-center justify-between pt-2 border-t text-slate-600"
                 >
-                    <span>Page {{ logsPage }} of {{ logsTotalPages }}</span>
+                    <span>Page {{ logsPage }} of {{ logsTotalPages }} ({{ milestoneLogs.length }} logs)</span>
                     <div class="flex gap-1.5">
                         <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs" :disabled="logsPage <= 1" @click="logsPage--">
                             Prev

@@ -14,6 +14,8 @@ use Throwable;
 
 class MilestoneAlertService
 {
+    public const WIDGET_VIEW_MODES = ['cards', 'timeline', 'table'];
+
     public function __construct(
         private readonly SystemSettingsService $settingsService,
         private readonly ScopeAuthorizationService $scopeService,
@@ -30,8 +32,17 @@ class MilestoneAlertService
     {
         $cfg = $this->settingsService->allSettings();
         $orgPrefix = strtoupper(trim((string) ($cfg['org_prefix'] ?? 'NSG'))) ?: 'NSG';
+        $orgPrefix = preg_replace('/[^A-Z0-9]/', '', $orgPrefix) ?: 'NSG';
+
+        $defaultView = (string) ($cfg['milestone_widget_default_view'] ?? 'cards');
+        if (! in_array($defaultView, self::WIDGET_VIEW_MODES, true)) {
+            $defaultView = 'cards';
+        }
+
+        $widgetPerPage = max(3, min(50, (int) ($cfg['milestone_widget_per_page'] ?? 9)));
 
         return [
+            'org_prefix' => $orgPrefix,
             'milestone_alerts_enabled' => (string) ($cfg['milestone_alerts_enabled'] ?? '1'),
             'milestone_anniversary_email_enabled' => (string) ($cfg['milestone_anniversary_email_enabled'] ?? '1'),
             'milestone_birthday_email_enabled' => (string) ($cfg['milestone_birthday_email_enabled'] ?? '1'),
@@ -44,6 +55,32 @@ class MilestoneAlertService
             'milestone_include_global_admins' => (string) ($cfg['milestone_include_global_admins'] ?? '1'),
             'milestone_email_subject_prefix' => (string) ($cfg['milestone_email_subject_prefix'] ?? "[{$orgPrefix} HR Milestone Alert]"),
             'milestone_email_intro' => (string) ($cfg['milestone_email_intro'] ?? 'Below is your upcoming employee Work Anniversary, Birthday, and HR Compliance alert summary.'),
+            'milestone_widget_title' => trim((string) ($cfg['milestone_widget_title'] ?? '')) ?: 'Upcoming Anniversaries, Birthdays & HR Alerts',
+            'milestone_widget_subtitle' => trim((string) ($cfg['milestone_widget_subtitle'] ?? '')) ?: 'Automated celebrations, work milestones & compliance alerts across your authorized scope.',
+            'milestone_widget_default_view' => $defaultView,
+            'milestone_widget_show_today_spotlight' => (string) ($cfg['milestone_widget_show_today_spotlight'] ?? '1'),
+            'milestone_widget_per_page' => (string) $widgetPerPage,
+        ];
+    }
+
+    /**
+     * Normalized presentation config for Dashboard MilestoneAlertsWidget.
+     *
+     * @param  array<string, string>|null  $cfg
+     * @return array<string, mixed>
+     */
+    public function widgetConfig(?array $cfg = null): array
+    {
+        $s = $cfg ?? $this->settings();
+
+        return [
+            'org_prefix' => $s['org_prefix'] ?? 'NSG',
+            'ref_pattern' => ($s['org_prefix'] ?? 'NSG') . '-MLST-####',
+            'title' => $s['milestone_widget_title'],
+            'subtitle' => $s['milestone_widget_subtitle'],
+            'default_view' => $s['milestone_widget_default_view'],
+            'show_today_spotlight' => ($s['milestone_widget_show_today_spotlight'] ?? '1') === '1',
+            'per_page' => max(3, min(50, (int) ($s['milestone_widget_per_page'] ?? 9))),
         ];
     }
 
@@ -152,6 +189,9 @@ class MilestoneAlertService
 
         $empById = [];
         foreach ($employees as $emp) {
+            if (isset($empById[(int) $emp->id])) {
+                continue;
+            }
             $empById[(int) $emp->id] = $emp;
             $fullName = trim(((string) $emp->first_name) . ' ' . ((string) ($emp->last_name ?? '')));
 
@@ -370,7 +410,6 @@ class MilestoneAlertService
             ];
         }
 
-        // Daily deduplication for automated scheduled runs
         if (! $force && Schema::hasTable('notification_logs')) {
             $todayStart = CarbonImmutable::now('UTC')->startOfDay()->toDateTimeString();
             $alreadySent = DB::table('notification_logs')
@@ -500,7 +539,6 @@ class MilestoneAlertService
             ];
         }
 
-        // Persist delivery log for audit & deduplication
         if (Schema::hasTable('notification_logs')) {
             $logUserId = $actor?->id ?? (int) (DB::table('users')->where('is_active', true)->orderBy('id')->value('id') ?? 0);
             if ($logUserId > 0) {
