@@ -2,7 +2,7 @@
 
 This single, end-to-end guide covers every step required to provision, harden, deploy, map a custom domain, enable SSL/TLS, integrate Google Workspace / Microsoft 365 SSO, and automate backups for the **Enterprise HRMS** platform (**Laravel 13**, **Inertia.js with Vue 3 + TypeScript + Vite**, **MySQL/MariaDB**, and **Nginx**).
 
-It supports **Rocky Linux 9 / AlmaLinux 9 / RHEL 9**, **Ubuntu LTS (22.04 / 24.04)**, and **Debian (12 / 13)**—with complete **Google Cloud Platform (GCP)** provisioning tailored for globally distributed teams (**US, Bangladesh, Philippines, Colombia, Peru, India**) scaling from **~200 users up to 1,000 users**.
+It supports **Rocky Linux 9 / AlmaLinux 9 / RHEL 9**, **Ubuntu LTS (22.04 / 24.04)**, and **Debian (12 / 13)**—with complete **Google Cloud Platform (GCP)** provisioning tailored for globally distributed teams (**US, Bangladesh, Philippines, Colombia, Peru, India**) scaling from **~200 users (~20 concurrent Admin/Manager/HR logins) up to 1,000 users**.
 
 ---
 
@@ -10,37 +10,46 @@ It supports **Rocky Linux 9 / AlmaLinux 9 / RHEL 9**, **Ubuntu LTS (22.04 / 24.0
 
 ### 1.1 Recommended Hardware Sizing
 
-| Phase                | Target Users    | Recommended Single-VM Spec              | Notes for Laravel 13 + Vue 3                                                                                                                       |
-| :------------------- | :-------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase 1 (Launch)** | ~200 users      | **2 vCPU / 8 GB RAM / 100 GB SSD**      | Room for MariaDB buffer pool, PHP-FPM, `hrms-worker`, and Vite builds without OOM kills. _(2 vCPU / 4 GB works on a tight budget with 2 GB swap.)_ |
-| **Phase 2 (Growth)** | 500–1,000 users | **4 vCPU / 16 GB RAM / 160–200 GB SSD** | Handles 1,000 employees on one tuned VM; add Managed MySQL and Object Storage when HA/compliance requires redundancy.                              |
+| Phase                              | Target Users                | Recommended Single-VM Spec                                | Notes for Laravel 13 + Vue 3                                                                                                                                                                                    |
+| :--------------------------------- | :-------------------------- | :-------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase 1A (Lean / Minimal Cost)** | ~200 users (~20 concurrent) | **2 vCPU / 4 GB RAM / 50 GB SSD (`e2-medium`)**           | Lowest monthly GCP cost (`~$33.41/mo` on-demand, `~$24.36/mo` with 1-yr CUD). Requires **2 GB swap** (Section 7.2) + **MariaDB / PHP-FPM / OPcache tuning** (Sections 6.1, 8, 9) so peak RAM stays ~2.2–2.5 GB. |
+| **Phase 1B (Standard Launch)**     | ~200–400 users              | **2 vCPU / 8 GB RAM / 100 GB SSD (`e2-standard-2`)**      | Extra RAM headroom for MariaDB buffer pool, PHP-FPM, `hrms-worker`, and Vite builds without relying on swap.                                                                                                    |
+| **Phase 2 (Growth)**               | 500–1,000 users             | **4 vCPU / 16 GB RAM / 160–200 GB SSD (`e2-standard-4`)** | Handles 1,000 employees on one tuned VM; add Managed MySQL (Cloud SQL) and Object Storage when HA/compliance requires redundancy.                                                                               |
 
 ### 1.2 GCP Region, Network Tier & Baseline Cost (`us-east1`)
 
 For teams split across the **Americas (US, Colombia, Peru)** and **South/Southeast Asia (Bangladesh, India, Philippines)**:
 
-- **Primary Region / Zone:** `us-east1` (South Carolina, zone `us-east1-b`) — lowest US price tier while maintaining direct East Coast routing to the US, Colombia, and Peru. _(If the majority of daily active users are in South/Southeast Asia rather than the Americas, substitute `asia-southeast1` Singapore instead.)_
-- **Network Tier:** `PREMIUM` (default) — routes cross-ocean traffic across Google's private fiber backbone with a **99.99% uptime SLA** (vs. `STANDARD` at 99.9%).
-- **Estimated Phase 1 Baseline (`us-east1`, 730 hrs/mo, before egress & backups):**
+- **Primary Region / Zone:** `us-east1` (South Carolina, zone `us-east1-b`) — lowest US price tier while maintaining direct East Coast routing to the US, Colombia, and Peru. _(If >80% of daily active HR/Admin users are in South/Southeast Asia rather than the Americas, substitute `asia-south1` Mumbai or `asia-southeast1` Singapore instead.)_
+- **Network Tier Choice:**
+    - **`STANDARD` Tier (Lowest Cost — Recommended for Phase 1A Lean Launch):** Includes **200 GiB/month FREE egress** (then `$0.085/GiB`), eliminating Premium egress charges for ~20 concurrent HR users (~5–20 GiB/mo usage).
+    - **`PREMIUM` Tier (Global Lowest Latency):** Routes cross-ocean traffic across Google's private fiber backbone with a **99.99% uptime SLA** (vs. `STANDARD` at 99.9%).
+- **Estimated Phase 1A Lean Cost (`us-east1`, `e2-medium` + `50 GB` + `STANDARD` Tier, 730 hrs/mo):**
+    - Compute (`e2-medium`, 2 vCPU / 4 GB, license-free Rocky Linux 9): **$24.46/mo** on-demand _(**~$15.41/mo** with 1-yr Resource CUD)_
+    - Boot Disk (`50 GB` `pd-balanced`): **$5.00/mo** (`$0.10/GB`)
+    - Static External IPv4 (attached to running VM): **$3.65/mo** (`$0.005/hr`)
+    - Network Egress (`STANDARD` Tier, first 200 GiB free): **$0.00/mo**
+    - Regional Snapshots + GCS Backups (US free tier / incremental): **~$0.30/mo**
+    - **Lean Phase 1A Total:** **~$33.41/mo** _(on-demand)_ / **~$24.36/mo** _(after 1-yr CUD)_
+- **Estimated Phase 1B Standard Baseline (`us-east1`, `e2-standard-2` + `100 GB` + `PREMIUM` Tier, before egress & backups):**
     - Compute (`e2-standard-2`, 2 vCPU / 8 GB, license-free OS): **$48.91/mo** (`$0.067/hr`)
     - Boot Disk (`100 GB` `pd-balanced`): **$10.00/mo** (`$0.10/GB`)
     - Static External IPv4 (attached to running VM): **$3.65/mo** (`$0.005/hr`)
-    - **Baseline Subtotal:** **~$62.56/mo**
-- **Geographic Egress Rates to Monitor (Premium Tier, 0–1,024 GiB/mo):**
+    - **Standard Phase 1B Subtotal:** **~$62.56/mo**
+- **Geographic Egress Rates to Monitor (Premium Tier only, 0–1,024 GiB/mo):**
     - North America (US) & Asia excl. Korea/Indonesia (Bangladesh, India, Philippines): 1 GiB free/mo, then **$0.12/GiB**.
     - South America (Colombia, Peru): **$0.19/GiB**.
-    - _(Note: `STANDARD` tier includes 200 GiB free/mo then `$0.085/GiB` across regions if you later optimize cost over cross-ocean latency.)_
 
 ### 1.3 Alternative Provider Reference (On-Demand US List Prices, Dec 2026)
 
-| Provider                        | Phase 1 (~200 Users: 2 vCPU / 8 GB)                | Phase 2 (Up to 1,000 Users: 4 vCPU / 16 GB)         | Key Trade-Off                                                                                 |
-| :------------------------------ | :------------------------------------------------- | :-------------------------------------------------- | :-------------------------------------------------------------------------------------------- |
-| **Google Cloud** (`us-east1`)   | **~$62.56/mo** (`e2-standard-2` + 100 GB + IPv4)   | **~$117.47/mo** (`e2-standard-4` + 160 GB + IPv4)   | Best fit with Google Workspace, 28%–46% CUD discounts, IAM & Cloud SQL; watch egress charges. |
-| **AWS EC2** (`us-east-1`)       | **~$72.39/mo** (`t3.large` + 100 GB `gp3` + IPv4)  | **~$156.61/mo** (`m5.xlarge` + 160 GB `gp3` + IPv4) | Broadest enterprise ecosystem; higher on-demand compute cost.                                 |
-| **AWS Lightsail**               | **$44/mo** (160 GB SSD, 5 TB transfer)             | **$84/mo** (320 GB SSD, 6 TB transfer)              | Predictable flat pricing with bundled IPv4/transfer; simpler networking.                      |
-| **Microsoft Azure** (`East US`) | **~$73.99/mo** (`B2ms` + 128 GiB SSD + IPv4)       | **~$134.43/mo** (`B4ms` + 128 GiB SSD + IPv4)       | Best if your org already standardizes on Microsoft 365 / Entra ID agreements.                 |
-| **DigitalOcean**                | **$42/mo** (Premium AMD, 4+ TB transfer)           | **$84/mo** (Premium AMD, bundled transfer)          | Clean UX, predictable billing, easy Managed MySQL + Spaces add-on.                            |
-| **Hostinger KVM VPS**           | **$14.99/mo renewal** (`KVM 2`, 100 GB NVMe, 8 TB) | **$28.99/mo renewal** (`KVM 4`, 200 GB NVMe, 16 TB) | Lowest cost (promo rates lower for 24-mo prepay); self-managed DB, no cloud HA/IAM.           |
+| Provider                        | Phase 1A Lean (2 vCPU / 4 GB)                          | Phase 1B (~200 Users: 2 vCPU / 8 GB)               | Phase 2 (Up to 1,000 Users: 4 vCPU / 16 GB)         | Key Trade-Off                                                                                                                   |
+| :------------------------------ | :----------------------------------------------------- | :------------------------------------------------- | :-------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| **Google Cloud** (`us-east1`)   | **~$33.41/mo** (`e2-medium` + 50 GB + `STANDARD` Tier) | **~$62.56/mo** (`e2-standard-2` + 100 GB + IPv4)   | **~$117.47/mo** (`e2-standard-4` + 160 GB + IPv4)   | Best fit with Google Workspace, 28%–46% CUD discounts, IAM & Cloud SQL; choose `STANDARD` tier to avoid Premium egress charges. |
+| **AWS EC2** (`us-east-1`)       | **~$41.00/mo** (`t3.medium` + 50 GB `gp3` + IPv4)      | **~$72.39/mo** (`t3.large` + 100 GB `gp3` + IPv4)  | **~$156.61/mo** (`m5.xlarge` + 160 GB `gp3` + IPv4) | Broadest enterprise ecosystem; higher on-demand compute cost.                                                                   |
+| **AWS Lightsail**               | **$24/mo** (80 GB SSD, 4 TB transfer)                  | **$44/mo** (160 GB SSD, 5 TB transfer)             | **$84/mo** (320 GB SSD, 6 TB transfer)              | Predictable flat pricing with bundled IPv4/transfer; simpler networking.                                                        |
+| **Microsoft Azure** (`East US`) | **~$42.50/mo** (`B2s` + 64 GiB SSD + IPv4)             | **~$73.99/mo** (`B2ms` + 128 GiB SSD + IPv4)       | **~$134.43/mo** (`B4ms` + 128 GiB SSD + IPv4)       | Best if your org already standardizes on Microsoft 365 / Entra ID agreements.                                                   |
+| **DigitalOcean**                | **$28/mo** (Premium AMD, 4 TB transfer)                | **$42/mo** (Premium AMD, 4+ TB transfer)           | **$84/mo** (Premium AMD, bundled transfer)          | Clean UX, predictable billing, easy Managed MySQL + Spaces add-on.                                                              |
+| **Hostinger KVM VPS**           | **$14.99/mo renewal** (`KVM 2`, 100 GB NVMe, 8 TB)     | **$14.99/mo renewal** (`KVM 2`, 100 GB NVMe, 8 TB) | **$28.99/mo renewal** (`KVM 4`, 200 GB NVMe, 16 TB) | Lowest cost (promo rates lower for 24-mo prepay); self-managed DB, no cloud HA/IAM.                                             |
 
 > **OS Licensing Tip:** Always use free **Rocky Linux 9**, **AlmaLinux 9**, or **Ubuntu 22.04/24.04 LTS** images—avoid paid RHEL images (which add ~$21.02/mo on a 2-vCPU GCP VM).
 
@@ -52,13 +61,13 @@ For teams split across the **Americas (US, Colombia, Peru)** and **South/Southea
 - **Public Web Document Root:** `/var/www/enterprise-hrms/public`
 - **Key Application Layout (`App\` PSR-4 mapped to `app/`):**
     - `app/Domains/` — Modular domain logic & services (`Administration/`, `EmployeeCore/`, `Identity/`, etc., including `EnterpriseSsoService` and `EmployeeUserLifecycleSyncService`)
-    - `app/Http/Controllers/` — HTTP controllers (`Administration/`, `Auth/`, `EmployeeCore/`, etc.)
-    - `app/Http/Middleware/` — Inertia shared props (`HandleInertiaRequests`), auth, RBAC/entity scope checks, MFA & security headers
+    - `app/Http/Controllers/` — HTTP controllers (`Administration/`, `Api/V1/`, `Auth/`, `EmployeeCore/`, etc.)
+    - `app/Http/Middleware/` — Inertia shared props (`HandleInertiaRequests`), auth, RBAC/entity scope checks, API client auth, MFA & security headers
     - `app/Console/Commands/` — Custom Artisan CLI commands (verify optional commands such as `hrms:wipe-data` exist in your repo before running)
     - `resources/js/` — Decoupled Inertia.js Vue 3 + TypeScript frontend (`Pages/`, `components/`, etc.)
-    - `routes/` — Web routes (`web.php`)
+    - `routes/` — Web routes (`web.php`) and REST API routes (`api.php`)
     - `database/migrations/` — Versioned Laravel schema migrations tracked via `php artisan migrate`
-    - `storage/` — Logs, sessions, file cache, compiled Blade views, avatars (`storage/app/avatars`), and private employee documents (`storage/app/private/documents`)
+    - `storage/` — Logs, sessions, file cache, compiled Blade views, branding (`storage/app/public/branding`), avatars (`storage/app/avatars`), and private employee documents (`storage/app/private/documents`)
     - _(Note: Verify whether legacy/additional directories such as `app/Models/`, `app/Services/`, or `routes/auth.php` exist in your specific branch.)_
 - **Web Server:** Nginx + PHP-FPM
 - **PHP Runtime:** PHP 8.3 or 8.4 (`>=8.3` required by `composer.json`)
@@ -72,28 +81,35 @@ For teams split across the **Americas (US, Colombia, Peru)** and **South/Southea
 
 Skip to **Section 4** if you are deploying to an existing VPS, VMware VM, or another cloud provider.
 
-Open **Google Cloud Console → Activate Cloud Shell** (top-right icon), select your GCP project, and run the blocks below after replacing `PROJECT_ID`, `BUCKET_NAME`, and `ADMIN_EMAIL`.
+Open **Google Cloud Console -> Activate Cloud Shell** (top-right icon), select your GCP project, and run the blocks below after replacing `PROJECT_ID`, `BUCKET_NAME`, and `ADMIN_EMAIL`.
 
 ### 3.1 Set Variables & Reserve a Regional Static External IPv4
 
+Adjust `MACHINE_TYPE`, `DISK_SIZE`, and `NETWORK_TIER` below to select either **Phase 1A Lean (`~$33/mo`, default below)** or **Phase 1B Standard (`~$63/mo`)**:
+
 ```bash
 export PROJECT_ID="your-gcp-project-id"
-export REGION="us-east1"
-export ZONE="us-east1-b"
+export REGION="us-east1"                 # Or "asia-south1" (Mumbai) / "asia-southeast1" (Singapore)
+export ZONE="us-east1-b"                 # Match region, e.g., "asia-south1-a"
 export IP_NAME="hrms-prod-ip"
 export VM_NAME="hrms-prod-vm"
 export SNAPSHOT_POLICY="hrms-daily-snapshots"
 export BUCKET_NAME="your-company-hrms-db-backups-2026" # Must be globally unique
 export ADMIN_EMAIL="you@yourdomain.com"
 
+# Phase 1A Lean (~$33.41/mo — recommended for 200 users / 20 concurrent):
+export MACHINE_TYPE="e2-medium"          # Swap to "e2-standard-2" for Phase 1B (8 GB RAM)
+export DISK_SIZE="50GB"                  # Swap to "100GB" for Phase 1B
+export NETWORK_TIER="STANDARD"           # 200 GiB/mo FREE egress; swap to "PREMIUM" for 99.99% SLA
+
 gcloud config set project "$PROJECT_ID"
 gcloud config set compute/region "$REGION"
 gcloud config set compute/zone "$ZONE"
 
-# Reserve a Regional Static External IPv4 (Premium Tier)
+# Reserve a Regional Static External IPv4 (matches VM NETWORK_TIER)
 gcloud compute addresses create "$IP_NAME" \
   --region="$REGION" \
-  --network-tier=PREMIUM
+  --network-tier="$NETWORK_TIER"
 
 export STATIC_IP=$(gcloud compute addresses describe "$IP_NAME" \
   --region="$REGION" \
@@ -103,20 +119,20 @@ echo "RESERVED STATIC IP (save this for DNS A record): $STATIC_IP"
 
 ### 3.2 Launch Hardened Compute Engine VM
 
-This launches an `e2-standard-2` VM running Google Cloud's license-free **Rocky Linux 9** image with Shielded VM security, deletion protection, and `storage-rw` scope so nightly database backups can upload cleanly to Cloud Storage.
+This launches your VM (`e2-medium` or `e2-standard-2`) running Google Cloud's license-free **Rocky Linux 9** image with Shielded VM security, deletion protection, and `storage-rw` scope so nightly backups upload cleanly to Cloud Storage.
 
 ```bash
 # To deploy Ubuntu 24.04 LTS instead, swap the two image flags to:
 #   --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud
 gcloud compute instances create "$VM_NAME" \
   --zone="$ZONE" \
-  --machine-type=e2-standard-2 \
+  --machine-type="$MACHINE_TYPE" \
   --image-family=rocky-linux-9-optimized-gcp \
   --image-project=rocky-linux-cloud \
-  --boot-disk-size=100GB \
+  --boot-disk-size="$DISK_SIZE" \
   --boot-disk-type=pd-balanced \
   --address="$IP_NAME" \
-  --network-tier=PREMIUM \
+  --network-tier="$NETWORK_TIER" \
   --scopes=storage-rw,logging-write,monitoring-write,service-control,service-management,trace \
   --tags=http-server,https-server,hrms-iap-ssh \
   --shielded-secure-boot \
@@ -172,15 +188,17 @@ gcloud compute firewall-rules list \
 > **Daily SSH Access Command:** Whenever you need shell access to the VM later, run:
 > `gcloud compute ssh hrms-prod-vm --zone=us-east1-b --tunnel-through-iap`
 
-### 3.4 Automated Daily Regional Boot Disk Snapshots (14-Day Retention)
+### 3.4 Automated Regional Boot Disk Snapshots (14-Day Daily or 30-Day Weekly Retention)
 
 Explicitly setting `--storage-location="$REGION"` keeps snapshots **regional** (`$0.05/GiB/mo`) instead of multi-regional (`$0.083/GiB/mo`). Scheduling at `05:00 UTC` targets midnight US East / Colombia / Peru.
 
 ```bash
 # 1. Create daily regional snapshot schedule (14-day retention)
+#    (Tip for lowest snapshot cost on Lean Phase 1A: swap `--daily-schedule --max-retention-days=14`
+#     to `--weekly-schedule=sunday --max-retention-days=30`.)
 gcloud compute resource-policies create snapshot-schedule "$SNAPSHOT_POLICY" \
   --region="$REGION" \
-  --description="Daily Enterprise HRMS boot disk snapshots (14-day retention)" \
+  --description="Enterprise HRMS boot disk snapshots (14-day retention)" \
   --max-retention-days=14 \
   --daily-schedule \
   --start-time="05:00" \
@@ -197,9 +215,9 @@ gcloud compute disks add-resource-policies "$VM_NAME" \
 gcloud compute disks describe "$VM_NAME" --zone="$ZONE" --format="value(resourcePolicies)"
 ```
 
-### 3.5 Private Regional Cloud Storage Bucket for Off-VM Database Backups (30-Day Retention)
+### 3.5 Private Regional Cloud Storage Bucket for Off-VM Database & File Backups (30-Day Retention)
 
-Disk snapshots are crash-consistent, not database-transaction-consistent. Pair them with a private regional GCS bucket (`$0.020/GB-month` Standard) for nightly compressed `mysqldump --single-transaction` backups (wired up on the VM in **Section 14.3**).
+Disk snapshots are crash-consistent, not database-transaction-consistent. Pair them with a private regional GCS bucket (`$0.020/GB-month` Standard; 5 GB free in US regions) for nightly compressed `mysqldump --single-transaction` and uploaded-file backups (wired up on the VM in **Section 14.3**).
 
 ```bash
 # 1. Create private regional bucket (no public access, IAM-only access)
@@ -209,7 +227,7 @@ gcloud storage buckets create "gs://${BUCKET_NAME}" \
   --uniform-bucket-level-access \
   --public-access-prevention
 
-# 2. Auto-delete SQL dumps older than 30 days via lifecycle policy
+# 2. Auto-delete backups older than 30 days via lifecycle policy
 cat << 'EOF' > /tmp/hrms-backup-lifecycle.json
 {
   "rule": [
@@ -346,25 +364,39 @@ composer --version
 
 ---
 
-## 6. Database Setup (MariaDB / MySQL)
+## 6. Database Setup & Memory Tuning (MariaDB / MySQL)
 
-### 6.1 Secure MariaDB / MySQL & Enable Explicit Timestamp Defaults
+### 6.1 Secure MariaDB / MySQL, Enable Explicit Timestamp Defaults & Tune Memory
 
-> **Critical for Rocky Linux 9 / AlmaLinux 9 (MariaDB 10.5):** Default MariaDB 10.5 ships with `explicit_defaults_for_timestamp = OFF`, which rejects tables containing multiple non-nullable `TIMESTAMP` columns (`SQLSTATE[42000]: 1067 Invalid default value`). Enable `explicit_defaults_for_timestamp = 1` **before** running migrations.
+> **Critical for Rocky Linux 9 / AlmaLinux 9 (MariaDB 10.5):** Default MariaDB 10.5 ships with `explicit_defaults_for_timestamp = OFF`, which rejects tables containing multiple non-nullable `TIMESTAMP` columns (`SQLSTATE[42000]: 1067 Invalid default value`). The drop-in config below enables `explicit_defaults_for_timestamp = 1` AND tunes MariaDB cleanly for a 4 GB–8 GB VM (use `innodb_buffer_pool_size = 1G` on `e2-medium` 4 GB RAM, or `2G` on `e2-standard-2` 8 GB RAM).
 
 ```bash
 # 1. Run standard MariaDB hardening
 sudo mysql_secure_installation
 
-# 2. Enable explicit_defaults_for_timestamp on RHEL 9 / Rocky Linux 9 (MariaDB 10.5)
-if [ -f /etc/my.cnf.d/mariadb-server.cnf ]; then
-  sudo grep -q 'explicit_defaults_for_timestamp' /etc/my.cnf.d/mariadb-server.cnf || \
-    sudo sed -i '/^\[mysqld\]/a explicit_defaults_for_timestamp = 1' /etc/my.cnf.d/mariadb-server.cnf
-  sudo systemctl restart mariadb
+# 2. Apply explicit_defaults_for_timestamp + production memory tuning
+if [ -d /etc/my.cnf.d ]; then
+  TUNING_FILE="/etc/my.cnf.d/99-hrms-tuning.cnf"
+else
+  TUNING_FILE="/etc/mysql/mariadb.conf.d/99-hrms-tuning.cnf"
 fi
 
-# Verification: Confirm explicit_defaults_for_timestamp is ON
-sudo mysql -e "SHOW VARIABLES LIKE 'explicit_defaults_for_timestamp';"
+sudo tee "$TUNING_FILE" > /dev/null <<'EOF'
+[mysqld]
+explicit_defaults_for_timestamp = 1
+innodb_buffer_pool_size = 1G
+innodb_log_file_size = 128M
+innodb_flush_log_at_trx_commit = 2
+max_connections = 80
+tmp_table_size = 64M
+max_heap_table_size = 64M
+performance_schema = OFF
+EOF
+
+sudo systemctl restart mariadb
+
+# Verification: Confirm explicit_defaults_for_timestamp is ON and buffer pool is active
+sudo mysql -e "SHOW VARIABLES WHERE Variable_name IN ('explicit_defaults_for_timestamp','innodb_buffer_pool_size','max_connections');"
 ```
 
 ### 6.2 Create Production Database & Local Application User
@@ -411,8 +443,10 @@ if [ -f /etc/my.cnf.d/mariadb-server.cnf ]; then
   sudo sed -i 's/^bind-address.*/bind-address = 0.0.0.0/' /etc/my.cnf.d/mariadb-server.cnf
   grep -q '^bind-address' /etc/my.cnf.d/mariadb-server.cnf || echo -e "\n[mysqld]\nbind-address = 0.0.0.0" | sudo tee -a /etc/my.cnf.d/mariadb-server.cnf
   sudo systemctl restart mariadb
-  sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="YOUR_TRUSTED_SOURCE_IP/32" port protocol="tcp" port="3306" accept'
-  sudo firewall-cmd --reload
+  if systemctl is-active --quiet firewalld; then
+    sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="YOUR_TRUSTED_SOURCE_IP/32" port protocol="tcp" port="3306" accept'
+    sudo firewall-cmd --reload
+  fi
 fi
 
 sudo mysql -e "SELECT user, host FROM mysql.user WHERE user = 'hrms_app';"
@@ -470,18 +504,23 @@ rm -f enterprise-hrms-main.zip
 ls -la /var/www/enterprise-hrms
 ```
 
-### 7.2 _(Optional / Recommended for 1–4 GB RAM VMs)_ Add 2 GB Swap File
+### 7.2 _(Required for 4 GB `e2-medium` / Recommended for 1–4 GB RAM VMs)_ Add 2 GB Swap File
 
-Skip if your VM has >= 8 GB RAM (`e2-standard-2`) or already has swap enabled; useful as a safety cushion during Vite builds.
+**Do not skip this step on a 4 GB `e2-medium` VM**—the 2 GB swapfile (with `vm.swappiness=10`) ensures `npm ci` and `npm run build` never trigger an OOM kill on MariaDB. Skip only if your VM has >= 8 GB RAM (`e2-standard-2`) or already has swap enabled.
 
 ```bash
 free -h
 
-sudo fallocate -l 2G /swapfile
-sudo chmod 600 /swapfile
-sudo mkswap /swapfile
-sudo swapon /swapfile
-echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab > /dev/null
+if [ ! -f /swapfile ]; then
+  sudo fallocate -l 2G /swapfile
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile
+  sudo swapon /swapfile
+  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab > /dev/null
+  echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-hrms-swap.conf > /dev/null
+  sudo sysctl -p /etc/sysctl.d/99-hrms-swap.conf
+fi
+
 free -h
 ```
 
@@ -569,11 +608,11 @@ QUEUE_CONNECTION=database
 FILESYSTEM_DISK=local
 ```
 
-Ensure writable runtime directories exist and link `public/storage`:
+Ensure writable runtime directories (including `branding/`) exist and link `public/storage`:
 
 ```bash
 cd /var/www/enterprise-hrms
-mkdir -p storage/app/avatars storage/app/private/documents storage/app/public \
+mkdir -p storage/app/avatars storage/app/private/documents storage/app/public/branding \
          storage/framework/cache storage/framework/sessions storage/framework/views \
          storage/logs bootstrap/cache
 
@@ -600,27 +639,33 @@ php artisan view:cache
 
 ---
 
-## 8. Web Server Ownership, PHP-FPM Alignment, Permissions & SELinux
+## 8. Web Server Ownership, PHP-FPM Alignment, Worker Tuning, Permissions & SELinux
 
 > **Important:** After ownership switches to `nginx:nginx` (RHEL family) or `www-data:www-data` (Ubuntu/Debian), **always** run future `php artisan` commands as that web user (`sudo -u nginx php artisan ...` or `sudo -u www-data php artisan ...`) so logs and cache files never become root-owned.
 
-### Option A: AlmaLinux 9 / Rocky Linux 9 / RHEL 9 (`nginx` user + PHP-FPM socket/pool alignment + SELinux)
+### Option A: AlmaLinux 9 / Rocky Linux 9 / RHEL 9 (`nginx` user + PHP-FPM socket/worker tuning + SELinux)
 
 > **Critical:** On AlmaLinux 9 / Rocky Linux 9 / RHEL 9:
 >
 > 1. `/etc/php-fpm.d/www.conf` defaults to `user = apache` and `group = apache`—switch both to `nginx`.
 > 2. Ensure `listen.acl_users` includes `nginx` (prevents `502 Bad Gateway` on `/run/php-fpm/www.sock`).
-> 3. SELinux blocks PHP-FPM from connecting to MariaDB over `127.0.0.1:3306` unless `httpd_can_network_connect_db` is enabled.
-> 4. `semanage fcontext` and `setsebool -P` compile the binary SELinux policy and take **30–90 seconds**—do **not** interrupt with `Ctrl + C`.
+> 3. Capping `pm.max_children = 16` and `pm.max_requests = 500` keeps PHP-FPM RAM under ~720 MB on a 4 GB `e2-medium` VM while comfortably serving 20+ concurrent HR/Admin users (on 8 GB `e2-standard-2`, you can raise `pm.max_children` to `30`).
+> 4. SELinux blocks PHP-FPM from connecting to MariaDB over `127.0.0.1:3306` unless `httpd_can_network_connect_db` is enabled.
+> 5. `semanage fcontext` and `setsebool -P` compile the binary SELinux policy and take **30–90 seconds**—do **not** interrupt with `Ctrl + C`.
 
 ```bash
-# 1. Align PHP-FPM pool user & group to nginx (matches Nginx worker user)
+# 1. Align PHP-FPM pool user/group to nginx & tune worker ceiling for 20 concurrent users
 sudo sed -i 's/^user = apache/user = nginx/' /etc/php-fpm.d/www.conf
 sudo sed -i 's/^group = apache/group = nginx/' /etc/php-fpm.d/www.conf
-
-# Check socket ACL/ownership lines and ensure nginx is allowed on /run/php-fpm/www.sock
-grep -E '^(user|group|listen\.acl_users|listen\.owner|listen\.group)\s*=' /etc/php-fpm.d/www.conf
 sudo sed -i 's/^listen\.acl_users = apache$/listen.acl_users = apache,nginx/' /etc/php-fpm.d/www.conf
+sudo sed -i 's/^pm.max_children = .*/pm.max_children = 16/' /etc/php-fpm.d/www.conf
+sudo sed -i 's/^pm.start_servers = .*/pm.start_servers = 4/' /etc/php-fpm.d/www.conf
+sudo sed -i 's/^pm.min_spare_servers = .*/pm.min_spare_servers = 3/' /etc/php-fpm.d/www.conf
+sudo sed -i 's/^pm.max_spare_servers = .*/pm.max_spare_servers = 8/' /etc/php-fpm.d/www.conf
+grep -q '^pm.max_requests' /etc/php-fpm.d/www.conf || echo 'pm.max_requests = 500' | sudo tee -a /etc/php-fpm.d/www.conf
+
+# Check socket ACL/ownership & worker lines
+grep -E '^(user|group|listen\.acl_users|listen\.owner|listen\.group|pm\.max_children|pm\.max_requests)\s*=' /etc/php-fpm.d/www.conf
 
 # 2. Create dedicated PHP temporary upload directory
 sudo mkdir -p /var/lib/php/tmp_uploads
@@ -654,7 +699,7 @@ sudo semanage fcontext -a -t httpd_sys_rw_content_t "/var/lib/php/tmp_uploads(/.
 
 sudo restorecon -Rv /var/www/enterprise-hrms /var/lib/php/tmp_uploads
 
-# Verify SELinux read/write labels show `httpd_sys_rw_content_t`
+# Verify SELinux read/write labels show httpd_sys_rw_content_t
 ls -Zd /var/www/enterprise-hrms/storage /var/www/enterprise-hrms/bootstrap/cache /var/lib/php/tmp_uploads
 
 # 6. Allow PHP-FPM outbound DB (127.0.0.1:3306), SMTP, and OAuth connections
@@ -666,6 +711,12 @@ sudo setsebool -P httpd_can_sendmail 1
 ### Option B: Ubuntu LTS (22.04 / 24.04) & Debian (`www-data` user)
 
 ```bash
+sudo sed -i 's/^pm.max_children = .*/pm.max_children = 16/' /etc/php/8.3/fpm/pool.d/www.conf
+sudo sed -i 's/^pm.start_servers = .*/pm.start_servers = 4/' /etc/php/8.3/fpm/pool.d/www.conf
+sudo sed -i 's/^pm.min_spare_servers = .*/pm.min_spare_servers = 3/' /etc/php/8.3/fpm/pool.d/www.conf
+sudo sed -i 's/^pm.max_spare_servers = .*/pm.max_spare_servers = 8/' /etc/php/8.3/fpm/pool.d/www.conf
+grep -q '^pm.max_requests' /etc/php/8.3/fpm/pool.d/www.conf || echo 'pm.max_requests = 500' | sudo tee -a /etc/php/8.3/fpm/pool.d/www.conf
+
 sudo chown -R www-data:www-data /var/www/enterprise-hrms
 [ -L /var/www/enterprise-hrms/public/storage ] && sudo chown -h www-data:www-data /var/www/enterprise-hrms/public/storage
 
@@ -681,7 +732,9 @@ sudo chmod -R 775 /var/www/enterprise-hrms/storage /var/www/enterprise-hrms/boot
 
 ---
 
-## 9. PHP Runtime Configuration
+## 9. PHP Runtime & OPcache Configuration
+
+> **OPcache Reminder:** Setting `opcache.validate_timestamps = 0` eliminates filesystem stat calls on every request for maximum Laravel speed in production. Always run `sudo systemctl reload php-fpm` (or `restart php-fpm`) after every `git pull` deploy so PHP picks up updated code.
 
 ### Option A: AlmaLinux 9 / Rocky Linux 9 / RHEL 9
 
@@ -695,6 +748,13 @@ post_max_size = 70M
 memory_limit = 256M
 max_execution_time = 120
 date.timezone = UTC
+
+opcache.enable = 1
+opcache.memory_consumption = 192
+opcache.interned_strings_buffer = 16
+opcache.max_accelerated_files = 20000
+opcache.validate_timestamps = 0
+opcache.revalidate_freq = 0
 EOF
 
 sudo systemctl restart php-fpm nginx
@@ -714,6 +774,13 @@ post_max_size = 70M
 memory_limit = 256M
 max_execution_time = 120
 date.timezone = UTC
+
+opcache.enable = 1
+opcache.memory_consumption = 192
+opcache.interned_strings_buffer = 16
+opcache.max_accelerated_files = 20000
+opcache.validate_timestamps = 0
+opcache.revalidate_freq = 0
 EOF
 
 sudo ln -sf /etc/php/8.3/fpm/conf.d/99-enterprise-hrms.ini /etc/php/8.3/cli/conf.d/99-enterprise-hrms.ini
@@ -789,12 +856,12 @@ Set `server_name` to match your exact domain type:
 - **Nested Subdomain:** `server_name hrms.app.example.com;`
 - **Root Domain:** `server_name hrms.com www.hrms.com;` _(include `www.hrms.com` only if its DNS record resolves to this server)_
 
-> **IPv4-Only VM Note:** If IPv6 is disabled on your kernel, remove `listen [::]:80;` (and `listen [::]:443 ssl;`), otherwise `nginx -t` fails with `Address family not supported by protocol`.
+> **IPv4-Only GCP VPC Note:** Default GCP VPC subnets are IPv4-only, so `listen [::]:80;` is commented out below. Only uncomment it if you explicitly enabled IPv6 on your server/VPC, otherwise `nginx -t` fails with `Address family not supported by protocol`.
 
 ```nginx
 server {
     listen 80;
-    listen [::]:80;
+    # listen [::]:80;  # Uncomment ONLY if IPv6 is enabled on your VM/VPC
 
     # Replace with your exact domain(s):
     server_name hrms.example.com;
@@ -804,10 +871,23 @@ server {
 
     client_max_body_size 70M;
 
+    # Gzip compression (cuts cloud egress bandwidth & accelerates Inertia/Vue JSON/JS payloads)
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml image/svg+xml;
+
     # Security Headers
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # Long-term immutable browser caching for hashed Vite build assets
+    location ^~ /build/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        access_log off;
+    }
 
     # Allow Let's Encrypt HTTP-01 challenge
     location ^~ /.well-known/acme-challenge/ {
@@ -851,16 +931,20 @@ server {
 
 ### 11.3 Enable Virtual Host, Open OS Firewall Ports & Reload Nginx
 
+> **GCP Rocky Linux Note:** GCP's Rocky Linux 9 image often ships with `firewalld` disabled because GCP VPC Firewall controls ingress. The `if` check safely adds rules only if `firewalld` is running.
+
 ```bash
 # Ubuntu / Debian only: symlink sites-available -> sites-enabled and remove default
 # sudo ln -sf /etc/nginx/sites-available/enterprise-hrms /etc/nginx/sites-enabled/enterprise-hrms
 # sudo rm -f /etc/nginx/sites-enabled/default
 
-# Open HTTP & HTTPS in OS Firewall
+# Open HTTP & HTTPS in OS Firewall (only if firewalld is active)
 # AlmaLinux 9 / Rocky Linux 9 / RHEL 9 (firewalld):
-sudo firewall-cmd --permanent --add-service=http
-sudo firewall-cmd --permanent --add-service=https
-sudo firewall-cmd --reload
+if systemctl is-active --quiet firewalld; then
+  sudo firewall-cmd --permanent --add-service=http
+  sudo firewall-cmd --permanent --add-service=https
+  sudo firewall-cmd --reload
+fi
 
 # Ubuntu LTS / Debian (UFW):
 # sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw --force enable
@@ -905,14 +989,14 @@ sudo nginx -t && sudo systemctl reload nginx
 
 #### Root Domain Canonical `www` Redirect (When Using Both `hrms.com` and `www.hrms.com`)
 
-Because `APP_URL` and SSO callback URIs match one exact origin (e.g., `https://hrms.com`), redirect `https://www.hrms.com` to `https://hrms.com` so users and `window.location.origin` in **Site Settings → Google & Microsoft SSO** never hit the wrong host.
+Because `APP_URL` and SSO callback URIs match one exact origin (e.g., `https://hrms.com`), redirect `https://www.hrms.com` to `https://hrms.com` so users and `window.location.origin` in **Site Settings -> Google & Microsoft SSO** never hit the wrong host.
 
 After Certbot writes the `443 ssl` block into `/etc/nginx/conf.d/enterprise-hrms.conf`, keep `server_name hrms.com;` on your main Laravel `443 ssl` block and add this redirect block referencing the same certificate paths Certbot created:
 
 ```nginx
 server {
     listen 443 ssl;
-    listen [::]:443 ssl; # Delete if IPv6 is disabled
+    # listen [::]:443 ssl;  # Uncomment ONLY if IPv6 is enabled
     server_name [www.hrms.com](https://www.hrms.com);
 
     ssl_certificate /etc/letsencrypt/live/[hrms.com/fullchain.pem](https://hrms.com/fullchain.pem);
@@ -940,19 +1024,19 @@ sudo openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
 sudo chmod 600 /etc/nginx/ssl/enterprise_hrms.key
 ```
 
-Complete self-signed Nginx configuration (remove `[::]` lines if IPv6 is disabled):
+Complete self-signed Nginx configuration (uncomment `[::]` lines only if IPv6 is enabled):
 
 ```nginx
 server {
     listen 80 default_server;
-    listen [::]:80 default_server;
+    # listen [::]:80 default_server;
     server_name _;
     return 301 https://$host$request_uri;
 }
 
 server {
     listen 443 ssl default_server;
-    listen [::]:443 ssl default_server;
+    # listen [::]:443 ssl default_server;
     server_name _;
     root /var/www/enterprise-hrms/public;
     index index.php index.html;
@@ -964,9 +1048,20 @@ server {
 
     client_max_body_size 70M;
 
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml image/svg+xml;
+
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location ^~ /build/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        access_log off;
+    }
 
     location / {
         try_files $uri $uri/ /index.php?$query_string;
@@ -1040,12 +1135,12 @@ Your exact OAuth2/OIDC callback URLs are:
 _(Replace `hrms.example.com` with `hrms.com` or `hrms.app.example.com` as appropriate.)_
 
 1. **Google Workspace (Google Cloud Console):**
-    - Go to **APIs & Services → OAuth consent screen**, choose **Internal** (restricts login strictly to active accounts in your Google Workspace Admin Console).
-    - Go to **Credentials → Create Credentials → OAuth client ID → Web application**.
+    - Go to **APIs & Services -> OAuth consent screen**, choose **Internal** (restricts login strictly to active accounts in your Google Workspace Admin Console).
+    - Go to **Credentials -> Create Credentials -> OAuth client ID -> Web application**.
     - Under **Authorized redirect URIs**, paste `https://<your-domain>/auth/sso/google/callback`.
     - Copy **Client ID** and **Client Secret**.
 2. **Microsoft 365 (Microsoft Entra Admin Center):**
-    - Go to **Identity → Applications → App registrations → New registration**.
+    - Go to **Identity -> Applications -> App registrations -> New registration**.
     - Select **Accounts in this organizational directory only (Single tenant)**.
     - Under **Redirect URI (Web)**, paste `https://<your-domain>/auth/sso/microsoft/callback`.
     - Copy **Application (client) ID** and **Directory (tenant) ID**, and generate a client secret under **Certificates & secrets**.
@@ -1075,7 +1170,7 @@ After updating `bootstrap/app.php`, rebuild config/route caches as `nginx` (`www
 
 ---
 
-## 14. Queue Worker (`systemd`), Scheduler (`cron`) & Nightly GCS Database Backups
+## 14. Queue Worker (`systemd`), Scheduler (`cron`) & Nightly GCS Backups
 
 ### 14.1 Configure Laravel Queue Worker Service (`/etc/systemd/system/hrms-worker.service`)
 
@@ -1114,9 +1209,9 @@ echo "* * * * * nginx cd /var/www/enterprise-hrms && /usr/bin/php artisan schedu
 sudo chmod 644 /etc/cron.d/enterprise-hrms
 ```
 
-### 14.3 _(GCP)_ Automated Nightly `mysqldump` → Cloud Storage Backup Cron
+### 14.3 _(GCP)_ Automated Nightly `mysqldump` & Uploaded Files -> Cloud Storage Backup Cron
 
-Store DB credentials in `/root/.my.cnf` (mode `600`) so passwords never appear inside cron definitions or process lists, and use a dedicated script so cron `%` escaping and empty pipe uploads cannot happen.
+Store DB credentials in `/root/.my.cnf` (mode `600`) so passwords never appear inside cron definitions or process lists. This script backs up **both** a transaction-consistent `mysqldump` AND your uploaded branding/avatars/documents (`storage/app`) to your private GCS bucket.
 
 ```bash
 # 1. Create restricted MySQL option file for backups (replace CHANGE_THIS_STRONG_PASSWORD)
@@ -1140,21 +1235,26 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/
 BUCKET_NAME="your-company-hrms-db-backups-2026"
 DB_NAME="enterprise_hrms"
 TIMESTAMP="$(date -u +%F_%H%M)"
-TMP_FILE="$(mktemp /tmp/${DB_NAME}_${TIMESTAMP}_XXXXXX.sql.gz)"
+TMP_DB="$(mktemp /tmp/${DB_NAME}_${TIMESTAMP}_XXXXXX.sql.gz)"
+TMP_FILES="$(mktemp /tmp/hrms_storage_${TIMESTAMP}_XXXXXX.tar.gz)"
 
-trap 'rm -f "$TMP_FILE"' EXIT
+trap 'rm -f "$TMP_DB" "$TMP_FILES"' EXIT
 
 mysqldump --defaults-extra-file=/root/.my.cnf \
   --single-transaction --quick --routines --triggers "$DB_NAME" \
-  | gzip -9 > "$TMP_FILE"
+  | gzip -9 > "$TMP_DB"
 
-test -s "$TMP_FILE"
+tar -czf "$TMP_FILES" -C /var/www/enterprise-hrms/storage app
 
-gcloud storage cp "$TMP_FILE" "gs://${BUCKET_NAME}/db/${DB_NAME}_${TIMESTAMP}.sql.gz"
+test -s "$TMP_DB"
+test -s "$TMP_FILES"
+
+gcloud storage cp "$TMP_DB" "gs://${BUCKET_NAME}/db/${DB_NAME}_${TIMESTAMP}.sql.gz"
+gcloud storage cp "$TMP_FILES" "gs://${BUCKET_NAME}/files/hrms_storage_${TIMESTAMP}.tar.gz"
 EOF
 sudo chmod 700 /usr/local/sbin/hrms-db-backup.sh
 
-# 4. Run once manually to prove dump + IAM + storage-rw scope work end-to-end
+# 4. Run once manually to prove dump + files + IAM + storage-rw scope work end-to-end
 sudo /usr/local/sbin/hrms-db-backup.sh
 
 # 5. Schedule nightly at 04:30 UTC (30 minutes before the 05:00 UTC disk snapshot)
@@ -1180,7 +1280,9 @@ curl -I [http://hrms.example.com](http://hrms.example.com)
 curl -I [https://hrms.example.com/login](https://hrms.example.com/login)
 # (For Section 12 Option B self-signed LAN SSL only, use: curl -Ik https://<YOUR_SERVER_IP>/login)
 
-# 3. Check latest Laravel logs for any errors
+# 3. Verify memory, swap, services & latest Laravel logs for any errors
+free -h
+sudo systemctl is-active mariadb php-fpm nginx hrms-worker.service
 sudo tail -n 30 /var/www/enterprise-hrms/storage/logs/laravel.log
 ```
 
@@ -1191,24 +1293,27 @@ sudo tail -n 30 /var/www/enterprise-hrms/storage/logs/laravel.log
 1. Open `https://<your-domain>/login` in your browser and confirm the padlock icon shows a valid certificate.
 2. Sign in with `admin@noorstaffing.com` / `Admin@12345!`, **immediately change the default password**, and enroll TOTP MFA at `/auth/mfa/setup`.
 3. Verify **Site Settings** (`/administration/settings`), **Organization & Entities** (`/organization`), and **Employees, Docs & Banking** (`/employees`).
-4. Test **SSO Save & Login** (or verify dummy save/refresh/remove in **Site Settings → Google & Microsoft SSO** before entering live credentials).
+4. If migrating existing company data, restore your full `.zip` backup (with attachments) under **Site Settings -> Backup & Restore** and verify branding logos and avatars render cleanly.
+5. Test **SSO Save & Login** (or verify dummy save/refresh/remove in **Site Settings -> Google & Microsoft SSO** before entering live credentials).
 
-### 15.3 GCP Monitoring, Billing Guardrails & Restore Test
+### 15.3 GCP Monitoring, Billing Guardrails, CUD Savings & Restore Test
 
-- **Billing Budget Alert:** In Google Cloud Console → **Billing → Cost management → Budgets & alerts**, create a monthly budget (e.g., `$100` for Phase 1) with email thresholds at `50%`, `80%`, and `100%` to catch unexpected egress spikes early.
-- **Uptime Check & Alert:** In **Monitoring → Uptime checks**, click **Create Uptime Check**, target `https://<your-domain>/login`, attach an email/Slack alerting policy, click **Test**, and click **Create**.
+- **Billing Budget Alert:** In Google Cloud Console -> **Billing -> Cost management -> Budgets & alerts**, create a monthly budget (**`$40`** for Phase 1A Lean `e2-medium`, or **`$100`** for Phase 1B `e2-standard-2`) with email thresholds at `50%`, `80%`, and `100%` to catch unexpected egress spikes early.
+- **1-Year Committed Use Discount (CUD):** After 2 weeks of live operation confirming CPU and RAM headroom, purchase a **1-Year Resource-based CUD** (up to 37% off compute) to reduce `e2-medium` total cost from `~$33.41/mo` to **`~$24.36/mo`**.
+- **Uptime Check & Alert:** In **Monitoring -> Uptime checks**, click **Create Uptime Check**, target `https://<your-domain>/login`, attach an email/Slack alerting policy, click **Test**, and click **Create**.
 - **One-Time Snapshot & DB Restore Test (Run in Cloud Shell before onboarding users):**
 
-    ```bash
-    gcloud compute snapshots create hrms-test-snap \
-      --source-disk=hrms-prod-vm \
-      --source-disk-zone=us-east1-b \
-      --storage-location=us-east1
+```bash
+gcloud compute snapshots create hrms-test-snap \
+  --source-disk=hrms-prod-vm \
+  --source-disk-zone=us-east1-b \
+  --storage-location=us-east1
 
-    gcloud storage ls "gs://your-company-hrms-db-backups-2026/db/"
-    ```
+gcloud storage ls "gs://your-company-hrms-db-backups-2026/db/"
+gcloud storage ls "gs://your-company-hrms-db-backups-2026/files/"
+```
 
-    Download one `.sql.gz` file and test restoring it into a temporary database (`enterprise_hrms_restore_test`), verify row counts, then drop the temporary database.
+Download one `.sql.gz` file and test restoring it into a temporary database (`enterprise_hrms_restore_test`), verify row counts, then drop the temporary database.
 
 ### 15.4 _(Optional)_ Wiping Transactional Data Safely
 
@@ -1249,6 +1354,7 @@ sudo npm run build
 
 # 4. Restore ownership, safe modes & execute bits (before running artisan as nginx)
 sudo chown -R nginx:nginx /var/www/enterprise-hrms
+[ -L /var/www/enterprise-hrms/public/storage ] && sudo chown -h nginx:nginx /var/www/enterprise-hrms/public/storage
 sudo find /var/www/enterprise-hrms -type d -exec chmod 755 {} +
 sudo find /var/www/enterprise-hrms -type f -exec chmod 644 {} +
 sudo chmod +x /var/www/enterprise-hrms/artisan
@@ -1259,9 +1365,10 @@ sudo chmod 640 /var/www/enterprise-hrms/.env
 sudo chmod -R 775 /var/www/enterprise-hrms/storage /var/www/enterprise-hrms/bootstrap/cache
 sudo restorecon -Rv /var/www/enterprise-hrms
 
-# 5. Run migrations & rebuild caches as the nginx user, then restart/reload services
+# 5. Run migrations & rebuild caches as the nginx user, then restart/reload services (flushes OPcache)
 [ -L /var/www/enterprise-hrms/public/storage ] || sudo -u nginx php artisan storage:link
 sudo -u nginx php artisan migrate --force
+sudo -u nginx php artisan optimize:clear
 sudo -u nginx php artisan config:cache
 sudo -u nginx php artisan route:cache
 sudo -u nginx php artisan view:cache
@@ -1271,26 +1378,27 @@ sudo systemctl reload nginx
 
 _(On Ubuntu/Debian, replace `nginx` with `www-data`, omit `restorecon`, and restart `php8.3-fpm` instead of `php-fpm`.)_
 
-### 16.2 Scaling Path (200 → 1,000 Users)
+### 16.2 Scaling Path (200 -> 1,000 Users)
 
 When sustained CPU exceeds 70% or RAM approaches 80%, scale in this order:
 
-1. **Vertical Resize:** Stop the VM in GCP, change machine type from `e2-standard-2` → `e2-standard-4` (keeps the same static IP and boot disk), and start it back up.
+1. **Vertical Resize:** Stop the VM in GCP, change machine type (`e2-medium` -> `e2-standard-2` -> `e2-standard-4`, keeping the same static IP and boot disk), raise `innodb_buffer_pool_size` and `pm.max_children` to match, and start it back up.
 2. **Offload Employee Documents:** Move `storage/app/private/documents` to a dedicated private Google Cloud Storage bucket (reduces boot disk pressure and backup size).
 3. **Managed Database:** Migrate MariaDB to **Cloud SQL for MySQL** with automated daily backups and point-in-time recovery.
 4. **Optional Edge CDN:** Place Cloudflare in front of your domain to absorb static asset egress across Colombia, Peru, India, Bangladesh, and the Philippines (remember **Section 13.3** trusted proxies).
 
 ### 16.3 Quick Troubleshooting Reference
 
-- **Certbot fails with `Timeout during connect (likely firewall problem)`:** Confirm TCP ports `80` and `443` are open in BOTH the OS firewall (`firewalld`/`ufw`) AND Google Cloud VPC firewall (`hrms-allow-web` + VM tags `http-server,https-server`). Verify `dig +short <domain> A` matches your `$STATIC_IP` and `dig +short <domain> AAAA` is empty if not serving IPv6.
+- **Certbot fails with `Timeout during connect (likely firewall problem)`:** Confirm TCP ports `80` and `443` are open in BOTH the OS firewall (`firewalld`/`ufw`, if active) AND Google Cloud VPC firewall (`hrms-allow-web` + VM tags `http-server,https-server`). Verify `dig +short <domain> A` matches your `$STATIC_IP` and `dig +short <domain> AAAA` is empty if not serving IPv6.
 - **Certbot fails behind Cloudflare:** Temporarily switch the DNS record in Cloudflare from **Proxied (Orange Cloud)** to **DNS only (Gray Cloud)**, re-run `sudo certbot --nginx ...`, then switch back to **Proxied** with SSL/TLS mode set to **Full (strict)** and configure trusted proxies (**Section 13.3**).
-- **Switching Domains Later (e.g., `hrms.example.com` → `hrms.com`):**
+- **Switching Domains Later (e.g., `hrms.example.com` -> `hrms.com`):**
     1. Point the new domain's DNS `A` record to `$STATIC_IP` (and remove stale `AAAA` records).
-    2. Update `server_name` in `/etc/nginx/conf.d/enterprise-hrms.conf` (and configure the canonical `www` → apex redirect if using a root domain).
+    2. Update `server_name` in `/etc/nginx/conf.d/enterprise-hrms.conf` (and configure the canonical `www` -> apex redirect if using a root domain).
     3. Run `sudo certbot --nginx -d hrms.com -d www.hrms.com --redirect` (include `www` only if its DNS resolves to this server).
     4. Update `APP_URL=https://hrms.com` in `.env`, preserve `640` permissions and `nginx` ownership, then run `sudo -u nginx php artisan optimize:clear && sudo -u nginx php artisan config:cache`.
     5. Restart `php-fpm` and `hrms-worker.service`, and reload `nginx`.
     6. Update redirect URIs in Google Cloud Console and Microsoft Entra Admin Center; clear browser cookies if users hit `419 Page Expired`.
+- **Updated PHP code not appearing after `git pull`:** Because `opcache.validate_timestamps = 0` is enabled for production performance, always run `sudo systemctl reload php-fpm` (or `restart php-fpm`) after deploying code updates.
 - **GCS backup script fails with `Insufficient Permission` / `403`:** Confirm the VM includes the `storage-rw` OAuth scope (or `cloud-platform`) and its attached service account holds `roles/storage.objectAdmin` on `gs://${BUCKET_NAME}` (**Section 3.5**).
 - **Locked out of SSH after deleting `default-allow-ssh`:** Verify your Google account has `roles/iap.tunnelResourceAccessor`, the VM carries tag `hrms-iap-ssh`, and connect with `gcloud compute ssh hrms-prod-vm --zone=us-east1-b --tunnel-through-iap`.
 - **`502 Bad Gateway` from Nginx:** Check `sudo systemctl status php-fpm` and verify `listen.acl_users` includes `nginx` in `/etc/php-fpm.d/www.conf` on RHEL/Rocky 9, or verify `/run/php/php8.3-fpm.sock` matches your installed PHP version on Ubuntu/Debian.
@@ -1298,21 +1406,21 @@ When sustained CPU exceeds 70% or RAM approaches 80%, scale in this order:
 - **`Permission denied` on `storage/logs/laravel.log`, `artisan`, or `vite`:** Re-apply ownership (`chown -R nginx:nginx` / `www-data:www-data`), restore `+x` on `artisan`, `vendor/bin/*`, and `node_modules/.bin/*`, and run `restorecon -Rv /var/www/enterprise-hrms` on RHEL/Rocky 9.
 - **HTTP 500 on First Load (`No application encryption key has been specified`):** Ensure `APP_KEY=` exists in `.env`, run `sudo -u nginx php artisan key:generate --force`, rebuild `sudo -u nginx php artisan config:cache`, and reload `php-fpm`.
 - **HTTP 500 on Session Initialization (`SessionManager->createDatabaseDriver()`):** Confirm `sudo setsebool -P httpd_can_network_connect_db 1` is active on RHEL/Rocky Linux and the `sessions` table exists in `enterprise_hrms`.
-- **Migration Error `1067 Invalid default value` on MariaDB 10.5:** Add `explicit_defaults_for_timestamp = 1` under `[mysqld]` in `/etc/my.cnf.d/mariadb-server.cnf` and restart `mariadb`. **WARNING:** Run `php artisan migrate:fresh --seed --force` **ONLY on a brand-new, empty database with NO real data**—`migrate:fresh` drops every table and permanently destroys all data.
+- **Migration Error `1067 Invalid default value` on MariaDB 10.5:** Confirm `explicit_defaults_for_timestamp = 1` is set under `[mysqld]` in `/etc/my.cnf.d/99-hrms-tuning.cnf` and restart `mariadb`. **WARNING:** Run `php artisan migrate:fresh --seed --force` **ONLY on a brand-new, empty database with NO real data**—`migrate:fresh` drops every table and permanently destroys all data.
 - **File Upload Error Code `6` (`UPLOAD_ERR_NO_TMP_DIR`):** Confirm `upload_tmp_dir = /var/lib/php/tmp_uploads` is set in `/etc/php.d/99-enterprise-hrms.ini`, owned by `nginx:nginx` with mode `1777` and SELinux type `httpd_sys_rw_content_t`, and `/etc/php-fpm.d/www.conf` uses `user = nginx` and `group = nginx`.
 - **`419 Page Expired` or SSO `redirect_uri_mismatch`:** Verify `APP_URL=https://<YOUR_DOMAIN>` and `SESSION_SECURE_COOKIE=true` in `.env`, rebuild config cache as `nginx`, confirm trusted proxies are configured in `bootstrap/app.php` if behind Cloudflare/GCP Load Balancer, and access the app strictly over `https://`.
 - **Logo or Avatars Missing After Fresh Clone or Backup Restore (`/storage/branding/...` returns 404):** `public/storage` is excluded from Git and must be linked once per environment (or rebuilt if stale after restoring a full `.zip` backup with attachments):
-  - **Windows XAMPP (Git Bash):**
-    ```bash
-    cd /c/xampp/htdocs/enterprise-hrms && rm -rf public/storage && php artisan storage:link
-    ```
-    If Windows reports a symlink privilege error (`code 1314`), create a native junction instead:
-    ```bash
-    cmd //c 'mklink /J "C:\xampp\htdocs\enterprise-hrms\public\storage" "C:\xampp\htdocs\enterprise-hrms\storage\app\public"'
-    ```
-    Then restart `php artisan serve` (`Ctrl + C` -> `php artisan serve`) and hard-refresh the browser (`Ctrl + F5`).
-  - **Linux Production (Rocky Linux / AlmaLinux / RHEL 9):**
-    ```bash
-    cd /var/www/enterprise-hrms && sudo rm -rf public/storage && sudo -u nginx php artisan storage:link && sudo chown -h nginx:nginx public/storage && sudo restorecon -Rv /var/www/enterprise-hrms/public/storage /var/www/enterprise-hrms/storage
-    ```
-    _(On Ubuntu/Debian, replace `nginx` with `www-data` and omit `restorecon`.)_
+    - **Windows XAMPP (Git Bash):**
+        ```bash
+        cd /c/xampp/htdocs/enterprise-hrms && rm -rf public/storage && php artisan storage:link
+        ```
+        If Windows reports a symlink privilege error (`code 1314`), create a native junction instead:
+        ```bash
+        cmd //c 'mklink /J "C:\xampp\htdocs\enterprise-hrms\public\storage" "C:\xampp\htdocs\enterprise-hrms\storage\app\public"'
+        ```
+        Then restart `php artisan serve` (`Ctrl + C` -> `php artisan serve`) and hard-refresh the browser (`Ctrl + F5`).
+    - **Linux Production (Rocky Linux / AlmaLinux / RHEL 9):**
+        ```bash
+        cd /var/www/enterprise-hrms && sudo rm -rf public/storage && sudo -u nginx php artisan storage:link && sudo chown -h nginx:nginx public/storage && sudo restorecon -Rv /var/www/enterprise-hrms/public/storage /var/www/enterprise-hrms/storage
+        ```
+        _(On Ubuntu/Debian, replace `nginx` with `www-data` and omit `restorecon`.)_
