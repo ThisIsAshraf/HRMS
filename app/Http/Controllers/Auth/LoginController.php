@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Auth;
 
 use App\Domains\Administration\Services\SecurityAuditService;
-use App\Domains\EmployeeCore\Services\EmployeeAccountProvisioningService;
 use App\Domains\Identity\Models\User;
 use App\Domains\Identity\Services\PortablePasswordService;
+use App\Domains\Identity\Services\SignInPolicyService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,8 +22,8 @@ class LoginController extends Controller
 {
     public function __construct(
         private readonly SecurityAuditService $securityAudit,
-        private readonly EmployeeAccountProvisioningService $accountProvisioning,
         private readonly PortablePasswordService $portablePasswords,
+        private readonly SignInPolicyService $signInPolicy,
     ) {}
 
     public function create(): Response
@@ -33,11 +33,19 @@ class LoginController extends Controller
                 'google' => filled(config('services.google.client_id')),
                 'microsoft' => filled(config('services.microsoft.client_id')),
             ],
+            'passwordLoginEnabled' => $this->signInPolicy->isPasswordLoginEnabled(),
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
+        if (! $this->signInPolicy->isPasswordLoginEnabled()) {
+            $email = Str::lower(trim((string) $request->input('email', '')));
+            $this->securityAudit->recordLoginAttempt(null, $email !== '' ? $email : null, 'password', 'blocked', 'password_login_disabled');
+
+            return redirect()->route('login')->with('error', 'Password sign-in is disabled. Use your organization SSO.');
+        }
+
         $credentials = $request->validate([
             'email' => ['required', 'string', 'email'],
             'password' => ['required', 'string'],
@@ -45,7 +53,7 @@ class LoginController extends Controller
         ]);
 
         $email = Str::lower(trim($credentials['email']));
-        $throttleKey = Str::transliterate($email . '|' . $request->ip());
+        $throttleKey = Str::transliterate($email.'|'.$request->ip());
 
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             $seconds = RateLimiter::availableIn($throttleKey);
@@ -57,18 +65,9 @@ class LoginController extends Controller
         }
 
         /** @var User|null $user */
-        $user = User::withTrashed()->whereRaw('LOWER(TRIM(email)) = ?', [$email])->first();
+        $user = User::query()->whereRaw('LOWER(TRIM(email)) = ?', [$email])->first();
 
-        if ($user !== null && $user->trashed() && $email === 'admin@noorstaffing.com') {
-            $user->restore();
-            $user->update(['is_active' => true]);
-        }
-
-        if ($user === null) {
-            $user = $this->accountProvisioning->provisionByLoginEmailIfMissing($email);
-        }
-
-        if (! $user || $user->trashed() || ! $user->is_active) {
+        if (! $user || ! $user->is_active) {
             RateLimiter::hit($throttleKey);
             $this->securityAudit->recordLoginAttempt($user?->id, $email, 'password', 'failed', 'invalid_or_inactive');
 
@@ -84,6 +83,15 @@ class LoginController extends Controller
 
             throw ValidationException::withMessages([
                 'email' => 'These credentials do not match an active account.',
+            ]);
+        }
+
+        if (! $this->signInPolicy->userAllowsPasswordLogin($user)) {
+            RateLimiter::hit($throttleKey);
+            $this->securityAudit->recordLoginAttempt($user->id, $email, 'password', 'blocked', 'sso_only');
+
+            throw ValidationException::withMessages([
+                'email' => 'This account must sign in with SSO.',
             ]);
         }
 

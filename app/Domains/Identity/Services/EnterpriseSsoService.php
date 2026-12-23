@@ -19,6 +19,7 @@ class EnterpriseSsoService
 {
     public function __construct(
         private readonly SystemSettingsService $settingsService,
+        private readonly SignInPolicyService $signInPolicy,
     ) {}
 
     public function getActiveProvider(string $providerKey): ?object
@@ -216,6 +217,10 @@ class EnterpriseSsoService
         if ($user !== null) {
             if (! $user->is_active) {
                 throw new RuntimeException('Your HRMS account is disabled. Please contact your Global Administrator.');
+            }
+
+            if (! $this->signInPolicy->userAllowsSsoLogin($user)) {
+                throw new RuntimeException('This account is restricted to password sign-in. Please sign in with your email and password.');
             }
 
             $this->syncIdentity($user, $providerKey, $profile);
