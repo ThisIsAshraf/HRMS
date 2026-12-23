@@ -386,6 +386,7 @@ mkdir -p storage/app/avatars storage/app/private/documents storage/app/public \
          storage/framework/cache storage/framework/sessions storage/framework/views \
          storage/logs bootstrap/cache
 
+rm -rf public/storage
 php artisan storage:link
 ```
 
@@ -998,6 +999,7 @@ sudo chmod -R 775 /var/www/enterprise-hrms/storage /var/www/enterprise-hrms/boot
 sudo restorecon -Rv /var/www/enterprise-hrms
 
 # 5. Run migrations & rebuild caches as the nginx user, then restart/reload services
+[ -L /var/www/enterprise-hrms/public/storage ] || sudo -u nginx php artisan storage:link
 sudo -u nginx php artisan migrate --force
 sudo -u nginx php artisan config:cache
 sudo -u nginx php artisan route:cache
@@ -1027,3 +1029,18 @@ _(On Ubuntu/Debian, replace `nginx` with `www-data`, omit `restorecon`, and rest
 - **Migration Error `1067 Invalid default value` on MariaDB 10.5:** Add `explicit_defaults_for_timestamp = 1` under `[mysqld]` in `/etc/my.cnf.d/mariadb-server.cnf` and restart `mariadb`. **WARNING:** Run `php artisan migrate:fresh --seed --force` **ONLY on a brand-new, empty database with NO real data**—`migrate:fresh` drops every table and permanently destroys all data.
 - **File Upload Error Code `6` (`UPLOAD_ERR_NO_TMP_DIR`):** Confirm `upload_tmp_dir = /var/lib/php/tmp_uploads` is set in `/etc/php.d/99-enterprise-hrms.ini`, owned by `nginx:nginx` with mode `1777` and SELinux type `httpd_sys_rw_content_t`, and `/etc/php-fpm.d/www.conf` uses `user = nginx` and `group = nginx`.
 - **`419 Page Expired` or SSO `redirect_uri_mismatch`:** Verify `APP_URL=https://<YOUR_DOMAIN>` and `SESSION_SECURE_COOKIE=true` in `.env`, rebuild config cache as `nginx`, confirm trusted proxies are configured in `bootstrap/app.php` if behind Cloudflare/GCP Load Balancer, and access the app strictly over `https://`.
+- **Logo or Avatars Missing After Fresh Clone or Backup Restore (`/storage/branding/...` returns 404):** `public/storage` is excluded from Git and must be linked once per environment (or rebuilt if stale after restoring a full `.zip` backup with attachments):
+  - **Windows XAMPP (Git Bash):**
+    ```bash
+    cd /c/xampp/htdocs/enterprise-hrms && rm -rf public/storage && php artisan storage:link
+    ```
+    If Windows reports a symlink privilege error (`code 1314`), create a native junction instead:
+    ```bash
+    cmd //c 'mklink /J "C:\xampp\htdocs\enterprise-hrms\public\storage" "C:\xampp\htdocs\enterprise-hrms\storage\app\public"'
+    ```
+    Then restart `php artisan serve` (`Ctrl + C` -> `php artisan serve`) and hard-refresh the browser (`Ctrl + F5`).
+  - **Linux Production (Rocky Linux / AlmaLinux / RHEL 9):**
+    ```bash
+    cd /var/www/enterprise-hrms && sudo rm -rf public/storage && sudo -u nginx php artisan storage:link && sudo chown -h nginx:nginx public/storage && sudo restorecon -Rv /var/www/enterprise-hrms/public/storage /var/www/enterprise-hrms/storage
+    ```
+    _(On Ubuntu/Debian, replace `nginx` with `www-data` and omit `restorecon`.)_

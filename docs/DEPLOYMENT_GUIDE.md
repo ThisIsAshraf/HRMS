@@ -310,6 +310,7 @@ mkdir -p storage/app/avatars storage/app/private/documents storage/app/public \
          storage/framework/cache storage/framework/sessions storage/framework/views \
          storage/logs bootstrap/cache
 
+rm -rf public/storage
 php artisan storage:link
 ```
 
@@ -656,3 +657,18 @@ _(On Ubuntu/Debian, replace `nginx:nginx` with `www-data:www-data`, omit `restor
 - **Migration Error `1067 Invalid default value` on MariaDB 10.5:** Add `explicit_defaults_for_timestamp = 1` under `[mysqld]` in `/etc/my.cnf.d/mariadb-server.cnf`, restart `mariadb`, and re-run `php artisan migrate:fresh --seed --force`.
 - **File Upload Error Code `6` (`UPLOAD_ERR_NO_TMP_DIR`):** Confirm `upload_tmp_dir = /var/lib/php/tmp_uploads` is set in `/etc/php.d/99-enterprise-hrms.ini`, `/var/lib/php/tmp_uploads` is owned by `nginx:nginx` with mode `1777` and SELinux type `httpd_sys_rw_content_t`, and `/etc/php-fpm.d/www.conf` uses `user = nginx` and `group = nginx`.
 - **419 Page Expired / Session Cookie Issues:** Verify `APP_URL=https://<YOUR_SERVER_IP_OR_DOMAIN>` and `SESSION_SECURE_COOKIE=true` are set in `.env`, run `php artisan config:cache`, and access the app via `https://`.
+- **Logo or Avatars Missing After Fresh Clone or Backup Restore (`/storage/branding/...` returns 404):** `public/storage` is excluded from Git and must be linked once per environment (or rebuilt if stale after restoring a full `.zip` backup with attachments):
+  - **Windows XAMPP (Git Bash):**
+    ```bash
+    cd /c/xampp/htdocs/enterprise-hrms && rm -rf public/storage && php artisan storage:link
+    ```
+    If Windows reports a symlink privilege error (`code 1314`), create a native junction instead:
+    ```bash
+    cmd //c 'mklink /J "C:\xampp\htdocs\enterprise-hrms\public\storage" "C:\xampp\htdocs\enterprise-hrms\storage\app\public"'
+    ```
+    Then restart `php artisan serve` (`Ctrl + C` -> `php artisan serve`) and hard-refresh the browser (`Ctrl + F5`).
+  - **Linux Production (Rocky Linux / AlmaLinux / RHEL 9):**
+    ```bash
+    cd /var/www/enterprise-hrms && sudo rm -rf public/storage && sudo -u nginx php artisan storage:link && sudo chown -h nginx:nginx public/storage && sudo restorecon -Rv /var/www/enterprise-hrms/public/storage /var/www/enterprise-hrms/storage
+    ```
+    _(On Ubuntu/Debian, replace `nginx` with `www-data` and omit `restorecon`.)_
