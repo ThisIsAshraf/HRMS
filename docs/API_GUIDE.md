@@ -1468,3 +1468,371 @@ Run these 6 requests in order using Postman's **Collection Runner**:
 - **Implement exponential backoff on `429` and `5xx`:** Respect the `Retry-After` HTTP response header on `429 Rate Limit Exceeded`.
 - **Use `Idempotency-Key` on every mutating `POST`:** Guarantees at-most-once execution across unstable networks.
 - **Monitor `api_clients` activity:** Periodically rotate `client_secret` keys and restrict `allowed_ips` to your integration servers' static IP addresses under **Site Settings → Integrations & API**.
+
+---
+
+## 8. Step-by-Step Postman Setup & Complete 40-Endpoint Live Testing Guide
+
+This section provides the exact step-by-step Postman setup and live testing order for all **40 active `/api/v1/*` routes** registered in `routes/api.php` (using Bearer Token or `X-API-Key` authentication managed in `/administration/settings?tab=api`).
+
+### 8.1 Step 1 — Create Two Test API Keys on Your Target Server
+
+1. Sign in as **Global Super Administrator** on your target server (`http://localhost:8000/administration/settings?tab=api` for local XAMPP, or `https://<SERVER_IP_OR_DOMAIN>/administration/settings?tab=api` for Linux).
+2. Create **Client #1 (`Postman Full Suite`)**:
+    - **Scopes:** Enter `*` (wildcard grants all scopes) — or select all 17 active scopes: `org:read`, `employees:read`, `employees:write`, `attendance:read`, `attendance:write`, `leave:read`, `leave:write`, `leave:approve`, `approvals:read`, `approvals:write`, `payroll:read`, `expenses:read`, `expenses:write`, `expenses:approve`, `recruitment:read`, `recruitment:write`, `reports:export`.
+    - **Legal Entity Scope:** Leave empty (All Entities).
+    - **IP Allowlist:** Leave empty.
+    - **Rate Limit:** `120` (or `300` if running the full Collection Runner back-to-back).
+    - Copy the generated `nsg_live_...` token immediately (hashed with SHA-256 at rest and shown only once).
+3. Create **Client #2 (`Postman Restricted Scope`)** for negative security tests:
+    - **Scopes:** Select **`org:read`** only.
+    - **Legal Entity Scope:** Select **`LE-NSG-US`** only.
+    - Copy this second `nsg_live_...` token.
+
+### 8.2 Step 2 — Extract Live Test IDs from the Target Database
+
+Run this read-only one-liner on your target server (replace `/var/www/enterprise-hrms` with `/c/xampp/htdocs/enterprise-hrms` on Windows XAMPP Git Bash) to print valid codes and UUIDs for your Postman environment:
+
+```bash
+cd /var/www/enterprise-hrms && php -r 'require "vendor/autoload.php"; $a=require "bootstrap/app.php"; $a->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); $db=Illuminate\Support\Facades\DB::class; $us=$db::table("legal_entities")->where("code","LE-NSG-US")->first(["id","code"])??$db::table("legal_entities")->orderBy("id")->first(["id","code"]); $emp=$db::table("employments")->whereNull("deleted_at")->orderBy("id")->first(["uuid","employee_number"]); echo json_encode(["legal_entity_code"=>$us->code??"LE-NSG-US","emp_number"=>$emp->employee_number??"","emp_uuid"=>$emp->uuid??"","branch_code"=>$db::table("branches")->where("legal_entity_id",$us->id??1)->whereNull("deleted_at")->value("code")??"","department_code"=>$db::table("departments")->where("legal_entity_id",$us->id??1)->whereNull("deleted_at")->value("code")??"","position_code"=>$db::table("job_positions")->where("legal_entity_id",$us->id??1)->whereNull("deleted_at")->value("code")??"","leave_type_code"=>$db::table("leave_types")->orderBy("id")->value("code")??"annual","payroll_run_uuid"=>$db::table("payroll_runs")->orderByDesc("id")->value("uuid")??"","job_opening_id"=>$db::table("job_openings")->orderByDesc("id")->value("id")??"","approval_uuid"=>$db::table("workflow_instances")->where("status","pending")->orderByDesc("id")->value("uuid")??""], JSON_PRETTY_PRINT)."\n";'
+```
+
+### 8.3 Step 3 — Configure Postman Environment & SSL Verification
+
+1. Open **Postman -> Environments -> `+`** and create **`Dev:HRMS`** (or `Prod:HRMS`).
+2. Add the variables below, verify every checkbox is enabled, and press **`Ctrl + S`**:
+
+| Variable            | Value to Set                    | Notes                                                                                                                                                                                                          |
+| :------------------ | :------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `base_url`          | `https://192.168.68.132/api/v1` | Use `http://localhost:8000/api/v1` for local XAMPP. **Use `https://` for Linux Nginx** (plain `http://` redirects `301` and strips the `Authorization` header). No trailing slash, no `GET` prefix, no spaces. |
+| `api_token`         | `nsg_live_...`                  | Client #1 (Full Scope) generated on this same server                                                                                                                                                           |
+| `restricted_token`  | `nsg_live_...`                  | Client #2 (`org:read` + `LE-NSG-US` only)                                                                                                                                                                      |
+| `admin_email`       | `admin@noorstaffing.com`        | Active login email for `/auth/mobile-login`                                                                                                                                                                    |
+| `admin_password`    | `<your-password>`               | Active login password                                                                                                                                                                                          |
+| `legal_entity_code` | `LE-NSG-US`                     | From Step 8.2                                                                                                                                                                                                  |
+| `emp_number`        | `100001`                        | From Step 8.2                                                                                                                                                                                                  |
+| `emp_uuid`          | `<uuid>`                        | From Step 8.2                                                                                                                                                                                                  |
+| `branch_code`       | `<branch-code>`                 | From Step 8.2                                                                                                                                                                                                  |
+| `department_code`   | `IT-ENG`                        | From Step 8.2                                                                                                                                                                                                  |
+| `position_code`     | `<position-code>`               | From Step 8.2                                                                                                                                                                                                  |
+| `leave_type_code`   | `annual`                        | From Step 8.2                                                                                                                                                                                                  |
+| `payroll_run_uuid`  | _(UUID or blank)_               | Auto-captured by Request #29                                                                                                                                                                                   |
+| `job_opening_id`    | _(ID or blank)_                 | Auto-captured by Request #34                                                                                                                                                                                   |
+| `approval_uuid`     | _(UUID or blank)_               | Auto-captured by Request #27                                                                                                                                                                                   |
+| `created_emp_uuid`  | _(leave blank)_                 | Auto-captured by Request #11                                                                                                                                                                                   |
+| `leave_uuid`        | _(leave blank)_                 | Auto-captured by Request #25                                                                                                                                                                                   |
+| `expense_uuid`      | _(leave blank)_                 | Auto-captured by Request #32                                                                                                                                                                                   |
+
+3. Select **`Dev:HRMS`** in Postman's top-right environment dropdown.
+4. **Self-Signed LAN VM Only:** Turn **OFF** **Postman -> Settings -> General -> SSL certificate verification**. _(Keep **ON** for public Let's Encrypt domains.)_
+
+### 8.4 Step 4 — Configure Collection-Level Auth & Scripts
+
+Create a Collection named **`Enterprise HRMS API v1`**, open its settings tabs, and press **`Ctrl + S`**:
+
+1. **Authorization tab:**
+    - **Auth Type:** `Bearer Token`
+    - **Token:** `{{api_token}}` _(confirm it is not highlighted red)_
+    - Leave all child requests set to **`Inherit auth from parent`** (except negative security tests in Folder 11).
+2. **Scripts -> Pre-request tab:**
+
+```javascript
+pm.request.headers.upsert({ key: "Accept", value: "application/json" });
+
+if (["POST", "PATCH", "PUT"].includes(pm.request.method)) {
+    pm.request.headers.upsert({
+        key: "Content-Type",
+        value: "application/json",
+    });
+}
+
+if (
+    pm.request.method === "POST" &&
+    !pm.request.headers.has("Idempotency-Key")
+) {
+    pm.request.headers.upsert({
+        key: "Idempotency-Key",
+        value: pm.variables.replaceIn("{{$guid}}"),
+    });
+}
+```
+
+3. **Scripts -> Post-response tab:**
+
+```javascript
+pm.test("Returns JSON response", function () {
+    pm.response.to.be.json;
+});
+pm.test("Response time under 2000ms", function () {
+    pm.expect(pm.response.responseTime).to.be.below(2000);
+});
+```
+
+### 8.5 Step 5 — Add & Test All 40 Live Endpoints (Folders 01–10)
+
+> **URL Formatting Rule:** Never paste `GET ` or spaces inside the Postman URL bar. Enter exact URLs such as `{{base_url}}/health`.
+
+#### Folder 01 — Health & Capabilities (2 Endpoints)
+
+1. **`GET {{base_url}}/health`** _(Valid Token)_ — Expect `200 OK` (`status: "ok"`, `api_version: "v1"`, `scopes`, `entity_scope`, `server_time_utc`).
+2. **`GET {{base_url}}/client/capabilities`** _(Valid Token)_ — Expect `200 OK` with active client capabilities.
+
+#### Folder 02 — Mobile ESS Auth & Profile (2 Endpoints)
+
+3. **`POST {{base_url}}/auth/mobile-login`** _(Scope: `employees:read`)_ — Expect `200 OK` (`401 invalid_credentials` on wrong password):
+    ```json
+    {
+        "email": "{{admin_email}}",
+        "password": "{{admin_password}}"
+    }
+    ```
+4. **`GET {{base_url}}/me?employee_number={{emp_number}}`** _(Scope: `employees:read`)_ — Expect `200 OK` (`422` when both `employee_number` and `email` are omitted).
+
+#### Folder 03 — Organization Structure (4 Endpoints)
+
+5. **`GET {{base_url}}/organization/entities?page=1&per_page=10`** _(Scope: `org:read`)_ — Expect `200 OK`.
+6. **`GET {{base_url}}/organization/branches?entity_id=1&page=1&per_page=10`** _(Scope: `org:read`)_ — Expect `200 OK`.
+7. **`GET {{base_url}}/organization/departments?entity_id=1&page=1&per_page=10`** _(Scope: `org:read`)_ — Expect `200 OK`.
+8. **`GET {{base_url}}/organization/cost-centres?page=1&per_page=10`** _(Scope: `org:read`)_ — Expect `200 OK`.
+
+#### Folder 04 — Employees Lifecycle (5 Endpoints)
+
+9. **`GET {{base_url}}/employees?page=1&per_page=10&status=active`** _(Scope: `employees:read`)_ — Expect `200 OK`.
+10. **`GET {{base_url}}/employees/{{emp_uuid}}`** _(Scope: `employees:read`)_ — Expect `200 OK` (`404` on fake UUID).
+11. **`POST {{base_url}}/employees`** _(Scope: `employees:write`)_ — Expect `201 Created`:
+    ```json
+    {
+        "first_name": "Postman",
+        "last_name": "ApiTest",
+        "work_email": "postman.apitest@noorstaffing.com",
+        "legal_entity_code": "{{legal_entity_code}}",
+        "branch_code": "{{branch_code}}",
+        "department_code": "{{department_code}}",
+        "position_code": "{{position_code}}",
+        "employee_number": "999901",
+        "hire_date": "2026-12-23",
+        "employment_type_code": "full_time"
+    }
+    ```
+    _Post-response Script:_
+    ```javascript
+    if (pm.response.code === 201) {
+        const body = pm.response.json();
+        if (body.data && body.data.uuid) {
+            pm.environment.set("created_emp_uuid", body.data.uuid);
+        }
+    }
+    ```
+12. **`PATCH {{base_url}}/employees/{{created_emp_uuid}}`** _(Scope: `employees:write`)_ — Expect `200 OK`:
+    ```json
+    {
+        "preferred_name": "Postman Tester",
+        "status_code": "active"
+    }
+    ```
+13. **`POST {{base_url}}/employees/{{created_emp_uuid}}/terminate`** _(Scope: `employees:write`)_ — Expect `200 OK`:
+    ```json
+    {
+        "last_working_date": "2026-12-31",
+        "remarks": "Postman API lifecycle test termination"
+    }
+    ```
+
+#### Folder 05 — Attendance, Shifts, Holidays, Timesheets & Overtime (9 Endpoints)
+
+14. **`GET {{base_url}}/attendance/shifts?page=1&per_page=10`** _(Scope: `attendance:read`)_ — Expect `200 OK`.
+15. **`GET {{base_url}}/attendance/holidays?year=2026&page=1&per_page=10`** _(Scope: `attendance:read`)_ — Expect `200 OK`.
+16. **`GET {{base_url}}/attendance/records?employee_number={{emp_number}}&date_from=2026-12-01&date_to=2026-12-31`** _(Scope: `attendance:read`)_ — Expect `200 OK`.
+17. **`GET {{base_url}}/attendance/timesheets?page=1&per_page=10`** _(Scope: `attendance:read`)_ — Expect `200 OK`.
+18. **`GET {{base_url}}/attendance/overtime?page=1&per_page=10`** _(Scope: `attendance:read`)_ — Expect `200 OK`.
+19. **`POST {{base_url}}/attendance/clock`** _(Scope: `attendance:write`)_ — Run once with `"clock_in"` and once with `"clock_out"` (Expect `201 Created`):
+    ```json
+    {
+        "employee_number": "{{emp_number}}",
+        "action": "clock_in",
+        "occurred_at_utc": "2026-12-23T09:00:00Z",
+        "source": "postman_biometric"
+    }
+    ```
+20. **`POST {{base_url}}/attendance/bulk-punches`** _(Scope: `attendance:write`)_ — Expect `200 OK`:
+    ```json
+    {
+        "punches": [
+            {
+                "employee_number": "{{emp_number}}",
+                "action": "clock_in",
+                "occurred_at_utc": "2026-12-22T09:05:00Z",
+                "source": "pos_bulk"
+            },
+            {
+                "employee_number": "{{emp_number}}",
+                "action": "clock_out",
+                "occurred_at_utc": "2026-12-22T18:00:00Z",
+                "source": "pos_bulk"
+            }
+        ]
+    }
+    ```
+21. **`POST {{base_url}}/attendance/timesheets`** _(Scope: `attendance:write`)_ — Expect `201 Created`:
+    ```json
+    {
+        "employee_number": "{{emp_number}}",
+        "period_start_date": "2026-12-14",
+        "period_end_date": "2026-12-20",
+        "total_regular_hours": 40,
+        "total_overtime_hours": 2.5
+    }
+    ```
+22. **`POST {{base_url}}/attendance/overtime`** _(Scope: `attendance:write`)_ — Expect `201 Created`:
+    ```json
+    {
+        "employee_number": "{{emp_number}}",
+        "overtime_date": "2026-12-23",
+        "requested_hours": 2.5,
+        "reason": "Year-end payroll reconciliation"
+    }
+    ```
+
+#### Folder 06 — Leave Management (4 Endpoints)
+
+23. **`GET {{base_url}}/leave/balances?employee_number={{emp_number}}&year=2026&page=1&per_page=10`** _(Scope: `leave:read`)_ — Expect `200 OK`.
+24. **`GET {{base_url}}/leave/requests?status=pending&page=1&per_page=10`** _(Scope: `leave:read`)_ — Expect `200 OK`.
+25. **`POST {{base_url}}/leave/requests`** _(Scope: `leave:write`)_ — Expect `201 Created`:
+    ```json
+    {
+        "employee_number": "{{emp_number}}",
+        "leave_type_code": "{{leave_type_code}}",
+        "start_date": "2026-12-28",
+        "end_date": "2026-12-29",
+        "day_portion": "full_day",
+        "reason": "Postman API test leave"
+    }
+    ```
+    _Post-response Script:_
+    ```javascript
+    if (pm.response.code === 201) {
+        const body = pm.response.json();
+        if (body.data && body.data.uuid) {
+            pm.environment.set("leave_uuid", body.data.uuid);
+        }
+    }
+    ```
+26. **`POST {{base_url}}/leave/requests/{{leave_uuid}}/decide`** _(Scope: `leave:approve`)_ — Expect `200 OK`:
+    ```json
+    {
+        "decision": "approved",
+        "comments": "Approved via Postman API test"
+    }
+    ```
+
+#### Folder 07 — Unified Approvals Inbox (2 Endpoints)
+
+27. **`GET {{base_url}}/approvals?status=pending&page=1&per_page=10`** _(Scope: `approvals:read`)_ — Expect `200 OK`.
+    _Post-response Script:_
+    ```javascript
+    if (pm.response.code === 200) {
+        const items = pm.response.json().data || [];
+        if (items.length > 0 && items[0].uuid) {
+            pm.environment.set("approval_uuid", items[0].uuid);
+        }
+    }
+    ```
+28. **`POST {{base_url}}/approvals/{{approval_uuid}}/act`** _(Scope: `approvals:write`)_ — Expect `200 OK` (`404` if no pending workflow exists):
+    ```json
+    {
+        "decision": "approved",
+        "comments": "Approved via mobile manager API"
+    }
+    ```
+
+#### Folder 08 — Payroll Runs & Payslips (2 Endpoints)
+
+29. **`GET {{base_url}}/payroll/runs?page=1&per_page=10`** _(Scope: `payroll:read`)_ — Expect `200 OK`.
+    _Post-response Script:_
+    ```javascript
+    if (pm.response.code === 200) {
+        const items = pm.response.json().data || [];
+        if (items.length > 0 && items[0].uuid) {
+            pm.environment.set("payroll_run_uuid", items[0].uuid);
+        }
+    }
+    ```
+30. **`GET {{base_url}}/payroll/runs/{{payroll_run_uuid}}/payslips?page=1&per_page=10`** _(Scope: `payroll:read`)_ — Expect `200 OK` (`404` if no payroll runs exist).
+
+#### Folder 09 — Expense Claims (3 Endpoints)
+
+31. **`GET {{base_url}}/expenses/claims?page=1&per_page=10`** _(Scope: `expenses:read`)_ — Expect `200 OK`.
+32. **`POST {{base_url}}/expenses/claims`** _(Scope: `expenses:write`)_ — Expect `201 Created`:
+    ```json
+    {
+        "employee_number": "{{emp_number}}",
+        "title": "Client Travel Reimbursement (API Test)",
+        "amount": 125.5,
+        "expense_date": "2026-12-23",
+        "description": "Airport shuttle and client lunch"
+    }
+    ```
+    _Post-response Script:_
+    ```javascript
+    if (pm.response.code === 201) {
+        const body = pm.response.json();
+        if (body.data && body.data.uuid) {
+            pm.environment.set("expense_uuid", body.data.uuid);
+        }
+    }
+    ```
+33. **`POST {{base_url}}/expenses/claims/{{expense_uuid}}/decide`** _(Scope: `expenses:approve`)_ — Expect `200 OK`:
+    ```json
+    {
+        "decision": "approved"
+    }
+    ```
+
+#### Folder 10 — Recruitment, Talent & BI Reports (7 Endpoints)
+
+34. **`GET {{base_url}}/recruitment/openings?page=1&per_page=10`** _(Scope: `recruitment:read`)_ — Expect `200 OK`.
+    _Post-response Script:_
+    ```javascript
+    if (pm.response.code === 200) {
+        const items = pm.response.json().data || [];
+        if (items.length > 0 && items[0].id) {
+            pm.environment.set("job_opening_id", String(items[0].id));
+        }
+    }
+    ```
+35. **`POST {{base_url}}/recruitment/applications`** _(Scope: `recruitment:write`)_ — Expect `201 Created`:
+    ```json
+    {
+        "job_opening_id": {{job_opening_id}},
+        "first_name": "Candidate",
+        "last_name": "Postman",
+        "primary_email": "candidate.postman@example.com",
+        "source": "corporate_website"
+    }
+    ```
+36. **`GET {{base_url}}/recruitment/offboardings?page=1&per_page=10`** _(Scope: `employees:read`)_ — Expect `200 OK`.
+37. **`GET {{base_url}}/talent/goals?page=1&per_page=10`** _(Scope: `employees:read`)_ — Expect `200 OK`.
+38. **`GET {{base_url}}/talent/certifications?page=1&per_page=10`** _(Scope: `employees:read`)_ — Expect `200 OK`.
+39. **`GET {{base_url}}/reports/headcount`** _(Scope: `reports:export`)_ — Expect `200 OK`.
+40. **`GET {{base_url}}/reports/payroll-summary`** _(Scope: `reports:export`)_ — Expect `200 OK`.
+
+### 8.6 Step 6 — Folder 11: Security, Scope Isolation, Idempotency & Audit Checks
+
+1. **Missing Token (`401`):** `GET {{base_url}}/health` with **Auth = No Auth** -> Expect `401` (`error: "unauthorized"`).
+2. **Invalid Token (`401`):** `GET {{base_url}}/health` with **Bearer Token = `invalid_key_123`** -> Expect `401` (`error: "invalid_token"`).
+3. **Alternate Header (`X-API-Key`):** `GET {{base_url}}/health` with **Auth = No Auth** and Header `X-API-Key: {{api_token}}` -> Expect `200 OK`.
+4. **Entity & Scope Isolation (`200` + `403`):** Using **Bearer Token = `{{restricted_token}}`**:
+    - `GET {{base_url}}/organization/entities` -> Expect `200 OK` returning only `LE-NSG-US`.
+    - `GET {{base_url}}/reports/headcount` -> Expect `403` (`error: "insufficient_scope"`).
+5. **Idempotency Replay (`201`) & Conflict (`409`):**
+    - Send `POST {{base_url}}/attendance/overtime` with manual Header `Idempotency-Key: postman-idem-001` -> Expect `201 Created`.
+    - Re-send with the exact same key and body -> Expect `201 Created` with response header **`X-Idempotent-Replay: true`**.
+    - Change `requested_hours` to `3.0` while keeping `Idempotency-Key: postman-idem-001` -> Expect `409 Conflict` (`error: "idempotency_conflict"`).
+6. **Audit Telemetry Check:** Open `/administration/settings?tab=api`, click **Export API Logs CSV**, and confirm every Postman call was logged in `audit_logs`. Revoke temporary test keys when finished.
+
+### 8.7 Step 7 — Run All Requests Automatically via Postman Collection Runner
+
+1. Select **`Enterprise HRMS API v1`** in Postman -> click **Run**.
+2. Confirm **`Dev:HRMS`** is active in the top-right environment picker.
+3. Under **Settings**, enable **Keep variable values**, enable **Persist responses for a session**, and uncheck **Stop run if an error occurs**.
+4. Click **Run Enterprise HRMS API v1** and review the summary report.
