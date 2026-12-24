@@ -258,6 +258,8 @@ class SystemSettingsService
      */
     public function upsertMany(string $group, array $pairs, array $encryptedKeys = []): void
     {
+        $now = now('UTC');
+
         foreach ($pairs as $key => $value) {
             $isEnc = in_array($key, $encryptedKeys, true);
             $strVal = $value === null ? '' : (string) $value;
@@ -265,16 +267,31 @@ class SystemSettingsService
                 $strVal = Crypt::encryptString($strVal);
             }
 
-            DB::table('system_settings')->updateOrInsert(
-                ['group' => $group, 'key' => $key],
-                [
+            // Match by unique `key` so cross-group updates never trigger 1062 duplicate key violations
+            $existingId = DB::table('system_settings')
+                ->where('key', (string) $key)
+                ->value('id');
+
+            if ($existingId !== null) {
+                DB::table('system_settings')
+                    ->where('id', (int) $existingId)
+                    ->update([
+                        'value' => $strVal,
+                        'value_type' => 'string',
+                        'is_encrypted' => $isEnc,
+                        'updated_at' => $now,
+                    ]);
+            } else {
+                DB::table('system_settings')->insert([
+                    'group' => $group,
+                    'key' => (string) $key,
                     'value' => $strVal,
                     'value_type' => 'string',
                     'is_encrypted' => $isEnc,
-                    'updated_at' => now('UTC'),
-                    'created_at' => now('UTC'),
-                ]
-            );
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
         }
     }
 }

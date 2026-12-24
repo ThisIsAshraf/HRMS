@@ -79,7 +79,7 @@ class SystemSettingsController extends Controller
                 ->get(),
             'currencies' => DB::table('currencies')->select(['id', 'code', 'name', 'symbol'])->orderBy('code')->get(),
             'documentTypes' => DB::table('document_types')->orderBy('id')->get(),
-                        'genderOptions' => app(\App\Domains\Administration\Services\GenderOptionService::class)->allOptionsWithUsage(),
+            'genderOptions' => app(\App\Domains\Administration\Services\GenderOptionService::class)->allOptionsWithUsage(),
             'milestoneSettings' => app(\App\Domains\Administration\Services\MilestoneAlertService::class)->settings(),
             'milestonePreview' => app(\App\Domains\Administration\Services\MilestoneAlertService::class)->collectUpcomingMilestones($user),
             'milestoneLogs' => app(\App\Domains\Administration\Services\MilestoneAlertService::class)->recentDispatchLogs(),
@@ -402,15 +402,6 @@ class SystemSettingsController extends Controller
             'offer_signed_to_emails' => trim((string) ($validated['offer_signed_to_emails'] ?? '')),
             'offer_signed_cc_emails' => trim((string) ($validated['offer_signed_cc_emails'] ?? '')),
             'offer_signed_bcc_emails' => trim((string) ($validated['offer_signed_bcc_emails'] ?? '')),
-            'intake_enabled' => (string) ($validated['intake_enabled'] ?? '1'),
-            'intake_max_upload_kb' => (string) ($validated['intake_max_upload_kb'] ?? 2048),
-            'intake_emergency_contacts_count' => (string) ($validated['intake_emergency_contacts_count'] ?? 2),
-            'intake_references_count' => (string) ($validated['intake_references_count'] ?? 2),
-            'intake_require_ec_nid' => (string) ($validated['intake_require_ec_nid'] ?? '1'),
-            'intake_require_ec_photo' => (string) ($validated['intake_require_ec_photo'] ?? '0'),
-            'intake_require_checkbook' => (string) ($validated['intake_require_checkbook'] ?? '1'),
-            'intake_reviewer_emails' => trim((string) ($validated['intake_reviewer_emails'] ?? '')),
-            'intake_custom_fields_json' => trim((string) ($validated['intake_custom_fields_json'] ?? '[]')),
             'admin_alert_subject_prefix' => trim((string) ($validated['admin_alert_subject_prefix'] ?? '[HRMS Employee Update]')),
             'notify_admin_on_bank_change' => $validated['notify_admin_on_bank_change'] ?? '0',
             'notify_admin_on_emergency_change' => $validated['notify_admin_on_emergency_change'] ?? '0',
@@ -646,7 +637,7 @@ class SystemSettingsController extends Controller
             ]
         );
 
-                $ssoPolicy = [];
+        $ssoPolicy = [];
         if ($request->has('sso_auto_provision')) {
             $ssoPolicy['sso_auto_provision'] = $request->input('sso_auto_provision') === '1' ? '1' : '0';
         }
@@ -656,6 +647,7 @@ class SystemSettingsController extends Controller
         if ($ssoPolicy !== []) {
             $this->settingsService->upsertMany('sso', $ssoPolicy);
         }
+
         return redirect()->back()->with('success', "SSO provider '{$validated['display_name']}' saved.");
     }
 
