@@ -358,14 +358,77 @@ class OfferOnboardingIntakeService
             /** @var Person $person */
             $person = Person::findOrFail((int) $employment->person_id);
 
+            $personalEmailVal = strtolower(trim((string) ($payload['personal_email'] ?? '')));
+            if ($personalEmailVal !== '') {
+                $personalEmailTypeId = (int) (DB::table('contact_types')->where('code', 'personal_email')->value('id')
+                    ?? DB::table('contact_types')->insertGetId([
+                        'code' => 'personal_email',
+                        'name' => 'Personal Email',
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]));
+                $existingPeId = DB::table('person_contact_details')
+                    ->where('person_id', $person->id)
+                    ->where('contact_type_id', $personalEmailTypeId)
+                    ->value('id');
+                if ($existingPeId !== null) {
+                    DB::table('person_contact_details')->where('id', (int) $existingPeId)->update([
+                        'value' => $personalEmailVal,
+                        'is_verified' => true,
+                        'updated_at' => now('UTC'),
+                    ]);
+                } else {
+                    $hasWorkEmail = DB::table('person_contact_details as pcd')
+                        ->join('contact_types as ct', 'ct.id', '=', 'pcd.contact_type_id')
+                        ->where('pcd.person_id', $person->id)
+                        ->where('ct.code', 'work_email')
+                        ->exists();
+                    DB::table('person_contact_details')->insert([
+                        'person_id' => $person->id,
+                        'contact_type_id' => $personalEmailTypeId,
+                        'value' => $personalEmailVal,
+                        'is_primary' => ! $hasWorkEmail,
+                        'is_verified' => true,
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
+                }
+            }
+
             $phoneVal = trim((string) ($payload['phone'] ?? ''));
             if ($phoneVal !== '') {
-                $phoneTypeId = DB::table('contact_types')->whereIn('code', ['personal_mobile', 'mobile', 'phone'])->value('id');
-                if ($phoneTypeId !== null) {
-                    DB::table('person_contact_details')->updateOrInsert(
-                        ['person_id' => $person->id, 'contact_type_id' => (int) $phoneTypeId],
-                        ['value' => $phoneVal, 'is_primary' => true, 'updated_at' => now('UTC'), 'created_at' => now('UTC')]
-                    );
+                $existingPhoneRow = DB::table('person_contact_details as pcd')
+                    ->join('contact_types as ct', 'ct.id', '=', 'pcd.contact_type_id')
+                    ->where('pcd.person_id', $person->id)
+                    ->whereIn('ct.code', ['mobile', 'mobile_phone', 'personal_mobile', 'phone'])
+                    ->orderByRaw("CASE WHEN ct.code = 'mobile' THEN 0 WHEN ct.code = 'mobile_phone' THEN 1 WHEN ct.code = 'personal_mobile' THEN 2 ELSE 3 END")
+                    ->select('pcd.id')
+                    ->first();
+
+                if ($existingPhoneRow !== null) {
+                    DB::table('person_contact_details')->where('id', (int) $existingPhoneRow->id)->update([
+                        'value' => $phoneVal,
+                        'is_verified' => true,
+                        'updated_at' => now('UTC'),
+                    ]);
+                } else {
+                    $phoneTypeId = (int) (DB::table('contact_types')->where('code', 'mobile')->value('id')
+                        ?? DB::table('contact_types')->whereIn('code', ['mobile_phone', 'personal_mobile', 'phone'])->value('id')
+                        ?? DB::table('contact_types')->insertGetId([
+                            'code' => 'mobile',
+                            'name' => 'Mobile Phone',
+                            'created_at' => now('UTC'),
+                            'updated_at' => now('UTC'),
+                        ]));
+                    DB::table('person_contact_details')->insert([
+                        'person_id' => $person->id,
+                        'contact_type_id' => $phoneTypeId,
+                        'value' => $phoneVal,
+                        'is_primary' => true,
+                        'is_verified' => true,
+                        'created_at' => now('UTC'),
+                        'updated_at' => now('UTC'),
+                    ]);
                 }
             }
 
@@ -435,7 +498,7 @@ class OfferOnboardingIntakeService
                     'bank_id' => $bankId,
                     'bank_account_type_id' => $acctTypeId,
                     'currency_id' => (int) $legalEntity->base_currency_id,
-                    'account_holder_name' => (string) ($payload['account_holder_name'] ?? $person->full_name),
+                    'account_holder_name' => trim((string) ($payload['account_holder_name'] ?? '')) ?: (trim(($person->first_name ?? '') . ' ' . ($person->last_name ?? '')) ?: 'Employee'),
                     'encrypted_account_number' => $acctNum,
                     'account_number_hash' => hash('sha256', $acctNum),
                     'masked_account_number' => $masked,
@@ -451,11 +514,21 @@ class OfferOnboardingIntakeService
                 ->where('file_category', 'photo')
                 ->orderByDesc('id')
                 ->first();
-            if ($photoFile !== null && Storage::disk('local')->exists((string) $photoFile->storage_path)) {
-                $ext = pathinfo((string) $photoFile->original_name, PATHINFO_EXTENSION) ?: 'png';
-                $avatarKey = 'avatars/' . $employment->uuid . '.' . $ext;
-                Storage::disk('local')->put($avatarKey, (string) Storage::disk('local')->get((string) $photoFile->storage_path));
-                DB::table('persons')->where('id', $person->id)->update(['profile_photo_path' => $avatarKey]);
+            if ($photoFile !== null) {
+                $photoStorage = app(\App\Domains\EmployeeCore\Services\EmployeePhotoStorageService::class);
+                $resolvedPhoto = $photoStorage->resolveFile((string) $photoFile->storage_path);
+                if ($resolvedPhoto !== null) {
+                    $ext = strtolower(pathinfo((string) $photoFile->original_name, PATHINFO_EXTENSION) ?: 'png');
+                    $bytes = file_get_contents($resolvedPhoto['full_path']);
+                    if ($bytes !== false) {
+                        $photoStorage->storeBytesForPerson(
+                            personId: (int) $person->id,
+                            bytes: $bytes,
+                            ext: $ext,
+                            personUuid: (string) ($person->uuid ?? $employment->uuid),
+                        );
+                    }
+                }
             }
 
             $intakeFiles = DB::table('offer_onboarding_intake_files')
@@ -495,27 +568,20 @@ class OfferOnboardingIntakeService
                         'updated_at' => now('UTC'),
                     ]);
 
-                    if (Schema::hasTable('employee_document_versions')) {
-                        $verCols = Schema::getColumnListing('employee_document_versions');
-                        $verRow = [
+                    if (Schema::hasTable('document_versions')) {
+                        DB::table('document_versions')->insert([
+                            'uuid' => (string) Str::uuid(),
                             'employee_document_id' => $docId,
                             'version_number' => 1,
+                            'disk' => (string) ($iFile->storage_disk ?: 'local'),
+                            'storage_key' => (string) $iFile->storage_path,
                             'original_filename' => (string) $iFile->original_name,
-                            'original_name' => (string) $iFile->original_name,
-                            'storage_disk' => (string) ($iFile->storage_disk ?: 'local'),
-                            'storage_path' => (string) $iFile->storage_path,
-                            'mime_type' => (string) $iFile->mime_type,
-                            'size_bytes' => (int) $iFile->size_bytes,
-                            'file_size' => (int) $iFile->size_bytes,
-                            'sha256' => (string) $iFile->sha256,
-                            'checksum_sha256' => (string) $iFile->sha256,
+                            'mime_type' => (string) ($iFile->mime_type ?: 'application/octet-stream'),
+                            'file_size_bytes' => (int) ($iFile->size_bytes ?? 0),
+                            'checksum_sha256' => (string) ($iFile->sha256 ?? ''),
                             'uploaded_by_user_id' => $reviewerUserId,
-                            'created_at' => now('UTC'),
-                            'updated_at' => now('UTC'),
-                        ];
-                        DB::table('employee_document_versions')->insert(
-                            array_intersect_key($verRow, array_flip($verCols))
-                        );
+                            'uploaded_at' => now('UTC'),
+                        ]);
                     }
                 }
             }

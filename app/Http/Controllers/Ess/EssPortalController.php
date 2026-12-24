@@ -61,8 +61,11 @@ class EssPortalController extends Controller
                 ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
                 ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
                 ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
+                ->leftJoin('employment_statuses as es_pick', 'es_pick.id', '=', 'employments.employment_status_id')
                 ->where('employments.person_id', $user->person_id)
                 ->whereNull('employments.deleted_at')
+                ->orderByRaw("CASE WHEN es_pick.code IN ('active', 'probation', 'on_leave') THEN 0 ELSE 1 END")
+                ->orderByDesc('employments.id')
                 ->select([
                     'employments.*',
                     'persons.first_name',
@@ -90,9 +93,19 @@ class EssPortalController extends Controller
             ? DB::table('person_contact_details')
                 ->join('contact_types', 'contact_types.id', '=', 'person_contact_details.contact_type_id')
                 ->where('person_contact_details.person_id', $personId)
+                ->orderBy('person_contact_details.id')
                 ->pluck('person_contact_details.value', 'contact_types.code')
                 ->all()
             : [];
+
+        if ($contacts !== [] && empty($contacts['mobile'])) {
+            foreach (['mobile_phone', 'personal_mobile', 'phone'] as $altPhoneCode) {
+                if (! empty($contacts[$altPhoneCode])) {
+                    $contacts['mobile'] = $contacts[$altPhoneCode];
+                    break;
+                }
+            }
+        }
 
         $addresses = $personId > 0
             ? DB::table('person_addresses')
@@ -167,17 +180,8 @@ class EssPortalController extends Controller
                 ->through(fn ($row): array => $this->essChangeRequests->formatRequestForUi($row))
             : null;
 
-        $avatarPath = (string) (DB::table('system_settings')
-            ->where('group', 'user_profile')
-            ->where('key', "user_{$user->id}_avatar")
-            ->value('value') ?? '');
-
-        $resolvedAvatarUrl = null;
-        if ($avatarPath !== '' && Storage::disk('public')->exists($avatarPath)) {
-            $resolvedAvatarUrl = asset('storage/' . ltrim($avatarPath, '/'));
-        } elseif ($myEmployment !== null && ! empty($myEmployment->profile_photo_path)) {
-            $resolvedAvatarUrl = "/employees/{$myEmployment->uuid}/photo";
-        }
+        $resolvedAvatarUrl = app(\App\Domains\EmployeeCore\Services\EmployeePhotoStorageService::class)
+            ->resolveAvatarUrl($myEmployment, (int) $user->id);
 
         $announcements = DB::table('company_announcements')
             ->leftJoin('legal_entities', 'legal_entities.id', '=', 'company_announcements.legal_entity_id')
@@ -475,7 +479,13 @@ class EssPortalController extends Controller
             $otherDisplay['Personal Email'] = ($curEmail !== '' ? $curEmail : '—') . " → {$newEmail}";
         }
 
-        $curPhone = preg_replace('/^(\d+)\.0+$/', '$1', trim((string) ($currentContacts['mobile'] ?? $currentContacts['mobile_phone'] ?? ''))) ?? '';
+        $curPhone = preg_replace('/^(\+?\d+)\.0+$/', '$1', trim((string) (
+            $currentContacts['mobile']
+            ?? $currentContacts['mobile_phone']
+            ?? $currentContacts['personal_mobile']
+            ?? $currentContacts['phone']
+            ?? ''
+        ))) ?? '';
         $newPhone = preg_replace('/^(\d+)\.0+$/', '$1', trim((string) ($validated['phone'] ?? ''))) ?? '';
         if (array_key_exists('phone', $validated) && $newPhone !== '' && $newPhone !== $curPhone) {
             $otherPayload['phone'] = $newPhone;
@@ -549,51 +559,18 @@ class EssPortalController extends Controller
 
         /** @var UploadedFile $file */
         $file = $validated['avatar'];
-        $oldPath = (string) (DB::table('system_settings')
-            ->where('group', 'user_profile')
-            ->where('key', "user_{$user->id}_avatar")
-            ->value('value') ?? '');
-
-        if ($oldPath !== '' && Storage::disk('public')->exists($oldPath)) {
-            Storage::disk('public')->delete($oldPath);
-        }
-
-        $storedPublicPath = $file->store("avatars/{$user->uuid}", 'public');
-        @chmod(Storage::disk('public')->path($storedPublicPath), 0664);
-
-        DB::table('system_settings')->updateOrInsert(
-            ['group' => 'user_profile', 'key' => "user_{$user->id}_avatar"],
-            [
-                'value' => $storedPublicPath,
-                'value_type' => 'string',
-                'is_encrypted' => false,
-                'created_at' => now('UTC'),
-                'updated_at' => now('UTC'),
-            ]
-        );
+        $photoStorage = app(\App\Domains\EmployeeCore\Services\EmployeePhotoStorageService::class);
 
         if ($emp !== null) {
             $personId = (int) $emp->person_id;
-            $oldPersonPhoto = (string) (DB::table('persons')->where('id', $personId)->value('profile_photo_path') ?? '');
-            if ($oldPersonPhoto !== '' && Storage::disk('local')->exists($oldPersonPhoto)) {
-                Storage::disk('local')->delete($oldPersonPhoto);
-            }
-
             $personUuid = (string) (DB::table('persons')->where('id', $personId)->value('uuid') ?: $user->uuid);
-            $ext = $file->getClientOriginalExtension() ?: 'jpg';
-            $privatePhotoPath = "private/photos/{$personUuid}_" . Str::random(8) . ".{$ext}";
-            $bytes = file_get_contents(Storage::disk('public')->path($storedPublicPath));
-            if ($bytes !== false) {
-                Storage::disk('local')->put($privatePhotoPath, $bytes);
-                DB::table('persons')->where('id', $personId)->update([
-                    'profile_photo_path' => $privatePhotoPath,
-                    'updated_at' => now('UTC'),
-                ]);
-            }
+            $photoStorage->storeUploadedForPerson($personId, $file, $personUuid);
 
             $this->essNotifier->notifyChange($user, $emp, 'profile', 'Employee Profile Photo Updated', [
                 'File Name' => $file->getClientOriginalName(),
             ]);
+        } else {
+            $photoStorage->storeStandaloneUserAvatar($user, $file);
         }
 
         return redirect()->back()->with('success', 'Profile photo updated immediately across ESS and Admin directory.');
@@ -604,37 +581,15 @@ class EssPortalController extends Controller
         /** @var User $user */
         $user = $request->user();
         $emp = $this->resolveOwnedEmployment($user);
-        $now = now('UTC');
-
-        $oldPublicPath = (string) (DB::table('system_settings')
-            ->where('group', 'user_profile')
-            ->where('key', "user_{$user->id}_avatar")
-            ->value('value') ?? '');
-
-        if ($oldPublicPath !== '' && Storage::disk('public')->exists($oldPublicPath)) {
-            Storage::disk('public')->delete($oldPublicPath);
-        }
-
-        DB::table('system_settings')
-            ->where('group', 'user_profile')
-            ->where('key', "user_{$user->id}_avatar")
-            ->delete();
+        $photoStorage = app(\App\Domains\EmployeeCore\Services\EmployeePhotoStorageService::class);
 
         if ($emp !== null) {
-            $personId = (int) $emp->person_id;
-            $oldPersonPhoto = (string) (DB::table('persons')->where('id', $personId)->value('profile_photo_path') ?? '');
-            if ($oldPersonPhoto !== '' && Storage::disk('local')->exists($oldPersonPhoto)) {
-                Storage::disk('local')->delete($oldPersonPhoto);
-            }
-
-            DB::table('persons')->where('id', $personId)->update([
-                'profile_photo_path' => null,
-                'updated_at' => $now,
-            ]);
-
+            $photoStorage->removeForPerson((int) $emp->person_id);
             $this->essNotifier->notifyChange($user, $emp, 'profile', 'Employee Profile Photo Removed', [
                 'Action' => 'Removed by employee via ESS',
             ]);
+        } else {
+            $photoStorage->removeStandaloneUserAvatar((int) $user->id);
         }
 
         return redirect()->back()->with('success', 'Profile photo removed immediately across ESS and Admin directory.');
@@ -1042,8 +997,12 @@ class EssPortalController extends Controller
         }
 
         return DB::table('employments')
-            ->where('person_id', $user->person_id)
-            ->whereNull('deleted_at')
+            ->leftJoin('employment_statuses as es_pick', 'es_pick.id', '=', 'employments.employment_status_id')
+            ->where('employments.person_id', $user->person_id)
+            ->whereNull('employments.deleted_at')
+            ->orderByRaw("CASE WHEN es_pick.code IN ('active', 'probation', 'on_leave') THEN 0 ELSE 1 END")
+            ->orderByDesc('employments.id')
+            ->select('employments.*')
             ->first();
     }
 

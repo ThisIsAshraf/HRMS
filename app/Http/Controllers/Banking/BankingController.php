@@ -114,10 +114,12 @@ class BankingController extends Controller
 
         $account->forceFill([
             'account_holder_name' => trim($validated['account_holder_name']),
-            'encrypted_account_number' => encrypt($rawAcct),
+            'encrypted_account_number' => $account->hasCast('encrypted_account_number') ? $rawAcct : \Illuminate\Support\Facades\Crypt::encryptString($rawAcct),
             'account_number_hash' => hash('sha256', $rawAcct),
             'masked_account_number' => $newMasked,
-            'encrypted_iban' => ! empty($validated['iban']) ? encrypt(trim($validated['iban'])) : null,
+            'encrypted_iban' => ! empty($validated['iban'])
+                ? ($account->hasCast('encrypted_iban') ? trim($validated['iban']) : \Illuminate\Support\Facades\Crypt::encryptString(trim($validated['iban'])))
+                : null,
             'swift_bic' => ! empty($validated['swift_bic']) ? strtoupper(trim($validated['swift_bic'])) : null,
             'country_routing_details' => $routing !== [] ? $routing : null,
             'is_primary' => array_key_exists('is_primary', $validated) ? (bool) $validated['is_primary'] : (bool) $account->is_primary,

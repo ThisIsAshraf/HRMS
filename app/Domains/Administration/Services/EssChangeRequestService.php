@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -142,6 +143,7 @@ class EssChangeRequestService
                 }
 
                 if (array_key_exists('personal_email', $payload) && trim((string) $payload['personal_email']) !== '') {
+                    $emailVal = strtolower(trim((string) $payload['personal_email']));
                     $emailTypeId = (int) (DB::table('contact_types')->where('code', 'personal_email')->value('id')
                         ?? DB::table('contact_types')->insertGetId([
                             'code' => 'personal_email',
@@ -149,36 +151,76 @@ class EssChangeRequestService
                             'created_at' => $now,
                             'updated_at' => $now,
                         ]));
-                    DB::table('person_contact_details')->updateOrInsert(
-                        ['person_id' => $personId, 'contact_type_id' => $emailTypeId],
-                        [
-                            'value' => trim((string) $payload['personal_email']),
-                            'is_primary' => true,
+                    $existingEmailId = DB::table('person_contact_details')
+                        ->where('person_id', $personId)
+                        ->where('contact_type_id', $emailTypeId)
+                        ->orderBy('id')
+                        ->value('id');
+
+                    if ($existingEmailId !== null) {
+                        DB::table('person_contact_details')
+                            ->where('id', (int) $existingEmailId)
+                            ->update([
+                                'value' => $emailVal,
+                                'is_verified' => $isApprovedFlow,
+                                'updated_at' => $now,
+                            ]);
+                    } else {
+                        $hasWorkEmail = DB::table('person_contact_details as pcd')
+                            ->join('contact_types as ct', 'ct.id', '=', 'pcd.contact_type_id')
+                            ->where('pcd.person_id', $personId)
+                            ->where('ct.code', 'work_email')
+                            ->exists();
+
+                        DB::table('person_contact_details')->insert([
+                            'person_id' => $personId,
+                            'contact_type_id' => $emailTypeId,
+                            'value' => $emailVal,
+                            'is_primary' => ! $hasWorkEmail,
                             'is_verified' => $isApprovedFlow,
-                            'updated_at' => $now,
                             'created_at' => $now,
-                        ]
-                    );
+                            'updated_at' => $now,
+                        ]);
+                    }
                 }
 
                 if (array_key_exists('phone', $payload) && trim((string) $payload['phone']) !== '') {
-                    $mobileTypeId = (int) (DB::table('contact_types')->whereIn('code', ['mobile', 'mobile_phone'])->value('id')
-                        ?? DB::table('contact_types')->insertGetId([
-                            'code' => 'mobile',
-                            'name' => 'Mobile Phone',
-                            'created_at' => $now,
-                            'updated_at' => $now,
-                        ]));
-                    DB::table('person_contact_details')->updateOrInsert(
-                        ['person_id' => $personId, 'contact_type_id' => $mobileTypeId],
-                        [
-                            'value' => trim((string) $payload['phone']),
+                    $phoneVal = preg_replace('/^(\+?\d+)\.0+$/', '$1', trim((string) $payload['phone'])) ?? trim((string) $payload['phone']);
+                    $existingPhoneRow = DB::table('person_contact_details as pcd')
+                        ->join('contact_types as ct', 'ct.id', '=', 'pcd.contact_type_id')
+                        ->where('pcd.person_id', $personId)
+                        ->whereIn('ct.code', ['mobile', 'mobile_phone', 'personal_mobile', 'phone'])
+                        ->orderByRaw("CASE WHEN ct.code = 'mobile' THEN 0 WHEN ct.code = 'mobile_phone' THEN 1 WHEN ct.code = 'personal_mobile' THEN 2 ELSE 3 END")
+                        ->select('pcd.id')
+                        ->first();
+
+                    if ($existingPhoneRow !== null) {
+                        DB::table('person_contact_details')
+                            ->where('id', (int) $existingPhoneRow->id)
+                            ->update([
+                                'value' => $phoneVal,
+                                'is_verified' => $isApprovedFlow,
+                                'updated_at' => $now,
+                            ]);
+                    } else {
+                        $mobileTypeId = (int) (DB::table('contact_types')->where('code', 'mobile')->value('id')
+                            ?? DB::table('contact_types')->whereIn('code', ['mobile_phone', 'personal_mobile', 'phone'])->value('id')
+                            ?? DB::table('contact_types')->insertGetId([
+                                'code' => 'mobile',
+                                'name' => 'Mobile Phone',
+                                'created_at' => $now,
+                                'updated_at' => $now,
+                            ]));
+                        DB::table('person_contact_details')->insert([
+                            'person_id' => $personId,
+                            'contact_type_id' => $mobileTypeId,
+                            'value' => $phoneVal,
                             'is_primary' => true,
                             'is_verified' => $isApprovedFlow,
-                            'updated_at' => $now,
                             'created_at' => $now,
-                        ]
-                    );
+                            'updated_at' => $now,
+                        ]);
+                    }
                 }
 
                 foreach (
@@ -232,16 +274,7 @@ class EssChangeRequestService
             if ($actionType === 'add_bank') {
                 $bankName = trim((string) ($payload['bank_name'] ?? 'Bank Account'));
                 $swift = ! empty($payload['swift_bic']) ? strtoupper(trim((string) $payload['swift_bic'])) : null;
-                $bankId = (int) (DB::table('banks')->where('name', $bankName)->value('id')
-                    ?? DB::table('banks')->insertGetId([
-                        'country_id' => $entityCountryId,
-                        'code' => strtoupper(Str::slug($bankName, '_')),
-                        'name' => $bankName,
-                        'swift_bic' => $swift,
-                        'is_active' => true,
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ]));
+                $bankId = $this->resolveOrCreateBankId($bankName, $entityCountryId, $swift, $now);
 
                 $rawAccount = $this->extractAccountNumber($payload);
                 $masked = strlen($rawAccount) > 4
@@ -266,7 +299,7 @@ class EssChangeRequestService
                     'bank_account_type_id' => $bankTypeId,
                     'currency_id' => $entityCurrencyId,
                     'account_holder_name' => trim((string) ($payload['account_holder_name'] ?? '')),
-                    'encrypted_account_number' => encrypt($rawAccount),
+                    'encrypted_account_number' => Crypt::encryptString($rawAccount),
                     'account_number_hash' => hash('sha256', $rawAccount),
                     'masked_account_number' => $masked,
                     'swift_bic' => $swift,
@@ -304,16 +337,7 @@ class EssChangeRequestService
 
                 $bankName = trim((string) ($payload['bank_name'] ?? 'Bank Account'));
                 $swift = ! empty($payload['swift_bic']) ? strtoupper(trim((string) $payload['swift_bic'])) : null;
-                $bankId = (int) (DB::table('banks')->where('name', $bankName)->value('id')
-                    ?? DB::table('banks')->insertGetId([
-                        'country_id' => $entityCountryId,
-                        'code' => strtoupper(Str::slug($bankName, '_')),
-                        'name' => $bankName,
-                        'swift_bic' => $swift,
-                        'is_active' => true,
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ]));
+                $bankId = $this->resolveOrCreateBankId($bankName, $entityCountryId, $swift, $now);
 
                 $routingParts = array_filter([
                     ! empty($payload['routing_code']) ? 'Routing: ' . trim((string) $payload['routing_code']) : null,
@@ -336,7 +360,7 @@ class EssChangeRequestService
                     $masked = strlen($rawAccount) > 4
                         ? str_repeat('*', max(4, strlen($rawAccount) - 4)) . substr($rawAccount, -4)
                         : $rawAccount;
-                    $updates['encrypted_account_number'] = encrypt($rawAccount);
+                    $updates['encrypted_account_number'] = Crypt::encryptString($rawAccount);
                     $updates['account_number_hash'] = hash('sha256', $rawAccount);
                     $updates['masked_account_number'] = $masked;
                 }
@@ -484,7 +508,7 @@ class EssChangeRequestService
     }
 
     /**
-     * Format an ess_change_requests DB row cleanly for UI display (extracting reference number & human-readable changes).
+     * Format an ess_change_requests DB row cleanly for UI display.
      *
      * @return array<string, mixed>
      */
@@ -528,15 +552,40 @@ class EssChangeRequestService
             'reviewed_at' => $row->reviewed_at ? (string) $row->reviewed_at : null,
             'created_at' => $row->created_at ? (string) $row->created_at : null,
             'changes' => $displayFields,
-            'staged_photo_url' => (! empty($data['staged_photo_path']) && \Illuminate\Support\Facades\Storage::disk('local')->exists((string) $data['staged_photo_path']))
+            'staged_photo_url' => (! empty($data['staged_photo_path']) && Storage::disk('local')->exists((string) $data['staged_photo_path']))
                 ? "/ess/change-requests/{$row->uuid}/staged-photo"
                 : null,
         ];
     }
 
+    private function resolveOrCreateBankId(string $bankName, int $countryId, ?string $swift, mixed $now): int
+    {
+        $existing = DB::table('banks')
+            ->whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim($bankName))])
+            ->value('id');
+
+        if ($existing !== null) {
+            return (int) $existing;
+        }
+
+        $baseCode = strtoupper(Str::slug($bankName, '_')) ?: 'BANK';
+        $code = substr($baseCode, 0, 32);
+        if (DB::table('banks')->where('code', $code)->exists()) {
+            $code = substr($baseCode, 0, 24) . '_' . strtoupper(Str::random(4));
+        }
+
+        return (int) DB::table('banks')->insertGetId([
+            'country_id' => $countryId,
+            'code' => $code,
+            'name' => $bankName,
+            'swift_bic' => $swift,
+            'is_active' => true,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+    }
+
     /**
-     * Resolve active primary reporting manager via assignment_managers -> employments -> users.
-     *
      * @return array{user_id:int|null,email:string|null}
      */
     private function resolveManager(object $employment): array
@@ -580,8 +629,6 @@ class EssChangeRequestService
     }
 
     /**
-     * Write in-app notifications for Global HR / Super Admins and the employee's reporting manager.
-     *
      * @param  array<string, string>  $displayFields
      */
     private function recordInAppNotifications(
@@ -610,7 +657,7 @@ class EssChangeRequestService
                 ->whereNull('users.deleted_at')
                 ->whereNull('user_roles.effective_to')
                 ->pluck('users.id')
-                ->map(static fn ($id): int => (int) $id)
+                ->map(static fn($id): int => (int) $id)
                 ->all();
 
             if ($managerUserId !== null && $managerUserId > 0) {
@@ -619,7 +666,7 @@ class EssChangeRequestService
 
             $recipientUserIds = array_values(array_unique(array_filter(
                 $recipientUserIds,
-                static fn (int $uid): bool => $uid > 0 && $uid !== (int) $actor->id
+                static fn(int $uid): bool => $uid > 0 && $uid !== (int) $actor->id
             )));
 
             $detailText = [];
@@ -673,7 +720,7 @@ class EssChangeRequestService
         $cfg = $this->settingsService->allSettings();
         $recipients = array_values(array_unique(array_filter(
             array_map('trim', preg_split('/[,;\s]+/', (string) ($cfg['admin_notification_emails'] ?? '')) ?: []),
-            static fn (string $e): bool => $e !== '' && filter_var($e, FILTER_VALIDATE_EMAIL) !== false
+            static fn(string $e): bool => $e !== '' && filter_var($e, FILTER_VALIDATE_EMAIL) !== false
         )));
 
         if (($cfg['ess_notify_manager_on_change'] ?? '1') === '1' && $managerEmail && filter_var($managerEmail, FILTER_VALIDATE_EMAIL)) {
@@ -725,7 +772,12 @@ class EssChangeRequestService
     {
         if (! empty($payload['encrypted_account_number'])) {
             try {
-                return trim(Crypt::decryptString((string) $payload['encrypted_account_number']));
+                $raw = trim(Crypt::decryptString((string) $payload['encrypted_account_number']));
+                if (preg_match('/^s:\d+:"(.*)";$/s', $raw, $m)) {
+                    $raw = trim($m[1]);
+                }
+
+                return $raw;
             } catch (Throwable) {
                 // fallback below
             }

@@ -30,6 +30,8 @@ import {
     ChevronDown,
     ChevronUp,
     Layers,
+    Menu,
+    X,
 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -143,6 +145,16 @@ const resolveInitialPortal = (): PortalMode => {
 const activePortal = ref<PortalMode>(resolveInitialPortal());
 const switchingPortal = ref(false);
 const settingsMenuOpen = ref(page.url.startsWith("/administration/settings"));
+const mobileMenuOpen = ref(false);
+
+const closeMobileMenu = (): void => {
+    mobileMenuOpen.value = false;
+};
+
+watch(mobileMenuOpen, (open) => {
+    if (typeof document === "undefined") return;
+    document.body.style.overflow = open ? "hidden" : "";
+});
 
 watch(activePortal, (mode) => {
     if (isEssOnlyUser.value && mode !== "ess") {
@@ -163,6 +175,7 @@ watch(activePortal, (mode) => {
 watch(
     [() => page.url, isEssOnlyUser, isManagerOnlyUser],
     ([url]) => {
+        mobileMenuOpen.value = false;
         if (isEssOnlyUser.value) {
             activePortal.value = "ess";
             if (!isEssAllowedUrl(url)) {
@@ -226,7 +239,11 @@ const settingsSubItems = [
     { label: "Document Types", tab: "document-types", icon: FileText },
     { label: "Gender Options", tab: "gender-options", icon: Users },
     { label: "Emergency & Dependents", tab: "family-settings", icon: Users },
-    { label: "Reference Types & Rules", tab: "reference-types", icon: Settings },
+    {
+        label: "Reference Types & Rules",
+        tab: "reference-types",
+        icon: Settings,
+    },
     { label: "Milestone & Alerts", tab: "milestone-alerts", icon: Inbox },
     { label: "Email Templates", tab: "email-templates", icon: Mail },
     { label: "Pages & Pagination", tab: "pages", icon: Layers },
@@ -476,15 +493,39 @@ const showBackToTop = ref(false);
 const onWindowScroll = (): void => {
     showBackToTop.value = window.scrollY > 300;
 };
+const onWindowKeydown = (e: KeyboardEvent): void => {
+    if (e.key === "Escape" && mobileMenuOpen.value) {
+        closeMobileMenu();
+    }
+};
+const onWindowResize = (): void => {
+    if (window.innerWidth >= 1024 && mobileMenuOpen.value) {
+        closeMobileMenu();
+    }
+};
 const scrollToTop = (): void => {
     window.scrollTo({ top: 0, behavior: "smooth" });
 };
-onMounted(() =>
-    window.addEventListener("scroll", onWindowScroll, { passive: true }),
-);
-onUnmounted(() => window.removeEventListener("scroll", onWindowScroll));
+
+onMounted(() => {
+    window.addEventListener("scroll", onWindowScroll, { passive: true });
+    window.addEventListener("keydown", onWindowKeydown);
+    window.addEventListener("resize", onWindowResize, { passive: true });
+});
+onUnmounted(() => {
+    window.removeEventListener("scroll", onWindowScroll);
+    window.removeEventListener("keydown", onWindowKeydown);
+    window.removeEventListener("resize", onWindowResize);
+    if (typeof document !== "undefined") {
+        document.body.style.overflow = "";
+    }
+});
 
 const logout = (): void => {
+    closeMobileMenu();
+    if (typeof document !== "undefined") {
+        document.body.style.overflow = "";
+    }
     markSessionLoggingOut();
     try {
         window.sessionStorage.removeItem("hrms_active_portal");
@@ -497,42 +538,73 @@ const logout = (): void => {
 
 <template>
     <div
-        class="min-h-screen w-full overflow-x-clip flex bg-slate-50 text-slate-900"
+        class="min-h-[100dvh] w-full overflow-x-clip flex bg-slate-50 text-slate-900"
     >
+        <!-- Mobile / Tablet Drawer Backdrop -->
+        <Transition
+            enter-active-class="transition-opacity duration-200 ease-out"
+            enter-from-class="opacity-0"
+            enter-to-class="opacity-100"
+            leave-active-class="transition-opacity duration-150 ease-in"
+            leave-from-class="opacity-100"
+            leave-to-class="opacity-0"
+        >
+            <div
+                v-if="mobileMenuOpen"
+                class="fixed inset-0 z-40 bg-slate-900/55 backdrop-blur-[1px] lg:hidden"
+                aria-hidden="true"
+                @click="closeMobileMenu"
+            />
+        </Transition>
+
+        <!-- Sidebar (Off-canvas drawer on < lg, sticky sidebar on >= lg) -->
         <aside
-            class="w-56 lg:w-60 xl:w-64 2xl:w-72 flex flex-col shrink-0 transition-all duration-200 sticky top-0 h-screen overflow-hidden"
+            class="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] flex flex-col h-[100dvh] overflow-hidden shadow-2xl transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:bottom-auto lg:left-auto lg:z-auto lg:w-60 xl:w-64 2xl:w-72 lg:max-w-none lg:h-screen lg:shrink-0 lg:shadow-none lg:translate-x-0"
+            :class="mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'"
             :style="{
                 backgroundColor: cfg.sidebar_color || '#7d1c2f',
                 color: cfg.sidebar_text_color || '#e2e8f0',
             }"
         >
-            <div class="p-5 border-b border-white/15">
-                <div class="flex items-center gap-2.5">
-                    <img
-                        v-if="cfg.logo_url && (cfg.show_logo ?? '1') === '1'"
-                        :src="cfg.logo_url"
-                        alt="Logo"
-                        :style="{
-                            maxHeight: `${cfg.logo_max_height || 38}px`,
-                            maxWidth: `${cfg.logo_max_width || 170}px`,
-                        }"
-                        class="rounded object-contain bg-white p-0.5"
-                    />
-                    <Globe
-                        v-else
-                        class="w-6 h-6 shrink-0"
-                        :style="{ color: cfg.accent_color || '#0284c7' }"
-                    />
-                    <div class="min-w-0">
-                        <p
-                            class="font-semibold text-sm tracking-tight text-white truncate"
-                        >
-                            {{ cfg.site_title || "Noor Staffing Group" }}
-                        </p>
-                        <p class="text-xs opacity-80 truncate">
-                            {{ cfg.site_subtitle || "Enterprise HRMS" }}
-                        </p>
+            <div class="p-4 sm:p-5 border-b border-white/15 shrink-0">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                        <img
+                            v-if="
+                                cfg.logo_url && (cfg.show_logo ?? '1') === '1'
+                            "
+                            :src="cfg.logo_url"
+                            alt="Logo"
+                            :style="{
+                                maxHeight: `${cfg.logo_max_height || 38}px`,
+                                maxWidth: `${cfg.logo_max_width || 170}px`,
+                            }"
+                            class="rounded object-contain bg-white p-0.5 max-w-full shrink-0"
+                        />
+                        <Globe
+                            v-else
+                            class="w-6 h-6 shrink-0"
+                            :style="{ color: cfg.accent_color || '#0284c7' }"
+                        />
+                        <div class="min-w-0">
+                            <p
+                                class="font-semibold text-sm tracking-tight text-white truncate"
+                            >
+                                {{ cfg.site_title || "Noor Staffing Group" }}
+                            </p>
+                            <p class="text-xs opacity-80 truncate">
+                                {{ cfg.site_subtitle || "Enterprise HRMS" }}
+                            </p>
+                        </div>
                     </div>
+                    <button
+                        type="button"
+                        aria-label="Close navigation menu"
+                        class="lg:hidden shrink-0 rounded-md p-1.5 text-white/85 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                        @click="closeMobileMenu"
+                    >
+                        <X class="w-5 h-5" />
+                    </button>
                 </div>
 
                 <div
@@ -545,7 +617,7 @@ const logout = (): void => {
                     <button
                         v-if="canAccessAdminPortal"
                         type="button"
-                        class="py-1.5 rounded-md font-medium transition"
+                        class="py-1.5 rounded-md font-medium transition cursor-pointer"
                         :style="
                             activePortal === 'admin'
                                 ? {
@@ -562,7 +634,7 @@ const logout = (): void => {
                     <button
                         v-if="canAccessManagerPortal"
                         type="button"
-                        class="py-1.5 rounded-md font-medium transition"
+                        class="py-1.5 rounded-md font-medium transition cursor-pointer"
                         :style="
                             activePortal === 'manager'
                                 ? {
@@ -578,7 +650,7 @@ const logout = (): void => {
                     </button>
                     <button
                         type="button"
-                        class="py-1.5 rounded-md font-medium transition"
+                        class="py-1.5 rounded-md font-medium transition cursor-pointer"
                         :style="
                             activePortal === 'ess'
                                 ? {
@@ -602,7 +674,7 @@ const logout = (): void => {
                     v-for="item in navItems"
                     :key="item.label"
                     :href="item.href"
-                    class="flex items-center gap-3 px-3 py-2 rounded-md text-sm hover:bg-white/10 transition"
+                    class="flex items-center gap-3 px-3 py-2.5 lg:py-2 rounded-md text-sm hover:bg-white/10 transition"
                     :style="
                         page.url === item.href
                             ? {
@@ -612,6 +684,7 @@ const logout = (): void => {
                               }
                             : {}
                     "
+                    @click="closeMobileMenu"
                 >
                     <component
                         :is="item.icon"
@@ -631,7 +704,7 @@ const logout = (): void => {
                 >
                     <button
                         type="button"
-                        class="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm font-medium hover:bg-white/10 transition"
+                        class="w-full flex items-center justify-between px-3 py-2.5 lg:py-2 rounded-md text-sm font-medium hover:bg-white/10 transition cursor-pointer"
                         :style="
                             page.url.startsWith('/administration/settings')
                                 ? {
@@ -658,7 +731,7 @@ const logout = (): void => {
                             v-for="sub in settingsSubItems"
                             :key="sub.tab"
                             :href="`/administration/settings?tab=${sub.tab}`"
-                            class="flex items-center gap-2.5 px-3 py-1.5 rounded-md text-xs hover:bg-white/10 transition"
+                            class="flex items-center gap-2.5 px-3 py-2 lg:py-1.5 rounded-md text-xs hover:bg-white/10 transition"
                             :style="
                                 page.url.includes(`tab=${sub.tab}`)
                                     ? {
@@ -669,6 +742,7 @@ const logout = (): void => {
                                       }
                                     : {}
                             "
+                            @click="closeMobileMenu"
                         >
                             <component
                                 :is="sub.icon"
@@ -680,7 +754,9 @@ const logout = (): void => {
                 </div>
             </nav>
 
-            <div class="p-4 border-t border-white/15 space-y-3">
+            <div
+                class="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/15 space-y-3 shrink-0"
+            >
                 <div class="text-xs">
                     <p class="font-medium text-white truncate">
                         {{ user?.name }}
@@ -718,27 +794,37 @@ const logout = (): void => {
 
         <div class="flex-1 min-w-0 flex flex-col overflow-x-clip">
             <header
-                class="min-h-14 bg-white border-b border-slate-200 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2"
+                class="sticky top-0 z-30 lg:static min-h-14 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2"
             >
-                <div class="text-sm text-slate-500 min-w-0">
-                    Active Portal:
-                    <span class="font-semibold text-slate-900">
-                        {{
-                            activePortal === "admin"
-                                ? "Global Administration Portal"
-                                : activePortal === "manager"
-                                  ? "Manager Portal"
-                                  : "Employee Self-Service Portal"
-                        }}
-                    </span>
+                <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                    <button
+                        type="button"
+                        aria-label="Open navigation menu"
+                        class="lg:hidden shrink-0 inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-2 text-slate-700 hover:bg-slate-100 active:scale-95 transition cursor-pointer"
+                        @click="mobileMenuOpen = true"
+                    >
+                        <Menu class="w-5 h-5" />
+                    </button>
+                    <div
+                        class="text-xs sm:text-sm text-slate-500 min-w-0 truncate"
+                    >
+                        <span class="hidden sm:inline">Active Portal: </span>
+                        <span class="font-semibold text-slate-900">
+                            {{
+                                activePortal === "admin"
+                                    ? "Global Administration Portal"
+                                    : activePortal === "manager"
+                                      ? "Manager Portal"
+                                      : "Employee Self-Service Portal"
+                            }}
+                        </span>
+                    </div>
                 </div>
                 <div
-                    class="flex flex-wrap items-center gap-3 text-xs text-slate-500"
+                    class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs text-slate-500 shrink-0"
                 >
                     <Link
-                        v-if="
-                            canAccessAdminPortal && canManageSettings
-                        "
+                        v-if="canAccessAdminPortal && canManageSettings"
                         href="/administration/settings?tab=branding"
                         class="font-medium hover:underline whitespace-nowrap"
                         :style="{ color: cfg.primary_color || '#0284c7' }"
@@ -751,13 +837,13 @@ const logout = (): void => {
                         :style="{ color: cfg.primary_color || '#0284c7' }"
                         >Approvals Inbox</Link
                     >
-                    <span class="whitespace-nowrap"
+                    <span class="hidden sm:inline whitespace-nowrap"
                         >TZ:
                         <span class="font-mono text-slate-800">{{
                             cfg.default_timezone || user?.timezone || "UTC"
                         }}</span></span
                     >
-                    <span class="whitespace-nowrap"
+                    <span class="hidden md:inline whitespace-nowrap"
                         >Prefix:
                         <span class="font-mono font-semibold text-slate-800">{{
                             cfg.org_prefix || "NSG"
@@ -768,23 +854,23 @@ const logout = (): void => {
 
             <div
                 v-if="cfg.ess_banner_text"
-                class="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2 text-xs text-amber-900 font-medium"
+                class="bg-amber-50 border-b border-amber-200 px-3 sm:px-6 py-2 text-xs text-amber-900 font-medium break-words"
             >
                 {{ cfg.ess_banner_text }}
             </div>
 
             <main
-                class="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 2xl:p-6 overflow-x-hidden"
+                class="flex-1 min-w-0 w-full max-w-full p-3 sm:p-4 lg:p-5 2xl:p-6 overflow-x-hidden"
             >
                 <div
                     v-if="page.props.flash.success"
-                    class="mb-4 rounded-md bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800"
+                    class="mb-4 rounded-md bg-emerald-50 border border-emerald-200 px-3 sm:px-4 py-3 text-xs sm:text-sm text-emerald-800 break-words"
                 >
                     {{ page.props.flash.success }}
                 </div>
                 <div
                     v-if="page.props.flash.error"
-                    class="mb-4 rounded-md bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800"
+                    class="mb-4 rounded-md bg-red-50 border border-red-200 px-3 sm:px-4 py-3 text-xs sm:text-sm text-red-800 break-words"
                 >
                     {{ page.props.flash.error }}
                 </div>
@@ -793,7 +879,7 @@ const logout = (): void => {
             </main>
 
             <footer
-                class="border-t bg-white px-4 sm:px-6 py-3 text-xs text-slate-400 flex flex-wrap justify-between gap-2"
+                class="border-t bg-white px-3 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[11px] sm:text-xs text-slate-400 flex flex-wrap justify-between gap-2"
             >
                 <span>{{
                     cfg.footer_text || "Enterprise Multi-Country HRMS"
@@ -812,11 +898,11 @@ const logout = (): void => {
                 leave-to-class="opacity-0 translate-y-2"
             >
                 <button
-                    v-if="showBackToTop"
+                    v-if="showBackToTop && !mobileMenuOpen"
                     type="button"
                     aria-label="Back to top"
                     title="Back to top"
-                    class="fixed bottom-6 right-6 z-50 h-10 w-10 rounded-full shadow-lg border border-white/20 text-white flex items-center justify-center hover:brightness-110 active:scale-95 transition cursor-pointer"
+                    class="fixed bottom-5 right-5 z-30 h-10 w-10 rounded-full shadow-lg border border-white/20 text-white flex items-center justify-center hover:brightness-110 active:scale-95 transition cursor-pointer"
                     :style="{ backgroundColor: cfg.primary_color || '#0284c7' }"
                     @click="scrollToTop"
                 >

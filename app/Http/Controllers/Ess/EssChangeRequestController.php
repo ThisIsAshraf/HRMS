@@ -30,43 +30,49 @@ class EssChangeRequestController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $reqRow = DB::table('ess_change_requests')
-            ->where('uuid', $uuid)
-            ->where('status', 'pending')
-            ->first();
-        abort_if($reqRow === null, 404, 'Pending ESS change request not found.');
 
-        $emp = DB::table('employments')->where('id', (int) $reqRow->employment_id)->first();
-        abort_if($emp === null, 404, 'Employee record not found.');
+        $approvedReq = DB::transaction(function () use ($user, $uuid): object {
+            $reqRow = DB::table('ess_change_requests')
+                ->where('uuid', $uuid)
+                ->where('status', 'pending')
+                ->lockForUpdate()
+                ->first();
+            abort_if($reqRow === null, 404, 'Pending ESS change request not found.');
 
-        abort_unless($this->canReviewRequest($user, $reqRow, $emp), 403, 'You are not authorized to approve this ESS change request.');
+            $emp = DB::table('employments')->where('id', (int) $reqRow->employment_id)->first();
+            abort_if($emp === null, 404, 'Employee record not found.');
 
-        $rawPayload = json_decode((string) $reqRow->payload_json, true);
-        $rawPayload = is_array($rawPayload) ? $rawPayload : [];
+            abort_unless($this->canReviewRequest($user, $reqRow, $emp), 403, 'You are not authorized to approve this ESS change request.');
 
-        $this->changeRequests->applyRequestPayload(
-            (string) $reqRow->action_type,
-            $emp,
-            $rawPayload,
-            $user->id,
-            true,
-        );
+            $rawPayload = json_decode((string) $reqRow->payload_json, true);
+            $rawPayload = is_array($rawPayload) ? $rawPayload : [];
 
-        $now = now('UTC');
-        DB::table('ess_change_requests')->where('id', (int) $reqRow->id)->update([
-            'status' => 'approved',
-            'reviewed_by_user_id' => $user->id,
-            'reviewed_at' => $now,
-            'updated_at' => $now,
-        ]);
+            $this->changeRequests->applyRequestPayload(
+                (string) $reqRow->action_type,
+                $emp,
+                $rawPayload,
+                $user->id,
+                true,
+            );
+
+            $now = now('UTC');
+            DB::table('ess_change_requests')->where('id', (int) $reqRow->id)->update([
+                'status' => 'approved',
+                'reviewed_by_user_id' => $user->id,
+                'reviewed_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            return $reqRow;
+        });
 
         $this->notifyRequester(
-            (int) $reqRow->requested_by_user_id,
-            "ESS Request Approved: {$reqRow->summary}",
-            "Your self-service change request ({$reqRow->summary}) was approved by {$user->name} and has been applied to your profile.",
+            (int) $approvedReq->requested_by_user_id,
+            "ESS Request Approved: {$approvedReq->summary}",
+            "Your self-service change request ({$approvedReq->summary}) was approved by {$user->name} and has been applied to your profile.",
         );
 
-        return redirect()->back()->with('success', 'ESS change request approved and applied.');
+        return redirect()->back()->with('success', 'ESS change request approved and synced across Employee 360° and ESS.');
     }
 
     public function reject(Request $request, string $uuid): RedirectResponse
@@ -155,7 +161,10 @@ class EssChangeRequestController extends Controller
 
         abort_if($path === '' || ! str_starts_with($path, 'ess_staged_photos/') || ! Storage::disk('local')->exists($path), 404);
 
-        return Storage::disk('local')->response($path, null, [
+        /** @var \Illuminate\Filesystem\FilesystemAdapter $adapter */
+        $adapter = Storage::disk('local');
+
+        return $adapter->response($path, null, [
             'Cache-Control' => 'private, max-age=600',
         ]);
     }

@@ -684,21 +684,18 @@ class SystemBackupService
                     continue;
                 }
 
+                $photoStorage = app(\App\Domains\EmployeeCore\Services\EmployeePhotoStorageService::class);
                 $existingPhoto = (string) ($person->profile_photo_path ?? '');
-                if ($existingPhoto !== '' && Storage::disk('local')->exists($existingPhoto)) {
+                if ($photoStorage->resolveFile($existingPhoto) !== null) {
                     continue;
                 }
 
                 $ext = pathinfo($avatarRel, PATHINFO_EXTENSION) ?: 'jpg';
                 $personUuid = (string) ($person->uuid ?: $user->uuid ?: Str::uuid());
-                $privatePhotoPath = "private/photos/{$personUuid}_restored.{$ext}";
                 $bytes = Storage::disk('public')->get($avatarRel);
-                Storage::disk('local')->put($privatePhotoPath, $bytes);
-
-                DB::table('persons')->where('id', (int) $person->id)->update([
-                    'profile_photo_path' => $privatePhotoPath,
-                    'updated_at' => now('UTC'),
-                ]);
+                if (is_string($bytes) && $bytes !== '') {
+                    $photoStorage->storeBytesForPerson((int) $person->id, $bytes, $ext, $personUuid);
+                }
             }
         } catch (Throwable) {
             // Never block restore completion

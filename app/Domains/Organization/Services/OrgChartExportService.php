@@ -148,7 +148,8 @@ class OrgChartExportService
 
         $nodes = $rows->map(static function ($r) use ($primaryManagerByEmp, $secondaryManagersByEmp): array {
             $photoPath = (string) ($r->profile_photo_path ?? '');
-            $hasPhoto = $photoPath !== '' && (Storage::disk('local')->exists($photoPath) || Storage::disk('public')->exists($photoPath));
+            $resolvedPhoto = app(\App\Domains\EmployeeCore\Services\EmployeePhotoStorageService::class)->resolveFile($photoPath);
+            $hasPhoto = $resolvedPhoto !== null;
             $fullName = trim($r->first_name . ' ' . ($r->last_name ?? ''));
 
             return [
@@ -159,7 +160,7 @@ class OrgChartExportService
                 'work_email' => (string) ($r->work_email ?? ''),
                 'preferred_name' => $r->preferred_name ? (string) $r->preferred_name : null,
                 'has_photo' => $hasPhoto,
-                'photo_url' => $hasPhoto ? "/employees/{$r->uuid}/photo" : null,
+                'photo_url' => $hasPhoto ? "/employees/{$r->uuid}/photo?v={$resolvedPhoto['version']}" : null,
                 'photo_path' => $hasPhoto ? $photoPath : null,
                 'company_id' => (int) $r->company_id,
                 'company_name' => (string) $r->company_name,

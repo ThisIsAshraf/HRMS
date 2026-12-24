@@ -1814,20 +1814,17 @@ class EmployeeController extends Controller
         $this->scopeService->authorizePermission($user, 'employee.update', $employment->legal_entity_id);
 
         $request->validate([
-            'photo' => ['required', 'image', 'max:4096'],
+            'photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
         ]);
+
+        $personUuid = (string) (DB::table('persons')->where('id', $employment->person_id)->value('uuid') ?? $employment->uuid);
 
         /** @var UploadedFile $photo */
         $photo = $request->file('photo');
-        $key = 'avatars/' . $employment->uuid . '.' . $photo->getClientOriginalExtension();
-        $photo->storeAs('avatars', basename($key), 'local');
+        app(\App\Domains\EmployeeCore\Services\EmployeePhotoStorageService::class)
+            ->storeUploadedForPerson((int) $employment->person_id, $photo, $personUuid);
 
-        DB::table('persons')->where('id', $employment->person_id)->update([
-            'profile_photo_path' => $key,
-            'updated_at' => now('UTC'),
-        ]);
-
-        return redirect()->back()->with('success', 'Employee profile photograph updated.');
+        return redirect()->back()->with('success', 'Employee profile photograph updated across Admin and ESS.');
     }
 
     public function showPhoto(Request $request, string $uuid): BinaryFileResponse
@@ -1835,17 +1832,27 @@ class EmployeeController extends Controller
         /** @var User $user */
         $user = $request->user();
         $employment = Employment::where('uuid', $uuid)->firstOrFail();
-        $isDirectOrIndirectReport = $this->scopeService->isManagerOnly($user) && in_array((int) $employment->id, $this->scopeService->managedEmploymentIds($user), true);
-        if ($isDirectOrIndirectReport) {
-            $this->scopeService->authorizePermission($user, 'employee.view');
-        } else {
-            $this->scopeService->authorizePermission($user, 'employee.view', $employment->legal_entity_id);
+
+        $isSelf = $user->person_id !== null && (int) $user->person_id === (int) $employment->person_id;
+        if (! $isSelf) {
+            $managedIds = method_exists($this->scopeService, 'managedEmploymentIdsWithDelegations')
+                ? $this->scopeService->managedEmploymentIdsWithDelegations($user)
+                : $this->scopeService->managedEmploymentIds($user);
+            $isDirectOrIndirectReport = $this->scopeService->isManagerOnly($user) && in_array((int) $employment->id, $managedIds, true);
+            if ($isDirectOrIndirectReport) {
+                $this->scopeService->authorizePermission($user, 'employee.view');
+            } else {
+                $this->scopeService->authorizePermission($user, 'employee.view', $employment->legal_entity_id);
+            }
         }
 
         $path = (string) (DB::table('persons')->where('id', $employment->person_id)->value('profile_photo_path') ?? '');
-        abort_unless($path !== '' && Storage::disk('local')->exists($path), 404);
+        $resolved = app(\App\Domains\EmployeeCore\Services\EmployeePhotoStorageService::class)->resolveFile($path);
+        abort_if($resolved === null, 404);
 
-        return response()->file(Storage::disk('local')->path($path));
+        return response()->file($resolved['full_path'], [
+            'Cache-Control' => 'private, max-age=300',
+        ]);
     }
 
     public function updatePersonal(Request $request, string $uuid): RedirectResponse
