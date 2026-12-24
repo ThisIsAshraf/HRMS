@@ -242,6 +242,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/administration/settings/forms/payslip', [FormsAndCertificatesController::class, 'updatePayslipTemplate'])->name('administration.settings.forms.payslip');
     Route::post('/administration/settings/forms/offer-letter', [FormsAndCertificatesController::class, 'updateOfferLetterTemplate'])->name('administration.settings.forms.offer-letter');
     Route::post('/administration/settings/onboarding-packet', [SystemSettingsController::class, 'updateOnboardingPacket'])->name('administration.settings.onboarding-packet');
+    Route::post('/administration/settings/onboarding-packet/doc-types', [\App\Http\Controllers\Administration\OnboardingDocTypeMappingController::class, 'update'])->name('administration.settings.onboarding-packet.doc-types');
     Route::post('/administration/settings/email-templates', [SystemSettingsController::class, 'updateEmailTemplates'])->name('administration.settings.email-templates');
     Route::post('/administration/settings/api-clients/{uuid}/toggle', [SystemSettingsController::class, 'toggleApiClient'])->name('administration.settings.api.toggle');
     Route::post('/administration/settings/api-clients/{uuid}/test-webhook', [SystemSettingsController::class, 'testApiWebhook'])->name('administration.settings.api.test-webhook');

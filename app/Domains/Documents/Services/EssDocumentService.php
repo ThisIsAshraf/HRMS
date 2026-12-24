@@ -68,7 +68,7 @@ class EssDocumentService
         $hasStatusTable = Schema::hasTable('document_verification_statuses');
         $hasStatusCode = $hasStatusTable && Schema::hasColumn('document_verification_statuses', 'code');
         $hasStatusName = $hasStatusTable && Schema::hasColumn('document_verification_statuses', 'name');
-        $hasDocNumber = Schema::hasColumn('employee_documents', 'document_number');
+        $hasDocNumber = Schema::hasColumn('employee_documents', 'masked_document_number');
         $hasNotes = Schema::hasColumn('employee_documents', 'notes');
         $hasCurrentVer = Schema::hasColumn('employee_documents', 'current_version_number');
 
@@ -90,7 +90,7 @@ class EssDocumentService
             $select[] = 'employee_documents.current_version_number';
         }
         if ($hasDocNumber) {
-            $select[] = 'employee_documents.document_number';
+            $select[] = 'employee_documents.masked_document_number';
         }
         if ($hasNotes) {
             $select[] = 'employee_documents.notes';
@@ -112,7 +112,7 @@ class EssDocumentService
                 $sub->whereRaw('LOWER(employee_documents.title) LIKE ?', [$like])
                     ->orWhereRaw('LOWER(document_types.name) LIKE ?', [$like]);
                 if ($hasDocNumber) {
-                    $sub->orWhereRaw('LOWER(COALESCE(employee_documents.document_number, \'\')) LIKE ?', [$like]);
+                    $sub->orWhereRaw('LOWER(COALESCE(employee_documents.masked_document_number, \'\')) LIKE ?', [$like]);
                 }
             });
         }
@@ -172,7 +172,7 @@ class EssDocumentService
                 'document_type_id' => (int) $row->document_type_id,
                 'type_name' => (string) $row->type_name,
                 'title' => (string) $row->title,
-                'document_number' => $hasDocNumber && ! empty($row->document_number) ? (string) $row->document_number : null,
+                'document_number' => $hasDocNumber && ! empty($row->masked_document_number) ? (string) $row->masked_document_number : null,
                 'expiry_date' => $row->expiry_date ? (string) $row->expiry_date : null,
                 'notes' => $hasNotes && ! empty($row->notes) ? (string) $row->notes : null,
                 'verification_status' => $statusCode,

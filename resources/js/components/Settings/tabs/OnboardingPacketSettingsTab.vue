@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import OnboardingDocTypeMappingCard from "@/components/Settings/tabs/OnboardingDocTypeMappingCard.vue";
 
 interface CustomFieldItem {
     key: string;
@@ -23,6 +24,14 @@ const props = defineProps<{
         show_auto_create_login?: boolean;
         default_auto_create_login?: boolean;
         orphaned_deleted_persons_count: number;
+    } | null;
+    documentTypes?: Array<{ id: number; code?: string; name: string }>;
+    onboardingDocMapping?: {
+        nid_id: number | null;
+        passport_id: number | null;
+        birth_certificate_id: number | null;
+        checkbook_id: number | null;
+        fallback_id: number | null;
     } | null;
 }>();
 
@@ -763,5 +772,10 @@ const submit = (): void => {
                 </label>
             </div>
         </form>
+
+        <OnboardingDocTypeMappingCard
+            :document-types="documentTypes ?? []"
+            :onboarding-doc-mapping="onboardingDocMapping"
+        />
     </div>
 </template>

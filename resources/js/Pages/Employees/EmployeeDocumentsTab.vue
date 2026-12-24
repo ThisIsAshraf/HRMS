@@ -510,7 +510,21 @@ const deleteDoc = (uuid: string) => {
                             <Badge v-if="doc.is_expiring_soon" variant="destructive">
                                 Expiring ({{ doc.days_until_expiry }}d)
                             </Badge>
-                            <Badge>{{ doc.verification_status }}</Badge>
+                            <Badge
+                                variant="outline"
+                                class="capitalize"
+                                :class="
+                                    doc.verification_status === 'verified' ||
+                                    doc.verification_status === 'approved'
+                                        ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-600'
+                                        : doc.verification_status === 'rejected' ||
+                                            doc.verification_status === 'expired'
+                                          ? 'bg-rose-600 text-white border-rose-700 hover:bg-rose-600'
+                                          : 'bg-amber-50 text-amber-800 border-amber-300'
+                                "
+                            >
+                                {{ doc.verification_status }}
+                            </Badge>
                         </div>
                     </div>
 

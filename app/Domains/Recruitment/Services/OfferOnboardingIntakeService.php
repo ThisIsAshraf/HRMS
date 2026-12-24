@@ -558,16 +558,23 @@ class OfferOnboardingIntakeService
                 ->whereIn('file_category', ['gov_id', 'checkbook_page'])
                 ->get();
 
-            $defaultDocTypeId = DB::table('document_types')->orderBy('id')->value('id');
+            $docTypeMapper = app(\App\Domains\Recruitment\Services\OnboardingDocumentTypeMappingService::class);
+            $docTypeMapper->ensureDefaultDocumentTypes();
             $verifiedStatusId = Schema::hasTable('document_verification_statuses')
                 ? (DB::table('document_verification_statuses')->where('code', 'verified')->value('id')
                     ?? DB::table('document_verification_statuses')->orderBy('id')->value('id'))
                 : null;
 
             foreach ($intakeFiles as $iFile) {
-                $title = $iFile->file_category === 'gov_id'
+                $isGovId = $iFile->file_category === 'gov_id';
+                $title = $isGovId
                     ? 'Government ID (' . strtoupper((string) ($payload['id_type'] ?? 'NID')) . ')'
                     : 'Blank Checkbook Page Copy';
+                $resolvedDocTypeId = $docTypeMapper->resolveForIntakeFile(
+                    (string) $iFile->file_category,
+                    (string) ($payload['id_type'] ?? 'nid'),
+                );
+                $docNumRaw = $isGovId ? trim((string) ($payload['id_number'] ?? '')) : '';
 
                 $existsDoc = DB::table('employee_documents')
                     ->where('employment_id', (int) $employment->id)
@@ -575,12 +582,12 @@ class OfferOnboardingIntakeService
                     ->whereNull('deleted_at')
                     ->first();
 
-                if ($existsDoc === null && $defaultDocTypeId !== null) {
+                if ($existsDoc === null && $resolvedDocTypeId !== null) {
                     $docUuid = (string) Str::uuid();
-                    $docId = DB::table('employee_documents')->insertGetId([
+                    $insertDoc = [
                         'uuid' => $docUuid,
                         'employment_id' => (int) $employment->id,
-                        'document_type_id' => (int) $defaultDocTypeId,
+                        'document_type_id' => $resolvedDocTypeId,
                         'verification_status_id' => $verifiedStatusId !== null ? (int) $verifiedStatusId : 1,
                         'title' => $title,
                         'issuing_country_id' => (int) $legalEntity->country_id,
@@ -588,7 +595,12 @@ class OfferOnboardingIntakeService
                         'notes' => 'Synced from approved Onboarding Intake (' . (string) $iFile->original_name . ')',
                         'created_at' => now('UTC'),
                         'updated_at' => now('UTC'),
-                    ]);
+                    ];
+                    if ($docNumRaw !== '' && Schema::hasColumn('employee_documents', 'encrypted_document_number')) {
+                        $insertDoc['encrypted_document_number'] = \Illuminate\Support\Facades\Crypt::encryptString($docNumRaw);
+                        $insertDoc['masked_document_number'] = PersonIdentifier::makeMaskedValue($docNumRaw);
+                    }
+                    $docId = DB::table('employee_documents')->insertGetId($insertDoc);
 
                     if (Schema::hasTable('document_versions')) {
                         DB::table('document_versions')->insert([

@@ -1190,7 +1190,7 @@ class EmployeeController extends Controller
                 ->orderBy('title')
                 ->get(),
             'employmentTypes' => DB::table('employment_types')->select(['id', 'code', 'name'])->get(),
-            'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name', 'has_expiry'])->orderBy('id')->get(),
+            'documentTypes' => DB::table('document_types')->select(['id', 'code', 'name', 'has_expiry'])->orderBy('name')->get(),
             'countries' => DB::table('countries')->select(['id', 'iso2', 'name'])->get(),
             'availableManagers' => $this->resolveAvailableManagers(),
             'existingPersonsPage' => ($existingPersonsPage = app(\App\Domains\EmployeeCore\Services\ExistingPersonLookupService::class)->paginateLinkablePersons($user, '', 1)),

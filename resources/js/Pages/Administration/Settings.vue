@@ -34,6 +34,7 @@ const props = defineProps<{
     referenceLogs?: any[];
     familySettings?: any;
     hireFormPolicy?: any;
+    onboardingDocMapping?: any;
     familyLogs?: any[];
     serverRuntime?: any;
     serverLimitLogs?: any[];
@@ -276,6 +277,8 @@ const tabTitles: Record<string, string> = {
                 v-else-if="activeTab === 'onboarding-packet'"
                 :settings="settings"
                 :hire-form-policy="hireFormPolicy"
+                :document-types="documentTypes ?? []"
+                :onboarding-doc-mapping="onboardingDocMapping"
             />
             <EmailTemplatesSettingsTab
                 v-else-if="activeTab === 'email-templates'"

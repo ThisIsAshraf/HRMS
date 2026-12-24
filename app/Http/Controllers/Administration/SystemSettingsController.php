@@ -105,6 +105,7 @@ class SystemSettingsController extends Controller
             'referenceSettings' => app(\App\Domains\EmployeeCore\Services\EmployeeReferenceService::class)->settings(),
             'referenceLogs' => app(\App\Domains\EmployeeCore\Services\EmployeeReferenceService::class)->recentSettingsLogs(),
             'demoSandbox' => app(\App\Domains\EmployeeCore\Services\DemoEmployeeSandboxService::class)->viewProps($request),
+            'onboardingDocMapping' => app(\App\Domains\Recruitment\Services\OnboardingDocumentTypeMappingService::class)->mapping(),
         ]);
     }
 
