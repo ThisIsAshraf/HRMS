@@ -606,7 +606,6 @@ class OfferOnboardingIntakeService
                     'updated_at' => now('UTC'),
                 ]);
 
-            $this->accountProvisioning->repairExistingEmployeeAccounts();
 
             return ['person_id' => (int) $person->id, 'employment_id' => (int) $employment->id];
         });

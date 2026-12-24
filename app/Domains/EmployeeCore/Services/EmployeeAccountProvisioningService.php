@@ -195,7 +195,7 @@ class EmployeeAccountProvisioningService
                         ->where('person_id', (int) $user->person_id)
                         ->whereNull('deleted_at')
                         ->pluck('legal_entity_id')
-                        ->map(static fn ($id): int => (int) $id)
+                        ->map(static fn($id): int => (int) $id)
                         ->all();
                     $activeEntityIds = array_values(array_unique([...$activeEntityIds, ...$personEntityIds]));
                 }
@@ -235,6 +235,10 @@ class EmployeeAccountProvisioningService
     }
 
     /**
+     * Repair roles/hashes on existing active employee accounts.
+     * Respects Admin Panel Hire Form Login Policy so pruned/deleted or missing accounts
+     * are never auto-created or resurrected when Google SSO-only mode is active.
+     *
      * @return array{updated:int,created:int,managers:int,employees:int,skipped_admins:int}
      */
     public function repairExistingEmployeeAccounts(bool $forceResetNonCustomOnly = false): array
@@ -243,23 +247,24 @@ class EmployeeAccountProvisioningService
             return ['updated' => 0, 'created' => 0, 'managers' => 0, 'employees' => 0, 'skipped_admins' => 0];
         }
 
+        $allowAutoCreate = app(ExistingPersonLookupService::class)->allowAutoCreateLogin();
         $workEmailTypeId = (int) (DB::table('contact_types')->where('code', 'work_email')->value('id') ?? 0);
         $personalEmailTypeId = (int) (DB::table('contact_types')->where('code', 'personal_email')->value('id') ?? 0);
         $managerRoleIds = DB::table('roles')
             ->whereIn('code', ['department_manager', 'reporting_manager'])
             ->pluck('id')
-            ->map(static fn ($id): int => (int) $id)
+            ->map(static fn($id): int => (int) $id)
             ->all();
 
         $inactiveStatuses = DB::table('employment_statuses')
             ->whereIn('code', ['terminated', 'resigned', 'deceased', 'retired'])
             ->pluck('id')
-            ->map(static fn ($id): int => (int) $id)
+            ->map(static fn($id): int => (int) $id)
             ->all();
 
         $employments = DB::table('employments')
             ->whereNull('deleted_at')
-            ->when($inactiveStatuses !== [], fn ($q) => $q->whereNotIn('employment_status_id', $inactiveStatuses))
+            ->when($inactiveStatuses !== [], fn($q) => $q->whereNotIn('employment_status_id', $inactiveStatuses))
             ->orderBy('id')
             ->get();
 
@@ -297,15 +302,28 @@ class EmployeeAccountProvisioningService
             }
 
             $existingUser = User::withTrashed()
-                ->where('person_id', $person->id)
-                ->when($workEmail !== '', static function ($q) use ($workEmail): void {
-                    $q->orWhereRaw('LOWER(TRIM(email)) = ?', [$workEmail]);
+                ->where(static function ($q) use ($person, $workEmail): void {
+                    $q->where('person_id', $person->id);
+                    if ($workEmail !== '') {
+                        $q->orWhereRaw('LOWER(TRIM(email)) = ?', [$workEmail]);
+                    }
                 })
+                ->orderByRaw('CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END')
+                ->orderByDesc('id')
                 ->first();
 
             if ($existingUser !== null && $this->isProtectedAdminUser($existingUser)) {
                 $skippedAdmins++;
 
+                continue;
+            }
+
+            // Never mass-create, restore trashed/pruned accounts, or re-enable manually disabled accounts
+            if ($existingUser === null || $existingUser->trashed()) {
+                if (! $allowAutoCreate) {
+                    continue;
+                }
+            } elseif (! $existingUser->is_active) {
                 continue;
             }
 
@@ -327,12 +345,12 @@ class EmployeeAccountProvisioningService
             $hasManagerRole = $existingUser !== null
                 && $managerRoleIds !== []
                 && DB::table('user_roles')
-                    ->where('user_id', $existingUser->id)
-                    ->whereIn('role_id', $managerRoleIds)
-                    ->exists();
+                ->where('user_id', $existingUser->id)
+                ->whereIn('role_id', $managerRoleIds)
+                ->exists();
 
             $isManager = $hasDirectReports || $hasManagerRole;
-            $wasMissing = $existingUser === null;
+            $wasMissing = $existingUser === null || $existingUser->trashed();
 
             $this->provisionAccount(
                 person: $person,
@@ -401,13 +419,13 @@ class EmployeeAccountProvisioningService
         $inactiveStatuses = DB::table('employment_statuses')
             ->whereIn('code', ['terminated', 'resigned', 'deceased', 'retired'])
             ->pluck('id')
-            ->map(static fn ($id): int => (int) $id)
+            ->map(static fn($id): int => (int) $id)
             ->all();
 
         $empRow = DB::table('employments')
             ->where('person_id', (int) $contact->person_id)
             ->whereNull('deleted_at')
-            ->when($inactiveStatuses !== [], fn ($q) => $q->whereNotIn('employment_status_id', $inactiveStatuses))
+            ->when($inactiveStatuses !== [], fn($q) => $q->whereNotIn('employment_status_id', $inactiveStatuses))
             ->orderByDesc('id')
             ->first();
 
@@ -444,13 +462,14 @@ class EmployeeAccountProvisioningService
         $protectedRoleIds = DB::table('roles')
             ->whereIn('code', self::PROTECTED_ADMIN_ROLE_CODES)
             ->pluck('id')
-            ->map(static fn ($id): int => (int) $id)
+            ->map(static fn($id): int => (int) $id)
             ->all();
 
         if ($protectedRoleIds !== [] && DB::table('user_roles')
             ->where('user_id', $user->id)
             ->whereIn('role_id', $protectedRoleIds)
-            ->exists()) {
+            ->exists()
+        ) {
             return true;
         }
 
