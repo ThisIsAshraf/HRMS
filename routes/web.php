@@ -269,6 +269,7 @@ Route::middleware('auth')->group(function (): void {
     Route::delete('/administration/settings/api-clients/{uuid}', [SystemSettingsController::class, 'deleteApiClient'])->name('administration.settings.api.delete');
     Route::post('/administration/settings/sso', [SystemSettingsController::class, 'storeSsoProvider'])->name('administration.settings.sso.store');
     Route::delete('/administration/settings/sso/{uuid}', [SystemSettingsController::class, 'deleteSsoProvider'])->name('administration.settings.sso.delete');
+    Route::post('/administration/settings/sso/ess-password-policy', [\App\Http\Controllers\Administration\EssPasswordPolicyController::class, 'update'])->name('administration.settings.sso.ess-password-policy');
 
     // Dedicated Backup & Recovery Routes
     Route::post('/administration/settings/backups', [BackupController::class, 'store'])->name('administration.settings.backups.store');

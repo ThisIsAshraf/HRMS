@@ -123,6 +123,8 @@ class SystemSettingsService
             'dashboard_widgets_json' => '{"show_hero_banner":true,"show_quick_actions":true,"show_kpi_cards":true,"show_visual_charts":true,"show_status_donut_and_pulse":true,"show_milestone_alerts":true,"show_recent_hires":true,"show_entities_and_bulletins":true}',
             'dashboard_quick_actions_json' => '[{"code":"hire_employee","label":"Hire New Employee","description":"Onboard employee & assign entity","href":"/employees/create","accent":"emerald","is_active":true},{"code":"employee_directory","label":"Employee 360\u00b0 Directory","description":"Profiles, docs, family & references","href":"/employees","accent":"blue","is_active":true},{"code":"approvals_inbox","label":"Unified Approvals Inbox","description":"ESS, onboarding, leave & expenses","href":"/approvals","accent":"amber","is_active":true},{"code":"offer_letters","label":"Offer Letters & Packets","description":"4-page PDF, e-sign & intake links","href":"/recruitment","accent":"rose","is_active":true},{"code":"payroll_console","label":"Compensation & Payroll","description":"Structures, runs & payslips","href":"/payroll","accent":"violet","is_active":true},{"code":"org_hierarchy","label":"Org Chart & Entities","description":"Reporting lines & jurisdictions","href":"/org-chart","accent":"slate","is_active":true}]',
             'ess_require_approval_references' => '1',
+            'ess_allow_password_change' => '0',
+            'ess_allow_admin_password_change' => '1',
 
             // Onboarding Packet Emergency Contacts & References Counts
             'intake_emergency_contacts_count' => '2',

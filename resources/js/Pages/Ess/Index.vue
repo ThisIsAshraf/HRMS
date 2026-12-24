@@ -31,6 +31,7 @@ const authUser = (
 const props = defineProps<{
     canManageHr: boolean;
     canPublishAnnouncements: boolean;
+    canChangePassword?: boolean;
     avatarUrl: string | null;
     myChangeRequests?: Paginated<{
         id: number;
@@ -240,6 +241,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
             <MyProfileEditor
                 v-if="myEmployment"
                 :avatar-url="avatarUrl"
+                :can-change-password="canChangePassword ?? false"
                 :my-employment="myEmployment"
                 :contacts="contacts"
                 :addresses="addresses"
@@ -293,7 +295,8 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                     </div>
                 </CardHeader>
                 <CardContent
-                    class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs"
+                    class="grid grid-cols-1 gap-6 text-xs"
+                    :class="canChangePassword ? 'lg:grid-cols-2' : 'max-w-xl'"
                 >
                     <form
                         class="space-y-2.5 min-w-0"
@@ -343,6 +346,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                     </form>
 
                     <form
+                        v-if="canChangePassword"
                         class="space-y-2 min-w-0"
                         @submit.prevent="
                             passwordForm.post('/ess/profile/password', {

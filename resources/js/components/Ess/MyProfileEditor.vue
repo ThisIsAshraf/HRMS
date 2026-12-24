@@ -43,6 +43,7 @@ interface AddressRow {
 
 const props = defineProps<{
     avatarUrl: string | null;
+    canChangePassword?: boolean;
     myEmployment: {
         id: number;
         uuid: string;
@@ -351,7 +352,7 @@ const docForm = useForm<{
                             profileTab === 'security' ? 'default' : 'outline'
                         "
                         @click="profileTab = 'security'"
-                        >Photo &amp; Password</Button
+                        >{{ canChangePassword ? "Photo & Password" : "Profile Photo" }}</Button
                     >
                 </div>
             </div>
@@ -855,8 +856,12 @@ const docForm = useForm<{
                 </form>
             </div>
 
-            <!-- 6. PROFILE PHOTO (IMMEDIATE) & PASSWORD -->
-            <div v-else class="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0">
+            <!-- 6. PROFILE PHOTO (IMMEDIATE) & OPTIONAL PASSWORD -->
+            <div
+                v-else
+                class="grid grid-cols-1 gap-6 min-w-0"
+                :class="canChangePassword ? 'lg:grid-cols-2' : 'max-w-xl'"
+            >
                 <form
                     class="space-y-3 min-w-0"
                     @submit.prevent="
@@ -907,6 +912,7 @@ const docForm = useForm<{
                 </form>
 
                 <form
+                    v-if="canChangePassword"
                     class="space-y-2.5 min-w-0"
                     @submit.prevent="
                         passwordForm.post('/ess/profile/password', {

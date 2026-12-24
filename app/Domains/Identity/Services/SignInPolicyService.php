@@ -52,4 +52,61 @@ class SignInPolicyService
     {
         return $this->signinModeForUser($user) !== self::MODE_PASSWORD_ONLY;
     }
+
+    public function isEssPasswordChangeEnabled(): bool
+    {
+        if (! Schema::hasTable('system_settings')) {
+            return false;
+        }
+
+        $val = DB::table('system_settings')
+            ->where('key', 'ess_allow_password_change')
+            ->value('value');
+
+        return $val !== null && (string) $val === '1';
+    }
+
+    public function isAdminBreakGlassPasswordChangeEnabled(): bool
+    {
+        if (! Schema::hasTable('system_settings')) {
+            return true;
+        }
+
+        $val = DB::table('system_settings')
+            ->where('key', 'ess_allow_admin_password_change')
+            ->value('value');
+
+        return $val === null || (string) $val === '1';
+    }
+
+    public function canUserChangePasswordInEss(User $user): bool
+    {
+        if ($this->signinModeForUser($user) === self::MODE_SSO_ONLY) {
+            return false;
+        }
+
+        if ($this->isEssPasswordChangeEnabled()) {
+            return true;
+        }
+
+        if (! $this->isAdminBreakGlassPasswordChangeEnabled()) {
+            return false;
+        }
+
+        return $this->isGlobalSuperAdmin($user);
+    }
+
+    private function isGlobalSuperAdmin(User $user): bool
+    {
+        if (! Schema::hasTable('user_roles') || ! Schema::hasTable('roles')) {
+            return false;
+        }
+
+        return DB::table('user_roles')
+            ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+            ->where('user_roles.user_id', $user->id)
+            ->whereNull('user_roles.effective_to')
+            ->where('roles.code', 'global_super_admin')
+            ->exists();
+    }
 }

@@ -102,6 +102,12 @@ const ssoForm = useForm({
     sso_default_role_code: props.settings.sso_default_role_code ?? "employee",
 });
 
+const essPasswordPolicyForm = useForm({
+    ess_allow_password_change: props.settings.ess_allow_password_change ?? "0",
+    ess_allow_admin_password_change:
+        props.settings.ess_allow_admin_password_change ?? "1",
+});
+
 const appOrigin =
     typeof window !== "undefined"
         ? window.location.origin
@@ -660,6 +666,94 @@ const onProviderChange = () => {
                         </button>
                     </div>
                 </div>
+            </CardContent>
+        </Card>
+
+        <Card>
+            <CardHeader>
+                <CardTitle class="text-base">
+                    ESS &amp; Manager Self-Service Password Policy
+                </CardTitle>
+                <CardDescription>
+                    Control whether users see the Change Login Password form in the ESS and Manager portals. Keep disabled when using Google Workspace / Microsoft SSO.
+                </CardDescription>
+            </CardHeader>
+            <CardContent class="text-xs">
+                <form
+                    class="space-y-3"
+                    @submit.prevent="
+                        essPasswordPolicyForm.post(
+                            '/administration/settings/sso/ess-password-policy',
+                            { preserveScroll: true },
+                        )
+                    "
+                >
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <label
+                            class="flex items-start gap-2.5 rounded-lg border p-3 bg-slate-50 cursor-pointer"
+                        >
+                            <input
+                                type="checkbox"
+                                class="mt-0.5"
+                                :checked="
+                                    essPasswordPolicyForm.ess_allow_password_change ===
+                                    '1'
+                                "
+                                @change="
+                                    essPasswordPolicyForm.ess_allow_password_change =
+                                        ($event.target as HTMLInputElement)
+                                            .checked
+                                            ? '1'
+                                            : '0'
+                                "
+                            />
+                            <span>
+                                <strong class="block text-slate-900">
+                                    Allow Employees &amp; Managers to Change Password in ESS
+                                </strong>
+                                <span class="text-slate-500">
+                                    When unchecked, the Change Login Password form is hidden and server-blocked across ESS &amp; Manager portals (tab displays as "Profile Photo").
+                                </span>
+                            </span>
+                        </label>
+
+                        <label
+                            class="flex items-start gap-2.5 rounded-lg border p-3 bg-slate-50 cursor-pointer"
+                        >
+                            <input
+                                type="checkbox"
+                                class="mt-0.5"
+                                :checked="
+                                    essPasswordPolicyForm.ess_allow_admin_password_change ===
+                                    '1'
+                                "
+                                @change="
+                                    essPasswordPolicyForm.ess_allow_admin_password_change =
+                                        ($event.target as HTMLInputElement)
+                                            .checked
+                                            ? '1'
+                                            : '0'
+                                "
+                            />
+                            <span>
+                                <strong class="block text-slate-900">
+                                    Keep Break-Glass Password Change for Global Super Admins
+                                </strong>
+                                <span class="text-slate-500">
+                                    Allows Global Super Admin accounts (when not set to SSO-only) to manage their emergency password even while disabled for staff.
+                                </span>
+                            </span>
+                        </label>
+                    </div>
+
+                    <Button
+                        type="submit"
+                        size="sm"
+                        :disabled="essPasswordPolicyForm.processing"
+                    >
+                        Save Password Visibility Policy
+                    </Button>
+                </form>
             </CardContent>
         </Card>
     </div>

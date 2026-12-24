@@ -245,6 +245,7 @@ class EssPortalController extends Controller
         return Inertia::render('Ess/Index', [
             'canManageHr' => $canManageHr,
             'canPublishAnnouncements' => $canPublishAnnouncements,
+            'canChangePassword' => app(\App\Domains\Identity\Services\SignInPolicyService::class)->canUserChangePasswordInEss($user),
             'avatarUrl' => $resolvedAvatarUrl,
             'myEmployment' => $myEmployment,
             'contacts' => $contacts,
@@ -599,6 +600,10 @@ class EssPortalController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+
+        if (! app(\App\Domains\Identity\Services\SignInPolicyService::class)->canUserChangePasswordInEss($user)) {
+            return redirect()->back()->with('error', 'Self-service password changes are disabled by your administrator. Please sign in using corporate SSO.');
+        }
 
         $validated = $request->validate([
             'current_password' => ['required', 'string'],
