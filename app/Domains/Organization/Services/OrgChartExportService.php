@@ -6,11 +6,11 @@ namespace App\Domains\Organization\Services;
 
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
+use App\Domains\EmployeeCore\Services\EmployeePhotoStorageService;
 use App\Domains\Identity\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
@@ -25,6 +25,8 @@ class OrgChartExportService
     public function __construct(
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SystemSettingsService $settingsService,
+        private readonly ?EmployeePhotoStorageService $photoStorage = null,
+        private readonly ?OrgChartPhotoEncoder $photoEncoder = null,
     ) {}
 
     /**
@@ -43,6 +45,7 @@ class OrgChartExportService
     {
         $allowedEntityIds = $this->scopeService->allowedLegalEntityIds($user);
         $settings = $this->settingsService->allSettings();
+        $photoStorage = $this->photoStorage ?? app(EmployeePhotoStorageService::class);
 
         $companies = DB::table('companies')
             ->whereNull('deleted_at')
@@ -86,7 +89,7 @@ class OrgChartExportService
             ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
             ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
             ->leftJoin('branches', 'branches.id', '=', 'ea.branch_id')
-            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
+            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds))
             ->whereNull('employments.deleted_at')
             ->whereIn('employment_statuses.code', ['active', 'probation', 'on_leave'])
             ->select([
@@ -146,9 +149,9 @@ class OrgChartExportService
             }
         }
 
-        $nodes = $rows->map(static function ($r) use ($primaryManagerByEmp, $secondaryManagersByEmp): array {
+        $nodes = $rows->map(static function ($r) use ($primaryManagerByEmp, $secondaryManagersByEmp, $photoStorage): array {
             $photoPath = (string) ($r->profile_photo_path ?? '');
-            $resolvedPhoto = app(\App\Domains\EmployeeCore\Services\EmployeePhotoStorageService::class)->resolveFile($photoPath);
+            $resolvedPhoto = $photoStorage->resolveFile($photoPath);
             $hasPhoto = $resolvedPhoto !== null;
             $fullName = trim($r->first_name . ' ' . ($r->last_name ?? ''));
 
@@ -209,6 +212,7 @@ class OrgChartExportService
 
         $departments = $departments->sortBy(static function ($d) use ($deptRankMap): array {
             $rank = $deptRankMap[(int) $d->id] ?? 9999;
+
             return [$rank, (string) $d->name];
         })->values();
 
@@ -218,6 +222,7 @@ class OrgChartExportService
             if ($ra !== $rb) {
                 return $ra <=> $rb;
             }
+
             return strcmp((string) $a['employee_number'], (string) $b['employee_number']);
         });
 
@@ -361,7 +366,7 @@ class OrgChartExportService
     }
 
     /**
-     * Export visual Org Chart to a print-ready Landscape PDF with portraits, titles, and departments.
+     * Export visual Org Chart to a print-ready Landscape PDF with portraits, titles, departments, and recursive reporting levels.
      *
      * @param  array<string, mixed>  $filters
      */
@@ -371,13 +376,16 @@ class OrgChartExportService
         $nodes = $dataset['nodes'];
         $cfg = $dataset['chartConfig'];
         $settings = $dataset['settings'];
+        $encoder = $this->photoEncoder ?? app(OrgChartPhotoEncoder::class);
 
         $visibleIds = array_flip(array_column($nodes, 'id'));
         $childrenByManager = [];
         $nodeMap = [];
 
         foreach ($nodes as &$n) {
-            $n['photo_data_uri'] = $this->resolvePhotoDataUri($n['photo_path']);
+            $n['photo_data_uri'] = ! empty($cfg['show_photo'])
+                ? $encoder->toPdfDataUri($n['photo_path'], 128)
+                : null;
             $n['initials'] = $this->makeInitials($n['full_name']);
             $nodeMap[$n['id']] = $n;
 
@@ -406,6 +414,11 @@ class OrgChartExportService
             }
         }
 
+        $descendantCounts = [];
+        foreach ($roots as $root) {
+            $descendantCounts[(int) $root['id']] = $this->countDescendants((int) $root['id'], $childrenByManager, [(int) $root['id']]);
+        }
+
         $deptGroupsMap = [];
         foreach ($nodes as $n) {
             $dName = (string) ($n['department_name'] ?: 'Unassigned Department');
@@ -421,6 +434,7 @@ class OrgChartExportService
         $pdf = Pdf::loadView('exports.org-chart-pdf', [
             'roots' => $roots,
             'childrenByManager' => $childrenByManager,
+            'descendantCounts' => $descendantCounts,
             'departmentGroups' => $departmentGroups,
             'nodeMap' => $nodeMap,
             'totalPeople' => count($nodes),
@@ -428,36 +442,32 @@ class OrgChartExportService
             'settings' => $settings,
             'docCode' => $docCode,
             'generatedAt' => now('UTC')->format('Y-m-d H:i') . ' UTC',
-        ])->setPaper('a4', 'landscape');
+        ])
+            ->setOption('isHtml5ParserEnabled', true)
+            ->setOption('isRemoteEnabled', false)
+            ->setPaper('a4', 'landscape');
 
         return $pdf->download("{$docCode}.pdf");
     }
 
-    private function resolvePhotoDataUri(?string $photoPath): ?string
+    /**
+     * @param  array<int, array<int, array<string, mixed>>>  $childrenByManager
+     * @param  array<int, int>  $visited
+     */
+    private function countDescendants(int $managerId, array $childrenByManager, array $visited): int
     {
-        if ($photoPath === null || $photoPath === '') {
-            return null;
+        $total = 0;
+        foreach ($childrenByManager[$managerId] ?? [] as $child) {
+            $cid = (int) $child['id'];
+            if (in_array($cid, $visited, true)) {
+                continue;
+            }
+            $nextVisited = $visited;
+            $nextVisited[] = $cid;
+            $total += 1 + $this->countDescendants($cid, $childrenByManager, $nextVisited);
         }
 
-        $bytes = null;
-        if (Storage::disk('local')->exists($photoPath)) {
-            $bytes = Storage::disk('local')->get($photoPath);
-        } elseif (Storage::disk('public')->exists($photoPath)) {
-            $bytes = Storage::disk('public')->get($photoPath);
-        }
-
-        if ($bytes === null || $bytes === '') {
-            return null;
-        }
-
-        $ext = strtolower(pathinfo($photoPath, PATHINFO_EXTENSION));
-        $mime = match ($ext) {
-            'png' => 'image/png',
-            'webp' => 'image/webp',
-            default => 'image/jpeg',
-        };
-
-        return "data:{$mime};base64," . base64_encode($bytes);
+        return $total;
     }
 
     private function makeInitials(string $name): string
