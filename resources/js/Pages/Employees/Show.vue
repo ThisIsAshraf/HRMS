@@ -930,7 +930,7 @@ const managerSelectOptions = computed(() =>
                             class="space-y-2 border-b pb-3"
                             @submit.prevent="submitBankAccount"
                         >
-                            <div class="grid grid-cols-3 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                                 <select
                                     v-model="bankForm.bank_id"
                                     class="rounded-md border border-slate-300 px-2 py-1.5"
@@ -971,7 +971,7 @@ const managerSelectOptions = computed(() =>
                                     </option>
                                 </select>
                             </div>
-                            <div class="grid grid-cols-2 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                                 <Input
                                     v-model="bankForm.account_holder_name"
                                     placeholder="Account Holder Name"
@@ -983,7 +983,7 @@ const managerSelectOptions = computed(() =>
                                     required
                                 />
                             </div>
-                            <div class="grid grid-cols-3 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                                 <Input
                                     v-model="bankForm.routing_number"
                                     placeholder="ABA Routing (9 digits)"
@@ -1099,7 +1099,7 @@ const managerSelectOptions = computed(() =>
                                     }})
                                 </option>
                             </select>
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <select
                                     v-model="splitForm.split_type"
                                     class="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
