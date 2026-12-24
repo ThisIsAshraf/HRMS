@@ -138,8 +138,9 @@ const printPage = (): void => {
                     {{ template.statement_title }}
                 </div>
 
+                <div class="w-full overflow-x-auto print:overflow-visible">
                 <table
-                    class="w-full border-collapse border border-slate-700 text-xs"
+                    class="w-full border-collapse border border-slate-700 text-xs min-w-[560px] print:min-w-0"
                 >
                     <thead>
                         <tr>
@@ -229,9 +230,11 @@ const printPage = (): void => {
                         </tr>
                     </tbody>
                 </table>
+                </div>
 
+                <div class="w-full overflow-x-auto print:overflow-visible">
                 <table
-                    class="w-full border-collapse border border-slate-700 text-xs"
+                    class="w-full border-collapse border border-slate-700 text-xs min-w-[560px] print:min-w-0"
                 >
                     <thead>
                         <tr
@@ -384,6 +387,7 @@ const printPage = (): void => {
                         </tr>
                     </tbody>
                 </table>
+                </div>
 
                 <div class="pt-4 text-center space-y-1">
                     <p class="text-xs text-slate-700">

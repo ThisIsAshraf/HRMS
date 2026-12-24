@@ -412,8 +412,9 @@ const payslipPlaceholderHint =
                         {{ form.payslip_statement_title }}
                     </div>
 
+                    <div class="w-full overflow-x-auto print:overflow-visible">
                     <table
-                        class="w-full border-collapse border border-slate-700 text-[10px]"
+                        class="w-full border-collapse border border-slate-700 text-[10px] min-w-[480px] print:min-w-0"
                     >
                         <thead>
                             <tr>
@@ -510,9 +511,11 @@ const payslipPlaceholderHint =
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
+                    <div class="w-full overflow-x-auto print:overflow-visible">
                     <table
-                        class="w-full border-collapse border border-slate-700 text-[10px]"
+                        class="w-full border-collapse border border-slate-700 text-[10px] min-w-[480px] print:min-w-0"
                     >
                         <thead>
                             <tr
@@ -651,6 +654,7 @@ const payslipPlaceholderHint =
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
                     <div class="pt-2 text-center space-y-1">
                         <p class="text-[10px] text-slate-700">
