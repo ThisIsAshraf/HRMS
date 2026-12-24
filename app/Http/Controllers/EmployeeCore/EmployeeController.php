@@ -159,8 +159,8 @@ class EmployeeController extends Controller
             ->orderBy('legal_entities.code')
             ->get(['departments.id', 'departments.name', 'legal_entities.code as entity_code']);
 
-        $deptNameCounts = $rawDepartments->countBy(static fn ($d): string => strtolower(trim((string) $d->name)));
-        $departments = $rawDepartments->map(static fn ($d): object => (object) [
+        $deptNameCounts = $rawDepartments->countBy(static fn($d): string => strtolower(trim((string) $d->name)));
+        $departments = $rawDepartments->map(static fn($d): object => (object) [
             'id' => $d->id,
             'name' => ($deptNameCounts[strtolower(trim((string) $d->name))] ?? 0) > 1
                 ? "{$d->name} ({$d->entity_code})"
@@ -1315,9 +1315,12 @@ class EmployeeController extends Controller
             $validated['employee_number'] = $this->sequenceService->nextEmployeeNumber((int) $validated['department_id'], (int) $validated['legal_entity_id']);
         }
 
-        $validated['create_user_account'] = array_key_exists('create_user_account', $validated)
-            ? (bool) $validated['create_user_account']
-            : true;
+        $hireFormPolicy = app(\App\Domains\EmployeeCore\Services\ExistingPersonLookupService::class)->settings();
+        $validated['create_user_account'] = ! empty($hireFormPolicy['show_auto_create_login'])
+            ? (array_key_exists('create_user_account', $validated)
+                ? $request->boolean('create_user_account')
+                : ! empty($hireFormPolicy['default_auto_create_login']))
+            : false;
         $validated['is_manager'] = ! empty($validated['is_manager']);
 
         $employment = $this->lifecycleService->hireEmployee($validated, $user->id);
@@ -1484,11 +1487,11 @@ class EmployeeController extends Controller
             $this->scopeService->authorizePermission($user, 'employee.view');
         } else {
             $isManagedReport = $this->scopeService->isManagerOnly($user) && in_array((int) $employment->id, $this->scopeService->managedEmploymentIds($user), true);
-        if ($isManagedReport) {
-            $this->scopeService->authorizePermission($user, 'employee.view');
-        } else {
-            $this->scopeService->authorizePermission($user, 'employee.view', $employment->legal_entity_id);
-        }
+            if ($isManagedReport) {
+                $this->scopeService->authorizePermission($user, 'employee.view');
+            } else {
+                $this->scopeService->authorizePermission($user, 'employee.view', $employment->legal_entity_id);
+            }
         }
 
         $canViewUnmaskedPii = $user->hasPermission('employee.pii.unmasked');
@@ -2140,7 +2143,7 @@ class EmployeeController extends Controller
             'custom_job_title' => ['nullable', 'string', 'max:150'],
             'effective_from' => ['required', 'date'],
             'change_reason' => ['nullable', 'string', 'max:100'],
-                        'justification' => ['nullable', 'string'],
+            'justification' => ['nullable', 'string'],
             'event_type' => ['nullable', 'in:transfer,promotion,title_change'],
             'include_salary_raise' => ['nullable', 'boolean'],
             'new_basic_salary' => ['nullable', 'numeric', 'min:0'],

@@ -50,12 +50,26 @@ class ExistingPersonLookupController extends Controller
             'hire_allow_link_existing_person' => ['required', 'boolean'],
             'hire_existing_person_require_active' => ['required', 'boolean'],
             'hire_existing_person_per_page' => ['required', 'integer', 'min:5', 'max:50'],
+            'hire_show_auto_create_login' => ['nullable', 'boolean'],
+            'hire_default_auto_create_login' => ['nullable', 'boolean'],
         ]);
 
+        $current = $this->lookupService->settings();
+        $showAutoLogin = array_key_exists('hire_show_auto_create_login', $validated)
+            ? $request->boolean('hire_show_auto_create_login')
+            : $current['show_auto_create_login'];
+        $defaultAutoLogin = $showAutoLogin
+            ? (array_key_exists('hire_default_auto_create_login', $validated)
+                ? $request->boolean('hire_default_auto_create_login')
+                : $current['default_auto_create_login'])
+            : false;
+
         $this->settingsService->upsertMany('hire_form', [
-            'hire_allow_link_existing_person' => $validated['hire_allow_link_existing_person'] ? '1' : '0',
-            'hire_existing_person_require_active' => $validated['hire_existing_person_require_active'] ? '1' : '0',
+            'hire_allow_link_existing_person' => $request->boolean('hire_allow_link_existing_person') ? '1' : '0',
+            'hire_existing_person_require_active' => $request->boolean('hire_existing_person_require_active') ? '1' : '0',
             'hire_existing_person_per_page' => (string) $validated['hire_existing_person_per_page'],
+            'hire_show_auto_create_login' => $showAutoLogin ? '1' : '0',
+            'hire_default_auto_create_login' => $defaultAutoLogin ? '1' : '0',
         ]);
 
         $this->securityAudit->recordMutation(
@@ -66,13 +80,15 @@ class ExistingPersonLookupController extends Controller
             action: 'settings.hire_form_policy.updated',
             oldValues: [],
             newValues: [
-                'allow_link_existing_person' => (bool) $validated['hire_allow_link_existing_person'],
-                'require_active_workforce' => (bool) $validated['hire_existing_person_require_active'],
+                'allow_link_existing_person' => $request->boolean('hire_allow_link_existing_person'),
+                'require_active_workforce' => $request->boolean('hire_existing_person_require_active'),
                 'per_page' => (int) $validated['hire_existing_person_per_page'],
+                'show_auto_create_login' => $showAutoLogin,
+                'default_auto_create_login' => $defaultAutoLogin,
             ],
         );
 
-        return redirect()->back()->with('success', 'Hire Form existing-person linking policy saved.');
+        return redirect()->back()->with('success', 'Hire Form policy and login provisioning settings saved.');
     }
 
     public function cleanupOrphans(Request $request): RedirectResponse

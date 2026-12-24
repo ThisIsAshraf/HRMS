@@ -12,8 +12,14 @@ import {
 import AppLayout from "@/Layouts/AppLayout.vue";
 import FileDropzone from "@/components/FileDropzone.vue";
 import GenderSelect from "@/components/Employees/GenderSelect.vue";
-import ExistingPersonPicker, { type LinkablePersonOption, type LinkablePersonPage } from "@/components/Employees/ExistingPersonPicker.vue";
-import SearchableSelect, { type SelectOption } from "@/components/SearchableSelect.vue";
+import HirePortalAccessCard from "@/components/Employees/HirePortalAccessCard.vue";
+import ExistingPersonPicker, {
+    type LinkablePersonOption,
+    type LinkablePersonPage,
+} from "@/components/Employees/ExistingPersonPicker.vue";
+import SearchableSelect, {
+    type SelectOption,
+} from "@/components/SearchableSelect.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -70,6 +76,8 @@ const props = defineProps<{
         allow_link_existing_person?: boolean;
         require_active_workforce?: boolean;
         per_page?: number;
+        show_auto_create_login?: boolean;
+        default_auto_create_login?: boolean;
     } | null;
 }>();
 
@@ -184,7 +192,10 @@ const form = useForm<{
     manager_employment_ids: [],
     hire_date: new Date().toISOString().slice(0, 10),
     probation_days: 90,
-    create_user_account: true,
+    create_user_account: Boolean(
+        props.hireFormPolicy?.show_auto_create_login &&
+        props.hireFormPolicy?.default_auto_create_login,
+    ),
     is_manager: false,
     redirect_to_offer_letter: true,
     photo: null,
@@ -333,7 +344,8 @@ const filteredManagers = computed(() => {
     const base = props.availableManagers || [];
     if (!q) return base;
     return base.filter((m) => {
-        const text = `${m.employee_number} ${m.first_name} ${m.last_name ?? ""}`.toLowerCase();
+        const text =
+            `${m.employee_number} ${m.first_name} ${m.last_name ?? ""}`.toLowerCase();
         return text.includes(q);
     });
 });
@@ -419,17 +431,22 @@ const submit = (): void => {
                             @selected="
                                 (p) => {
                                     if (p) {
-                                        form.first_name = p.first_name || form.first_name;
-                                        form.last_name = p.last_name || form.last_name;
+                                        form.first_name =
+                                            p.first_name || form.first_name;
+                                        form.last_name =
+                                            p.last_name || form.last_name;
                                         if (p.preferred_name) {
-                                            form.preferred_name = p.preferred_name;
+                                            form.preferred_name =
+                                                p.preferred_name;
                                         }
                                     }
                                 }
                             "
                         />
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3">
+                        <div
+                            class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3"
+                        >
                             <div>
                                 <Label>First Name *</Label
                                 ><Input
@@ -447,7 +464,9 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-3">
+                        <div
+                            class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-3"
+                        >
                             <div>
                                 <Label>Date of Birth</Label
                                 ><Input
@@ -457,7 +476,10 @@ const submit = (): void => {
                             </div>
                             <div>
                                 <Label>Gender</Label>
-                                <GenderSelect v-model="form.gender_code" select-class="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs bg-white" />
+                                <GenderSelect
+                                    v-model="form.gender_code"
+                                    select-class="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs bg-white"
+                                />
                             </div>
                             <div>
                                 <Label>Marital Status</Label>
@@ -505,7 +527,9 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3">
+                        <div
+                            class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3"
+                        >
                             <div>
                                 <Label>Mobile Phone</Label
                                 ><Input
@@ -634,13 +658,23 @@ const submit = (): void => {
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <div class="flex items-center justify-between gap-2">
+                                <div
+                                    class="flex items-center justify-between gap-2"
+                                >
                                     <Label>Job Position *</Label>
-                                    <label class="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 cursor-pointer">
+                                    <label
+                                        class="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 cursor-pointer"
+                                    >
                                         <input
                                             type="checkbox"
                                             v-model="useCustomPosition"
-                                            @change="if (useCustomPosition) form.job_position_id = ''; else form.custom_position_title = '';"
+                                            @change="
+                                                if (useCustomPosition)
+                                                    form.job_position_id = '';
+                                                else
+                                                    form.custom_position_title =
+                                                        '';
+                                            "
                                         />
                                         Custom Position
                                     </label>
@@ -660,7 +694,14 @@ const submit = (): void => {
                                     placeholder="Select Position"
                                     search-placeholder="Search job position..."
                                     empty-text="No matching position"
-                                    @update:model-value="(val) => { form.job_position_id = Array.isArray(val) ? (val[0] ?? '') : val; }"
+                                    @update:model-value="
+                                        (val) => {
+                                            form.job_position_id =
+                                                Array.isArray(val)
+                                                    ? (val[0] ?? '')
+                                                    : val;
+                                        }
+                                    "
                                 />
                             </div>
                             <div>
@@ -681,7 +722,9 @@ const submit = (): void => {
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3">
+                        <div
+                            class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3"
+                        >
                             <div>
                                 <Label>Hire Date *</Label
                                 ><Input
@@ -713,60 +756,15 @@ const submit = (): void => {
                         </div>
 
                         <!-- Manager Portal & Auto Dashboard Login Box -->
-                        <div
-                            class="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 space-y-2 text-xs"
-                        >
-                            <div
-                                class="flex flex-wrap items-center justify-between gap-2"
-                            >
-                                <label
-                                    class="inline-flex items-center gap-2 font-semibold text-emerald-950 cursor-pointer"
-                                >
-                                    <input
-                                        v-model="form.create_user_account"
-                                        type="checkbox"
-                                    />
-                                    <ShieldCheck
-                                        class="w-4 h-4 text-emerald-700"
-                                    />
-                                    <span
-                                        >Auto-create Dashboard Login
-                                        Account</span
-                                    >
-                                </label>
-                                <label
-                                    class="inline-flex items-center gap-2 font-bold text-slate-900 cursor-pointer bg-white px-2.5 py-1 rounded border border-emerald-300"
-                                >
-                                    <input
-                                        v-model="form.is_manager"
-                                        type="checkbox"
-                                    />
-                                    <span
-                                        >Onboard as Manager (Manager Portal
-                                        Access)</span
-                                    >
-                                </label>
-                            </div>
-                            <p
-                                v-if="form.create_user_account"
-                                class="text-emerald-900 font-mono"
-                            >
-                                Login Username:
-                                <strong>{{ previewLoginEmail }}</strong> ·
-                                Default Password:
-                                <strong>{{ previewDefaultPassword }}</strong>
-                                <span
-                                    class="font-sans text-emerald-800 block mt-0.5"
-                                    >(Employee/Manager can change their password
-                                    anytime inside
-                                    <strong
-                                        >My ESS → Security &amp;
-                                        Password</strong
-                                    >
-                                    after logging in.)</span
-                                >
-                            </p>
-                        </div>
+                        <HirePortalAccessCard
+                            v-model:create-user-account="
+                                form.create_user_account
+                            "
+                            v-model:is-manager="form.is_manager"
+                            :work-email="form.work_email"
+                            :personal-email="form.personal_email"
+                            :policy="hireFormPolicy"
+                        />
 
                         <div
                             class="rounded-lg border border-sky-200 bg-sky-50/70 p-3"
@@ -850,7 +848,9 @@ const submit = (): void => {
                         ></CardHeader
                     >
                     <CardContent class="space-y-3 text-sm">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3">
+                        <div
+                            class="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3"
+                        >
                             <div>
                                 <Label>Emergency Contact</Label
                                 ><Input

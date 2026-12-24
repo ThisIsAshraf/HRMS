@@ -168,10 +168,13 @@ class EmployeeLifecycleService
                 ]);
             }
 
-            // 6. Automatic Dashboard Login Provisioning (Employee = 123456, Manager = 654321)
-            $createAccount = array_key_exists('create_user_account', $payload)
-                ? (bool) $payload['create_user_account']
-                : true;
+            // 6. Optional Dashboard Login Provisioning (enforced by Admin Panel Hire Form Policy)
+            $lookupService = app(ExistingPersonLookupService::class);
+            $allowAutoLogin = $lookupService->allowAutoCreateLogin();
+            $requestedCreateAccount = array_key_exists('create_user_account', $payload)
+                ? filter_var($payload['create_user_account'], FILTER_VALIDATE_BOOLEAN)
+                : $lookupService->defaultAutoCreateLogin();
+            $createAccount = $allowAutoLogin && $requestedCreateAccount;
             $isManager = ! empty($payload['is_manager']);
             $loginEmail = trim((string) ($payload['work_email'] ?? ''));
             if ($loginEmail === '') {

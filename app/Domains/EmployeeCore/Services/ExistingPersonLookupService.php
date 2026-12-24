@@ -23,6 +23,8 @@ class ExistingPersonLookupService
      *   allow_link_existing_person:bool,
      *   require_active_workforce:bool,
      *   per_page:int,
+     *   show_auto_create_login:bool,
+     *   default_auto_create_login:bool,
      *   orphaned_deleted_persons_count:int
      * }
      */
@@ -32,6 +34,7 @@ class ExistingPersonLookupService
         $prefix = strtoupper(trim((string) ($all['org_prefix'] ?? 'NSG'))) ?: 'NSG';
         $prefix = preg_replace('/[^A-Z0-9]/', '', $prefix) ?: 'NSG';
         $defaultPerPage = max(5, min(50, (int) ($all['hire_existing_person_per_page'] ?? $all['per_page'] ?? 10)));
+        $showAutoLogin = ($all['hire_show_auto_create_login'] ?? '0') === '1';
 
         $orphanCount = 0;
         if (Schema::hasTable('persons') && Schema::hasTable('employments') && Schema::hasColumn('persons', 'deleted_at')) {
@@ -57,8 +60,23 @@ class ExistingPersonLookupService
             'allow_link_existing_person' => ($all['hire_allow_link_existing_person'] ?? '1') === '1',
             'require_active_workforce' => ($all['hire_existing_person_require_active'] ?? '1') === '1',
             'per_page' => $defaultPerPage,
+            'show_auto_create_login' => $showAutoLogin,
+            'default_auto_create_login' => $showAutoLogin && ($all['hire_default_auto_create_login'] ?? '0') === '1',
             'orphaned_deleted_persons_count' => $orphanCount,
         ];
+    }
+
+    public function allowAutoCreateLogin(): bool
+    {
+        return ($this->settingsService->allSettings()['hire_show_auto_create_login'] ?? '0') === '1';
+    }
+
+    public function defaultAutoCreateLogin(): bool
+    {
+        $all = $this->settingsService->allSettings();
+
+        return ($all['hire_show_auto_create_login'] ?? '0') === '1'
+            && ($all['hire_default_auto_create_login'] ?? '0') === '1';
     }
 
     /**
@@ -86,7 +104,7 @@ class ExistingPersonLookupService
         $latestEmpSub = DB::table('employments')
             ->select('person_id', DB::raw('MAX(id) as latest_emp_id'), DB::raw('COUNT(*) as active_emp_count'))
             ->whereNull('deleted_at')
-            ->when($allowedEntityIds !== null, fn ($q) => $q->whereIn('legal_entity_id', $allowedEntityIds !== [] ? $allowedEntityIds : [0]))
+            ->when($allowedEntityIds !== null, fn($q) => $q->whereIn('legal_entity_id', $allowedEntityIds !== [] ? $allowedEntityIds : [0]))
             ->groupBy('person_id');
 
         $query = DB::table('persons as p')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,8 @@ const props = defineProps<{
         allow_link_existing_person: boolean;
         require_active_workforce: boolean;
         per_page: number;
+        show_auto_create_login?: boolean;
+        default_auto_create_login?: boolean;
         orphaned_deleted_persons_count: number;
     } | null;
 }>();
@@ -173,18 +175,35 @@ const form = useForm({
 const hirePolicyForm = useForm({
     hire_allow_link_existing_person: Boolean(
         props.hireFormPolicy?.allow_link_existing_person ??
-            (props.settings.hire_allow_link_existing_person ?? "1") === "1",
+        (props.settings.hire_allow_link_existing_person ?? "1") === "1",
     ),
     hire_existing_person_require_active: Boolean(
         props.hireFormPolicy?.require_active_workforce ??
-            (props.settings.hire_existing_person_require_active ?? "1") === "1",
+        (props.settings.hire_existing_person_require_active ?? "1") === "1",
     ),
     hire_existing_person_per_page: Number(
         props.hireFormPolicy?.per_page ??
             props.settings.hire_existing_person_per_page ??
             10,
     ),
+    hire_show_auto_create_login: Boolean(
+        props.hireFormPolicy?.show_auto_create_login ??
+        (props.settings.hire_show_auto_create_login ?? "0") === "1",
+    ),
+    hire_default_auto_create_login: Boolean(
+        props.hireFormPolicy?.default_auto_create_login ??
+        (props.settings.hire_default_auto_create_login ?? "0") === "1",
+    ),
 });
+
+watch(
+    () => hirePolicyForm.hire_show_auto_create_login,
+    (enabled) => {
+        if (!enabled) {
+            hirePolicyForm.hire_default_auto_create_login = false;
+        }
+    },
+);
 
 const submitHirePolicy = (): void => {
     hirePolicyForm.post("/administration/settings/hire-form-policy", {
@@ -589,7 +608,7 @@ const submit = (): void => {
             </div>
         </form>
 
-        <!-- Full 360° Hire Form: Existing Person Linking & Deleted Person Hygiene Policy -->
+        <!-- Full 360° Hire Form: Existing Person Linking, Auto-Login Visibility & Hygiene Policy -->
         <form
             class="rounded-xl border bg-white p-5 space-y-4 text-xs"
             @submit.prevent="submitHirePolicy"
@@ -600,11 +619,12 @@ const submit = (): void => {
                         Person ID Prefix: {{ orgPrefix }}-PER-####
                     </p>
                     <h3 class="text-sm font-bold text-slate-900">
-                        Full 360° Hire Form — Existing Person Linking Policy
+                        Full 360° Hire Form — Existing Person Linking &amp;
+                        Login Policy
                     </h3>
                     <p class="text-slate-500">
-                        Control whether HR can link a second/cross-entity
-                        employment to an existing active person on
+                        Control cross-entity person linking and whether HR can
+                        auto-create local password logins on
                         <code>/employees/create</code>.
                     </p>
                 </div>
@@ -624,9 +644,7 @@ const submit = (): void => {
                             variant="destructive"
                             class="ml-1.5 text-[10px]"
                         >
-                            {{
-                                hireFormPolicy?.orphaned_deleted_persons_count
-                            }}
+                            {{ hireFormPolicy?.orphaned_deleted_persons_count }}
                         </Badge>
                     </Button>
                     <Button
@@ -694,6 +712,55 @@ const submit = (): void => {
                         required
                     />
                 </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <label
+                    class="flex items-start gap-2 rounded-lg border bg-slate-50 p-3 cursor-pointer"
+                >
+                    <input
+                        v-model="hirePolicyForm.hire_show_auto_create_login"
+                        type="checkbox"
+                        class="mt-0.5"
+                    />
+                    <span>
+                        <strong class="block text-slate-900"
+                            >Show "Auto-create Dashboard Login Account" on Hire
+                            Form</strong
+                        >
+                        <span class="text-slate-500"
+                            >Keep unchecked for Google SSO-only onboarding.
+                            Hides the password login box and blocks automatic
+                            local password account creation during hiring.</span
+                        >
+                    </span>
+                </label>
+
+                <label
+                    class="flex items-start gap-2 rounded-lg border bg-slate-50 p-3"
+                    :class="
+                        hirePolicyForm.hire_show_auto_create_login
+                            ? 'cursor-pointer'
+                            : 'opacity-60 cursor-not-allowed'
+                    "
+                >
+                    <input
+                        v-model="hirePolicyForm.hire_default_auto_create_login"
+                        type="checkbox"
+                        class="mt-0.5"
+                        :disabled="!hirePolicyForm.hire_show_auto_create_login"
+                    />
+                    <span>
+                        <strong class="block text-slate-900"
+                            >Pre-check "Auto-create Dashboard Login" by
+                            Default</strong
+                        >
+                        <span class="text-slate-500"
+                            >Only applies when the login option above is
+                            visible.</span
+                        >
+                    </span>
+                </label>
             </div>
         </form>
     </div>
