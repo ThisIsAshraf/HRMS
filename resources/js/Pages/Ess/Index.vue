@@ -129,10 +129,29 @@ const props = defineProps<{
     }> | null;
     myDocuments: Paginated<{
         uuid: string;
+        document_type_id?: number;
         title: string;
+        document_number?: string | null;
         expiry_date: string | null;
+        notes?: string | null;
         type_name: string;
+        verification_status?: string;
+        verification_label?: string;
+        current_version_number?: number;
+        original_filename?: string | null;
+        mime_type?: string | null;
+        file_size_bytes?: number;
+        uploaded_at?: string | null;
+        has_file?: boolean;
+        can_preview_inline?: boolean;
+        preview_url?: string | null;
+        download_url?: string | null;
     }> | null;
+    docFilters?: {
+        doc_q?: string;
+        doc_type_id?: string;
+        doc_status?: string;
+    };
     myLeaveBalances: Array<{
         id: number;
         leave_type_name: string;
@@ -252,6 +271,8 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                 :countries="countries"
                 :document-types="documentTypes"
                 :relationships="relationships"
+                :my-documents="myDocuments"
+                :doc-filters="docFilters"
             />
 
             <!-- Unlinked Standalone Operator / Admin Account Card (Never exposes another employee's record) -->
@@ -609,17 +630,52 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                         <div
                             v-for="doc in myDocuments?.data ?? []"
                             :key="doc.uuid"
-                            class="flex items-center justify-between gap-2 p-2 rounded bg-slate-50 border"
+                            class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2 rounded bg-slate-50 border"
                         >
-                            <span class="min-w-0 truncate"
-                                >{{ doc.title }} ({{ doc.type_name }})</span
+                            <div class="min-w-0 flex items-center gap-1.5">
+                                <span class="min-w-0 truncate"
+                                    >{{ doc.title }} ({{ doc.type_name }})</span
+                                >
+                                <Badge
+                                    v-if="doc.verification_status"
+                                    variant="outline"
+                                    class="text-[10px] capitalize shrink-0"
+                                    :class="
+                                        doc.verification_status === 'verified'
+                                            ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                            : doc.verification_status === 'rejected'
+                                              ? 'border-rose-300 bg-rose-50 text-rose-700'
+                                              : 'border-amber-300 bg-amber-50 text-amber-700'
+                                    "
+                                >
+                                    {{ doc.verification_label ?? doc.verification_status }}
+                                </Badge>
+                            </div>
+                            <div
+                                v-if="doc.has_file !== false"
+                                class="flex items-center gap-2 shrink-0"
                             >
-                            <a
-                                :href="`/ess/profile/documents/${doc.uuid}/download`"
-                                class="text-sky-700 font-medium underline shrink-0"
-                                >Download</a
-                            >
+                                <a
+                                    v-if="doc.can_preview_inline && doc.preview_url"
+                                    :href="doc.preview_url"
+                                    target="_blank"
+                                    rel="noopener"
+                                    class="text-blue-700 font-medium underline"
+                                    >Preview</a
+                                >
+                                <a
+                                    :href="doc.download_url ?? `/ess/profile/documents/${doc.uuid}/download`"
+                                    class="text-sky-700 font-medium underline"
+                                    >Download</a
+                                >
+                            </div>
                         </div>
+                        <p
+                            v-if="!myDocuments || myDocuments.data.length === 0"
+                            class="text-slate-500"
+                        >
+                            No submitted or approved documents yet.
+                        </p>
                         <div
                             v-if="myDocuments && myDocuments.last_page > 1"
                             class="flex flex-wrap gap-1 pt-1"

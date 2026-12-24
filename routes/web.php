@@ -80,6 +80,7 @@ Route::middleware('auth')->group(function (): void {
     Route::delete('/ess/profile/bank/{id}', [EssPortalController::class, 'destroyBankAccount'])->name('ess.profile.bank.destroy');
     Route::post('/ess/profile/documents', [EssPortalController::class, 'uploadDocument'])->name('ess.profile.documents.store');
     Route::get('/ess/profile/documents/{uuid}/download', [EssPortalController::class, 'downloadDocument'])->name('ess.profile.documents.download');
+    Route::get('/ess/profile/documents/{uuid}/preview', [\App\Http\Controllers\Ess\EssDocumentController::class, 'preview'])->name('ess.profile.documents.preview');
     Route::get('/ess/change-requests/{uuid}/staged-photo', [\App\Http\Controllers\Ess\EssChangeRequestController::class, 'stagedPhoto'])->name('ess.change-requests.staged-photo');
     Route::post('/ess/profile/family', [\App\Http\Controllers\Ess\EssFamilyAndReferenceController::class, 'storeFamily'])->name('ess.profile.family.store');
     Route::match(['POST', 'PATCH'], '/ess/profile/family/{type}/{id}', [\App\Http\Controllers\Ess\EssFamilyAndReferenceController::class, 'updateFamily'])->name('ess.profile.family.update');

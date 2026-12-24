@@ -314,21 +314,43 @@ class OfferOnboardingIntakeService
 
             $existingEmpId = $intake->employment_id !== null ? (int) $intake->employment_id : null;
             if ($existingEmpId === null && $candidateEmails !== []) {
-                $existingPersonId = DB::table('person_contact_details')
-                    ->whereIn(DB::raw('LOWER(value)'), $candidateEmails)
-                    ->value('person_id')
-                    ?? DB::table('users')
-                        ->whereIn(DB::raw('LOWER(email)'), $candidateEmails)
-                        ->whereNull('deleted_at')
-                        ->value('person_id');
+                $hasPersonSoftDeletes = Schema::hasColumn('persons', 'deleted_at');
+                $hasEmpStatuses = Schema::hasTable('employment_statuses');
 
-                if ($existingPersonId !== null) {
-                    $existingEmpId = DB::table('employments')
-                        ->where('person_id', (int) $existingPersonId)
-                        ->whereNull('deleted_at')
-                        ->orderByDesc('id')
-                        ->value('id');
+                $matchByContact = DB::table('employments')
+                    ->join('persons', 'persons.id', '=', 'employments.person_id')
+                    ->join('person_contact_details as pcd', 'pcd.person_id', '=', 'persons.id')
+                    ->whereNull('employments.deleted_at')
+                    ->when($hasPersonSoftDeletes, static fn ($q) => $q->whereNull('persons.deleted_at'))
+                    ->whereIn(DB::raw('LOWER(TRIM(pcd.value))'), $candidateEmails);
+
+                if ($hasEmpStatuses) {
+                    $matchByContact
+                        ->leftJoin('employment_statuses as es_match', 'es_match.id', '=', 'employments.employment_status_id')
+                        ->orderByRaw("CASE WHEN es_match.code IN ('active', 'probation', 'on_leave') THEN 0 ELSE 1 END");
                 }
+
+                $matchedId = $matchByContact->orderByDesc('employments.id')->value('employments.id');
+
+                if ($matchedId === null) {
+                    $matchByUser = DB::table('employments')
+                        ->join('persons', 'persons.id', '=', 'employments.person_id')
+                        ->join('users as u', 'u.person_id', '=', 'persons.id')
+                        ->whereNull('employments.deleted_at')
+                        ->whereNull('u.deleted_at')
+                        ->when($hasPersonSoftDeletes, static fn ($q) => $q->whereNull('persons.deleted_at'))
+                        ->whereIn(DB::raw('LOWER(TRIM(u.email))'), $candidateEmails);
+
+                    if ($hasEmpStatuses) {
+                        $matchByUser
+                            ->leftJoin('employment_statuses as es_match', 'es_match.id', '=', 'employments.employment_status_id')
+                            ->orderByRaw("CASE WHEN es_match.code IN ('active', 'probation', 'on_leave') THEN 0 ELSE 1 END");
+                    }
+
+                    $matchedId = $matchByUser->orderByDesc('employments.id')->value('employments.id');
+                }
+
+                $existingEmpId = $matchedId !== null ? (int) $matchedId : null;
             }
 
             if ($existingEmpId !== null) {

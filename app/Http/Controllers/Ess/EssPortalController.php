@@ -215,16 +215,9 @@ class EssPortalController extends Controller
                 ->withQueryString()
             : null;
 
-        $myDocuments = $empId > 0
-            ? DB::table('employee_documents')
-                ->join('document_types', 'document_types.id', '=', 'employee_documents.document_type_id')
-                ->where('employee_documents.employment_id', $empId)
-                ->whereNull('employee_documents.deleted_at')
-                ->select(['employee_documents.uuid', 'employee_documents.title', 'employee_documents.expiry_date', 'document_types.name as type_name'])
-                ->orderByDesc('employee_documents.id')
-                ->paginate($perPage, ['*'], 'documents_page')
-                ->withQueryString()
-            : null;
+        $essDocService = app(\App\Domains\Documents\Services\EssDocumentService::class);
+        $docFilters = $essDocService->extractFilters($request);
+        $myDocuments = $essDocService->paginateForEmployment($empId, $request, $perPage);
 
         $myLeaveBalances = $empId > 0
             ? DB::table('leave_entitlements')
@@ -268,6 +261,7 @@ class EssPortalController extends Controller
             'hrRequests' => $hrRequests,
             'myPayslips' => $myPayslips,
             'myDocuments' => $myDocuments,
+            'docFilters' => $docFilters,
             'myLeaveBalances' => $myLeaveBalances,
             'myAttendance' => $myAttendance,
         ]);

@@ -6,6 +6,9 @@ import EssFamilySection from "@/components/Ess/EssFamilySection.vue";
 import EssReferencesSection, {
     type EssReferenceItem,
 } from "@/components/Ess/EssReferencesSection.vue";
+import EssDocumentsSection, {
+    type PaginatedDocuments,
+} from "@/components/Ess/EssDocumentsSection.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -68,6 +71,12 @@ const props = defineProps<{
     countries: Array<{ id: number; iso2: string; name: string }>;
     documentTypes: Array<{ id: number; code: string; name: string }>;
     relationships: Array<{ id: number; code: string; name: string }>;
+    myDocuments?: PaginatedDocuments | null;
+    docFilters?: {
+        doc_q?: string;
+        doc_type_id?: string;
+        doc_status?: string;
+    };
 }>();
 
 const profileTab = ref<
@@ -343,7 +352,7 @@ const docForm = useForm<{
                             profileTab === 'documents' ? 'default' : 'outline'
                         "
                         @click="profileTab = 'documents'"
-                        >My Documents</Button
+                        >My Documents ({{ myDocuments?.total ?? 0 }})</Button
                     >
                     <Button
                         size="sm"
@@ -789,72 +798,14 @@ const docForm = useForm<{
                 :references="references ?? []"
             />
 
-            <!-- 5. PERSONAL DOCUMENTS -->
-            <div v-else-if="profileTab === 'documents'" class="space-y-3">
-                <form
-                    class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
-                    @submit.prevent="
-                        docForm.post('/ess/profile/documents', {
-                            forceFormData: true,
-                            onSuccess: () =>
-                                docForm.reset('title', 'expiry_date', 'file'),
-                        })
-                    "
-                >
-                    <div class="min-w-0">
-                        <Label>Document Category *</Label>
-                        <select
-                            v-model="docForm.document_type_id"
-                            class="mt-1 w-full min-w-0 rounded-md border border-slate-300 px-2.5 py-2 bg-white"
-                            required
-                        >
-                            <option
-                                v-for="dt in documentTypes"
-                                :key="dt.id"
-                                :value="dt.id"
-                            >
-                                {{ dt.name }}
-                            </option>
-                        </select>
-                    </div>
-                    <div class="min-w-0">
-                        <Label>Document Title *</Label>
-                        <Input
-                            v-model="docForm.title"
-                            placeholder="e.g. Passport / NID"
-                            required
-                            class="mt-1"
-                        />
-                    </div>
-                    <div class="min-w-0">
-                        <Label>Expiry Date (Optional)</Label>
-                        <Input
-                            v-model="docForm.expiry_date"
-                            type="date"
-                            class="mt-1"
-                        />
-                    </div>
-                    <div class="space-y-2 min-w-0">
-                        <FileDropzone
-                            v-model="docForm.file"
-                            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-                            compact
-                            label="Attach File *"
-                            required
-                        />
-                        <Button
-                            type="submit"
-                            class="w-full"
-                            :disabled="
-                                docForm.processing ||
-                                !docForm.file ||
-                                !myEmployment
-                            "
-                            >Upload Document</Button
-                        >
-                    </div>
-                </form>
-            </div>
+            <!-- 5. PERSONAL DOCUMENTS (UPLOAD + VIEW / PREVIEW / DOWNLOAD VAULT) -->
+            <EssDocumentsSection
+                v-else-if="profileTab === 'documents'"
+                :my-employment="myEmployment"
+                :document-types="documentTypes"
+                :my-documents="myDocuments"
+                :doc-filters="docFilters"
+            />
 
             <!-- 6. PROFILE PHOTO (IMMEDIATE) & OPTIONAL PASSWORD -->
             <div
