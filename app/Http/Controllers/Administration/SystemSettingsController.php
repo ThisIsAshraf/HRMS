@@ -104,6 +104,7 @@ class SystemSettingsController extends Controller
             'serverLimitLogs' => app(\App\Domains\Administration\Services\ServerRuntimeLimitsService::class)->recentChangeLogs(),
             'referenceSettings' => app(\App\Domains\EmployeeCore\Services\EmployeeReferenceService::class)->settings(),
             'referenceLogs' => app(\App\Domains\EmployeeCore\Services\EmployeeReferenceService::class)->recentSettingsLogs(),
+            'demoSandbox' => app(\App\Domains\EmployeeCore\Services\DemoEmployeeSandboxService::class)->viewProps($request),
         ]);
     }
 

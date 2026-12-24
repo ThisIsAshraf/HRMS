@@ -253,6 +253,7 @@ const settingsSubItems = [
     { label: "Backup & Recovery", tab: "backup", icon: DatabaseBackup },
     { label: "Server & Upload Limits", tab: "server-limits", icon: Settings },
     { label: "Maintenance & Errors", tab: "maintenance", icon: ShieldCheck },
+    { label: "Demo Sandbox", tab: "demo-sandbox", icon: UserCheck },
 ];
 
 const canViewApprovals = computed(() =>

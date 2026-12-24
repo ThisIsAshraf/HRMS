@@ -17,6 +17,7 @@ import EmailTemplatesSettingsTab from "@/components/Settings/tabs/EmailTemplates
 import SmtpSsoTab from "@/components/Settings/tabs/SmtpSsoTab.vue";
 import ApiBackupTab from "@/components/Settings/tabs/ApiBackupTab.vue";
 import MaintenanceErrorTab from "@/components/Settings/tabs/MaintenanceErrorTab.vue";
+import DemoSandboxTab from "@/components/Settings/tabs/DemoSandboxTab.vue";
 
 const props = defineProps<{
     initialTab?: string;
@@ -101,6 +102,7 @@ const props = defineProps<{
         is_active: boolean;
     }>;
     backups: any;
+    demoSandbox?: any;
 }>();
 
 const activeTab = ref<string>(props.initialTab || "branding");
@@ -135,6 +137,7 @@ const tabTitles: Record<string, string> = {
     api: "Settings: API Keys & RBAC",
     backup: "Settings: Backup & Recovery",
     maintenance: "Settings: Maintenance & Error Pages",
+    "demo-sandbox": "Settings: Demo / Test Employee Sandbox",
 };
 </script>
 
@@ -163,6 +166,11 @@ const tabTitles: Record<string, string> = {
             />
             <MaintenanceErrorTab
                 v-else-if="activeTab === 'maintenance'"
+                :settings="settings"
+            />
+            <DemoSandboxTab
+                v-else-if="activeTab === 'demo-sandbox'"
+                :demo-sandbox="demoSandbox"
                 :settings="settings"
             />
             <ServerLimitsTab

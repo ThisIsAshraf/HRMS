@@ -271,6 +271,12 @@ Route::middleware('auth')->group(function (): void {
     Route::delete('/administration/settings/sso/{uuid}', [SystemSettingsController::class, 'deleteSsoProvider'])->name('administration.settings.sso.delete');
     Route::post('/administration/settings/sso/ess-password-policy', [\App\Http\Controllers\Administration\EssPasswordPolicyController::class, 'update'])->name('administration.settings.sso.ess-password-policy');
 
+    // Demo / Test Employee Sandbox (Global Super Admin Only)
+    Route::post('/administration/settings/demo-sandbox/policy', [\App\Http\Controllers\Administration\DemoEmployeeSandboxController::class, 'updatePolicy'])->name('administration.settings.demo-sandbox.policy');
+    Route::post('/administration/settings/demo-sandbox/employees', [\App\Http\Controllers\Administration\DemoEmployeeSandboxController::class, 'store'])->name('administration.settings.demo-sandbox.store');
+    Route::delete('/administration/settings/demo-sandbox/employees/{uuid}', [\App\Http\Controllers\Administration\DemoEmployeeSandboxController::class, 'destroy'])->name('administration.settings.demo-sandbox.destroy');
+    Route::post('/administration/settings/demo-sandbox/destroy-all', [\App\Http\Controllers\Administration\DemoEmployeeSandboxController::class, 'destroyAll'])->name('administration.settings.demo-sandbox.destroy-all');
+
     // Dedicated Backup & Recovery Routes
     Route::post('/administration/settings/backups', [BackupController::class, 'store'])->name('administration.settings.backups.store');
     Route::post('/administration/settings/backups/upload-restore', [BackupController::class, 'uploadRestore'])->name('administration.settings.backups.upload-restore');
