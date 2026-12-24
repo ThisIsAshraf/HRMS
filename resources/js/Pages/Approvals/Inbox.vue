@@ -86,17 +86,19 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
 
 <template>
     <AppLayout>
-        <div class="space-y-6 min-w-0">
+        <div class="space-y-5 sm:space-y-6 min-w-0">
             <div
                 class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
             >
-                <div>
+                <div class="min-w-0">
                     <h1
-                        class="text-2xl font-bold tracking-tight text-slate-900"
+                        class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 break-words"
                     >
                         Unified Approvals Inbox &amp; Alerts
                     </h1>
-                    <p class="text-sm text-slate-500">
+                    <p
+                        class="text-xs sm:text-sm text-slate-500 break-words mt-0.5"
+                    >
                         {{
                             isHrOrGlobalApprover
                                 ? "Entity & Global HR approval queue across ESS changes, onboarding packets, leave, expense, and lifecycle workflows."
@@ -121,8 +123,8 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                 :intake-filters="intakeFilters"
             />
 
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 min-w-0">
-                <Card class="lg:col-span-2 min-w-0">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6 min-w-0">
+                <Card class="lg:col-span-2 min-w-0 overflow-hidden">
                     <CardHeader>
                         <CardTitle class="text-base"
                             >Workflow Approval Queue ({{
@@ -140,7 +142,7 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                         <div
                             v-for="inst in instances.data"
                             :key="inst.uuid"
-                            class="p-3 rounded border bg-slate-50 flex flex-col gap-2.5"
+                            class="p-3 rounded border bg-slate-50 flex flex-col gap-2.5 min-w-0"
                         >
                             <div
                                 class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
@@ -156,7 +158,7 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                             }})</span
                                         >
                                     </p>
-                                    <p class="text-slate-600">
+                                    <p class="text-slate-600 break-words">
                                         Initiated by:
                                         {{ inst.initiator_name ?? "System" }} ·
                                         Active Step:
@@ -166,6 +168,7 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                     </p>
                                 </div>
                                 <Badge
+                                    class="w-fit shrink-0"
                                     :variant="
                                         inst.status === 'approved'
                                             ? 'default'
@@ -182,17 +185,21 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                 <Input
                                     v-model="commentsByUuid[inst.uuid]"
                                     placeholder="Optional decision notes / delegation comment..."
-                                    class="h-8 text-xs bg-white flex-1"
+                                    class="h-9 sm:h-8 text-xs bg-white flex-1 min-w-0"
                                 />
-                                <div class="flex items-center gap-2 shrink-0">
+                                <div
+                                    class="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0"
+                                >
                                     <Button
                                         size="sm"
+                                        class="w-full sm:w-auto"
                                         @click="act(inst.uuid, 'approved')"
                                         >Approve</Button
                                     >
                                     <Button
                                         size="sm"
                                         variant="destructive"
+                                        class="w-full sm:w-auto"
                                         @click="act(inst.uuid, 'rejected')"
                                         >Reject</Button
                                     >
@@ -211,11 +218,11 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                 <Link
                                     v-if="lnk.url"
                                     :href="lnk.url"
-                                    class="px-2.5 py-1 rounded border"
+                                    class="px-2.5 py-1.5 sm:py-1 rounded border"
                                     :class="
                                         lnk.active
                                             ? 'bg-slate-900 text-white'
-                                            : 'bg-white'
+                                            : 'bg-white text-slate-700 hover:bg-slate-100'
                                     "
                                     v-html="lnk.label"
                                 />
@@ -234,9 +241,9 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                             <div
                                 v-for="lv in pendingLeaves.data"
                                 :key="lv.uuid"
-                                class="p-2.5 rounded border bg-amber-50/40 flex flex-wrap items-center justify-between gap-2"
+                                class="p-2.5 rounded border bg-amber-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0"
                             >
-                                <span
+                                <span class="min-w-0 break-words"
                                     ><strong
                                         >{{ lv.first_name }}
                                         {{ lv.last_name ?? "" }}</strong
@@ -248,9 +255,12 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                     → {{ formatDate(lv.end_date) }},
                                     {{ lv.total_days }}d)</span
                                 >
-                                <div class="flex items-center gap-1.5">
+                                <div
+                                    class="grid grid-cols-2 sm:flex sm:items-center gap-1.5 shrink-0"
+                                >
                                     <Button
                                         size="sm"
+                                        class="w-full sm:w-auto"
                                         @click="
                                             router.post(
                                                 `/leave-attendance/requests/${lv.uuid}/decide`,
@@ -262,6 +272,7 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                     <Button
                                         size="sm"
                                         variant="outline"
+                                        class="w-full sm:w-auto"
                                         @click="
                                             router.post(
                                                 `/leave-attendance/requests/${lv.uuid}/decide`,
@@ -283,11 +294,11 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                     <Link
                                         v-if="lnk.url"
                                         :href="lnk.url"
-                                        class="px-2 py-0.5 rounded border"
+                                        class="px-2.5 py-1 rounded border"
                                         :class="
                                             lnk.active
                                                 ? 'bg-slate-900 text-white'
-                                                : 'bg-white'
+                                                : 'bg-white text-slate-700'
                                         "
                                         v-html="lnk.label"
                                     />
@@ -307,17 +318,20 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                             <div
                                 v-for="exp in pendingExpenses.data"
                                 :key="exp.uuid"
-                                class="p-2.5 rounded border bg-blue-50/40 flex flex-wrap items-center justify-between gap-2"
+                                class="p-2.5 rounded border bg-blue-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0"
                             >
-                                <span
+                                <span class="min-w-0 break-words"
                                     ><strong>{{ exp.claim_number }}</strong> —
                                     {{ exp.first_name }}
                                     {{ exp.last_name ?? "" }} ({{
                                         exp.employee_number
                                     }}) · {{ exp.total_claimed_amount }}</span
                                 >
-                                <Link href="/talent-expenses"
-                                    ><Button size="sm" variant="outline"
+                                <Link href="/talent-expenses" class="shrink-0"
+                                    ><Button
+                                        size="sm"
+                                        variant="outline"
+                                        class="w-full sm:w-auto"
                                         >Review Claim</Button
                                     ></Link
                                 >
@@ -333,11 +347,11 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                     <Link
                                         v-if="lnk.url"
                                         :href="lnk.url"
-                                        class="px-2 py-0.5 rounded border"
+                                        class="px-2.5 py-1 rounded border"
                                         :class="
                                             lnk.active
                                                 ? 'bg-slate-900 text-white'
-                                                : 'bg-white'
+                                                : 'bg-white text-slate-700'
                                         "
                                         v-html="lnk.label"
                                     />
@@ -361,7 +375,7 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                     </CardContent>
                 </Card>
 
-                <Card class="min-w-0">
+                <Card class="min-w-0 overflow-hidden">
                     <CardHeader
                         ><CardTitle class="text-base"
                             >In-App Notifications ({{
@@ -403,11 +417,11 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                                 <Link
                                     v-if="lnk.url"
                                     :href="lnk.url"
-                                    class="px-2 py-0.5 rounded border"
+                                    class="px-2.5 py-1 rounded border"
                                     :class="
                                         lnk.active
                                             ? 'bg-slate-900 text-white'
-                                            : 'bg-white'
+                                            : 'bg-white text-slate-700'
                                     "
                                     v-html="lnk.label"
                                 />

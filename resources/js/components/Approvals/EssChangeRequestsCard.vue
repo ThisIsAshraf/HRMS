@@ -92,8 +92,10 @@ const removeRequest = (uuid: string, refNo: string): void => {
 <template>
     <Card class="border-slate-300 min-w-0 overflow-hidden">
         <CardHeader class="pb-3 space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
+            <div
+                class="flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+            >
+                <div class="min-w-0">
                     <CardTitle class="text-base">
                         ESS Self-Service Change Requests ({{
                             essChangeRequests.total
@@ -106,10 +108,12 @@ const removeRequest = (uuid: string, refNo: string): void => {
                         &amp; Profile Photo update directly).
                     </CardDescription>
                 </div>
-                <div class="flex flex-wrap items-center gap-2 text-xs">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center gap-2 text-xs w-full lg:w-auto"
+                >
                     <select
                         v-model="statusFilter"
-                        class="h-8 rounded-md border border-slate-300 px-2 bg-white"
+                        class="h-9 sm:h-8 w-full sm:w-auto rounded-md border border-slate-300 px-2 bg-white"
                         @change="applyFilter"
                     >
                         <option value="pending">Pending Only</option>
@@ -117,17 +121,20 @@ const removeRequest = (uuid: string, refNo: string): void => {
                         <option value="rejected">Rejected</option>
                         <option value="all">All Statuses</option>
                     </select>
-                    <form class="flex gap-1.5" @submit.prevent="applyFilter">
+                    <form
+                        class="flex gap-1.5 w-full sm:w-auto"
+                        @submit.prevent="applyFilter"
+                    >
                         <Input
                             v-model="searchQuery"
                             placeholder="Search employee or summary..."
-                            class="h-8 w-44 sm:w-52 text-xs"
+                            class="h-9 sm:h-8 flex-1 sm:w-52 min-w-0 text-xs"
                         />
                         <Button
                             type="submit"
                             size="sm"
                             variant="outline"
-                            class="h-8"
+                            class="h-9 sm:h-8 shrink-0"
                         >
                             Filter
                         </Button>
@@ -136,7 +143,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
             </div>
         </CardHeader>
 
-        <CardContent class="space-y-3 text-xs">
+        <CardContent class="space-y-3 text-xs min-w-0">
             <div
                 v-if="essChangeRequests.data.length === 0"
                 class="p-5 text-center text-slate-500 rounded-lg border bg-slate-50"
@@ -147,15 +154,17 @@ const removeRequest = (uuid: string, refNo: string): void => {
             <div
                 v-for="req in essChangeRequests.data"
                 :key="req.uuid"
-                class="p-3.5 rounded-lg border space-y-2.5"
+                class="p-3 sm:p-3.5 rounded-lg border space-y-2.5 min-w-0 overflow-hidden"
                 :class="
                     req.status === 'pending'
                         ? 'bg-amber-50/50 border-amber-200'
                         : 'bg-slate-50 border-slate-200'
                 "
             >
-                <div class="flex flex-wrap items-start justify-between gap-2">
-                    <div class="space-y-0.5">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-start justify-between gap-2"
+                >
+                    <div class="space-y-0.5 min-w-0">
                         <div class="flex flex-wrap items-center gap-1.5">
                             <Badge
                                 variant="outline"
@@ -169,11 +178,13 @@ const removeRequest = (uuid: string, refNo: string): void => {
                             >
                                 {{ req.category }}
                             </Badge>
-                            <span class="font-semibold text-sm text-slate-900">
+                            <span
+                                class="font-semibold text-sm text-slate-900 break-words"
+                            >
                                 {{ req.summary }}
                             </span>
                         </div>
-                        <p class="text-slate-600">
+                        <p class="text-slate-600 break-words">
                             Employee:
                             <Link
                                 v-if="req.employment_uuid"
@@ -189,7 +200,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
                             </span>
                             <span
                                 v-if="req.created_at"
-                                class="text-slate-400 ml-1"
+                                class="block sm:inline text-slate-400 sm:ml-1"
                             >
                                 · Submitted {{ formatDateTime(req.created_at) }}
                             </span>
@@ -211,7 +222,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
                         <button
                             v-if="isHrOrGlobalApprover"
                             type="button"
-                            class="px-2 py-0.5 text-[11px] font-medium rounded border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                            class="px-2.5 py-1 sm:py-0.5 text-[11px] font-medium rounded border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
                             @click="removeRequest(req.uuid, req.request_number)"
                         >
                             Delete
@@ -247,7 +258,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
                         <div class="flex flex-wrap items-center gap-2">
                             <button
                                 type="button"
-                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100 text-[11px] font-medium"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100 text-[11px] font-medium cursor-pointer"
                                 @click="
                                     expandedPhotoByUuid[req.uuid] =
                                         !expandedPhotoByUuid[req.uuid]
@@ -276,7 +287,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
                         >
                             <button
                                 type="button"
-                                class="absolute top-2 right-2 p-1 rounded bg-white/90 border text-slate-600 hover:text-slate-900"
+                                class="absolute top-2 right-2 p-1 rounded bg-white/90 border text-slate-600 hover:text-slate-900 cursor-pointer"
                                 @click="expandedPhotoByUuid[req.uuid] = false"
                             >
                                 <X class="w-3.5 h-3.5" />
@@ -284,7 +295,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
                             <img
                                 :src="req.staged_photo_url"
                                 alt="Uploaded Photo Preview"
-                                class="max-h-72 mx-auto rounded border bg-white object-contain"
+                                class="max-h-72 max-w-full mx-auto rounded border bg-white object-contain"
                             />
                         </div>
                     </div>
@@ -293,20 +304,27 @@ const removeRequest = (uuid: string, refNo: string): void => {
                 <!-- Decision Controls -->
                 <div
                     v-if="req.status === 'pending'"
-                    class="flex flex-col md:flex-row items-stretch md:items-center gap-2 pt-1"
+                    class="flex flex-col md:flex-row items-stretch md:items-center gap-2 pt-1 min-w-0"
                 >
                     <Input
                         v-model="reasonByUuid[req.uuid]"
                         placeholder="Optional rejection reason / reviewer note..."
-                        class="h-8 text-xs bg-white flex-1"
+                        class="h-9 sm:h-8 text-xs bg-white flex-1 min-w-0"
                     />
-                    <div class="flex flex-wrap items-center gap-2 shrink-0">
-                        <Button size="sm" @click="approve(req.uuid)">
+                    <div
+                        class="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 shrink-0"
+                    >
+                        <Button
+                            size="sm"
+                            class="w-full sm:w-auto"
+                            @click="approve(req.uuid)"
+                        >
                             Approve &amp; Apply
                         </Button>
                         <Button
                             size="sm"
                             variant="destructive"
+                            class="w-full sm:w-auto"
                             @click="reject(req.uuid)"
                         >
                             Reject
@@ -316,7 +334,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
 
                 <p
                     v-else-if="req.reviewed_by_name || req.rejection_reason"
-                    class="text-[11px] text-slate-500"
+                    class="text-[11px] text-slate-500 break-words"
                 >
                     Reviewed by
                     <strong>{{ req.reviewed_by_name ?? "HR" }}</strong>
@@ -348,7 +366,7 @@ const removeRequest = (uuid: string, refNo: string): void => {
                         <Link
                             v-if="lnk.url"
                             :href="lnk.url"
-                            class="px-2.5 py-1 rounded border"
+                            class="px-2.5 py-1.5 sm:py-1 rounded border"
                             :class="
                                 lnk.active
                                     ? 'bg-slate-900 text-white'

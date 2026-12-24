@@ -151,7 +151,9 @@ const labelCategory = (cat: string): string =>
 <template>
     <Card class="border-slate-300 min-w-0 overflow-hidden">
         <CardHeader class="pb-3 space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
+            <div
+                class="flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+            >
                 <div class="min-w-0">
                     <CardTitle class="text-base">
                         Onboarding Packet Submissions ({{
@@ -164,10 +166,12 @@ const labelCategory = (cat: string): string =>
                         approving.
                     </CardDescription>
                 </div>
-                <div class="flex flex-wrap items-center gap-2 text-xs">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center gap-2 text-xs w-full lg:w-auto"
+                >
                     <select
                         v-model="statusFilter"
-                        class="h-8 rounded-md border border-slate-300 px-2 bg-white"
+                        class="h-9 sm:h-8 w-full sm:w-auto rounded-md border border-slate-300 px-2 bg-white"
                         @change="applyFilter"
                     >
                         <option value="submitted_for_review">
@@ -182,17 +186,20 @@ const labelCategory = (cat: string): string =>
                         <option value="approved">Approved</option>
                         <option value="all">All Statuses</option>
                     </select>
-                    <form class="flex gap-1.5" @submit.prevent="applyFilter">
+                    <form
+                        class="flex gap-1.5 w-full sm:w-auto"
+                        @submit.prevent="applyFilter"
+                    >
                         <Input
                             v-model="searchQuery"
                             placeholder="Search candidate or email..."
-                            class="h-8 w-44 sm:w-52 text-xs"
+                            class="h-9 sm:h-8 flex-1 sm:w-52 min-w-0 text-xs"
                         />
                         <Button
                             type="submit"
                             size="sm"
                             variant="outline"
-                            class="h-8"
+                            class="h-9 sm:h-8 shrink-0"
                         >
                             Filter
                         </Button>
@@ -212,14 +219,16 @@ const labelCategory = (cat: string): string =>
             <div
                 v-for="row in pendingOnboardingIntakes.data"
                 :key="row.uuid"
-                class="p-3.5 rounded-lg border space-y-2.5 min-w-0 overflow-hidden"
+                class="p-3 sm:p-3.5 rounded-lg border space-y-2.5 min-w-0 overflow-hidden"
                 :class="
                     row.status === 'submitted_for_review'
                         ? 'bg-emerald-50/40 border-emerald-200'
                         : 'bg-slate-50 border-slate-200'
                 "
             >
-                <div class="flex flex-wrap items-start justify-between gap-2">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-start justify-between gap-2"
+                >
                     <div class="space-y-0.5 min-w-0">
                         <div class="flex flex-wrap items-center gap-1.5">
                             <Badge
@@ -228,7 +237,9 @@ const labelCategory = (cat: string): string =>
                             >
                                 {{ row.intake_number }}
                             </Badge>
-                            <span class="font-semibold text-sm text-slate-900">
+                            <span
+                                class="font-semibold text-sm text-slate-900 break-words"
+                            >
                                 {{ row.full_legal_name || "Unnamed Candidate" }}
                             </span>
                             <span
@@ -238,11 +249,11 @@ const labelCategory = (cat: string): string =>
                                 · {{ row.personal_email }}
                             </span>
                         </div>
-                        <p class="text-slate-600">
+                        <p class="text-slate-600 break-words">
                             <span v-if="row.phone">Phone: {{ row.phone }}</span>
                             <span
                                 v-if="row.submitted_at"
-                                class="ml-2 text-slate-400"
+                                class="block sm:inline sm:ml-2 text-slate-400"
                             >
                                 Submitted {{ formatDateTime(row.submitted_at) }}
                             </span>
@@ -259,7 +270,7 @@ const labelCategory = (cat: string): string =>
                                     ? 'default'
                                     : 'outline'
                             "
-                            class="h-7 px-2.5 text-[11px]"
+                            class="h-8 sm:h-7 px-2.5 text-[11px]"
                             @click="openFirstPreview(row)"
                         >
                             <Eye class="w-3.5 h-3.5 mr-1" />
@@ -297,12 +308,14 @@ const labelCategory = (cat: string): string =>
                         <span class="font-semibold text-slate-700">
                             Govt ID ({{ (row.id_type || "ID").toUpperCase() }}):
                         </span>
-                        <span class="font-mono">{{ row.id_number }}</span>
+                        <span class="font-mono break-all">{{
+                            row.id_number
+                        }}</span>
                     </div>
                     <div v-if="row.bank_name" class="break-words">
                         <span class="font-semibold text-slate-700">Bank:</span>
                         {{ row.bank_name }} ·
-                        <span class="font-mono">{{
+                        <span class="font-mono break-all">{{
                             row.masked_account_number
                         }}</span>
                         <span v-if="row.routing_swift">
@@ -328,7 +341,7 @@ const labelCategory = (cat: string): string =>
                         >
                             <button
                                 type="button"
-                                class="px-2 py-0.5 font-medium hover:underline"
+                                class="px-2 py-1 sm:py-0.5 font-medium hover:underline cursor-pointer"
                                 :class="
                                     activePreviewFileByIntake[row.uuid] ===
                                     f.uuid
@@ -341,7 +354,7 @@ const labelCategory = (cat: string): string =>
                             </button>
                             <a
                                 :href="f.download_url"
-                                class="px-1.5 py-0.5 border-l text-[10px]"
+                                class="px-2 sm:px-1.5 py-1 sm:py-0.5 border-l text-[10px]"
                                 :class="
                                     activePreviewFileByIntake[row.uuid] ===
                                     f.uuid
@@ -359,8 +372,7 @@ const labelCategory = (cat: string): string =>
                 <!-- Submitted Emergency Contacts & References -->
                 <div
                     v-if="
-                        row.emergency_contacts?.length ||
-                        row.references?.length
+                        row.emergency_contacts?.length || row.references?.length
                     "
                     class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]"
                 >
@@ -385,7 +397,7 @@ const labelCategory = (cat: string): string =>
                             <span class="font-mono">{{ ec.phone }}</span>
                             <span
                                 v-if="ec.identifier_number"
-                                class="font-mono text-slate-600"
+                                class="font-mono text-slate-600 break-all"
                             >
                                 · {{ ec.identifier_type_label || "ID" }}:
                                 {{ ec.identifier_number }}
@@ -393,7 +405,7 @@ const labelCategory = (cat: string): string =>
                             <button
                                 v-if="ec.photo_file"
                                 type="button"
-                                class="ml-1.5 text-blue-700 font-medium hover:underline"
+                                class="ml-1.5 text-blue-700 font-medium hover:underline cursor-pointer"
                                 @click="
                                     togglePreviewFile(
                                         row.uuid,
@@ -443,7 +455,7 @@ const labelCategory = (cat: string): string =>
                                     >@ {{ rf.company_organization }}</template
                                 >
                             </span>
-                            <p class="text-slate-500">
+                            <p class="text-slate-500 break-all">
                                 {{
                                     [rf.email, rf.phone, rf.known_duration]
                                         .filter(Boolean)
@@ -454,7 +466,7 @@ const labelCategory = (cat: string): string =>
                     </div>
                 </div>
 
-                <!-- Restored Dedicated Inline Document Preview Pane (Images & PDFs) -->
+                <!-- Dedicated Inline Document Preview Pane (Images & PDFs) -->
                 <IntakeDocumentPreviewPane
                     v-if="
                         activePreviewFileByIntake[row.uuid] &&
@@ -471,7 +483,7 @@ const labelCategory = (cat: string): string =>
                     @close="activePreviewFileByIntake[row.uuid] = null"
                 />
 
-                <!-- Action Bar (Clean Wrap, Never Clips Off Right Edge) -->
+                <!-- Action Bar (Clean Wrap, Full Touch Targets on Mobile) -->
                 <div
                     v-if="row.status !== 'approved'"
                     class="flex flex-col md:flex-row items-stretch md:items-center gap-2 pt-1 min-w-0"
@@ -479,15 +491,22 @@ const labelCategory = (cat: string): string =>
                     <Input
                         v-model="remarksByUuid[row.uuid]"
                         placeholder="Correction remarks if requesting candidate changes..."
-                        class="h-8 text-xs bg-white flex-1 min-w-0"
+                        class="h-9 sm:h-8 text-xs bg-white flex-1 min-w-0"
                     />
-                    <div class="flex flex-wrap items-center gap-2 shrink-0">
-                        <Button size="sm" @click="approveIntake(row)">
+                    <div
+                        class="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 shrink-0"
+                    >
+                        <Button
+                            size="sm"
+                            class="w-full sm:w-auto"
+                            @click="approveIntake(row)"
+                        >
                             Approve &amp; Commit
                         </Button>
                         <Button
                             size="sm"
                             variant="outline"
+                            class="w-full sm:w-auto"
                             @click="requestChanges(row)"
                         >
                             Request Changes
@@ -497,7 +516,7 @@ const labelCategory = (cat: string): string =>
 
                 <p
                     v-if="row.hr_remarks"
-                    class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5"
+                    class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 break-words"
                 >
                     Last Remarks: {{ row.hr_remarks }}
                 </p>
@@ -522,7 +541,7 @@ const labelCategory = (cat: string): string =>
                         <Link
                             v-if="lnk.url"
                             :href="lnk.url"
-                            class="px-2.5 py-1 rounded border"
+                            class="px-2.5 py-1.5 sm:py-1 rounded border"
                             :class="
                                 lnk.active
                                     ? 'bg-slate-900 text-white'

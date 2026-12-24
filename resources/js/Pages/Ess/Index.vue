@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref, watch } from "vue";
 import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import MyProfileEditor from "@/components/Ess/MyProfileEditor.vue";
@@ -48,6 +49,7 @@ const props = defineProps<{
         uuid: string;
         employee_number: string;
         first_name: string;
+        middle_name?: string | null;
         last_name: string | null;
         preferred_name?: string | null;
         marital_status?: string | null;
@@ -143,6 +145,14 @@ const props = defineProps<{
     }> | null;
 }>();
 
+const avatarLoadFailed = ref(false);
+watch(
+    () => props.avatarUrl,
+    () => {
+        avatarLoadFailed.value = false;
+    },
+);
+
 const avatarForm = useForm<{ avatar: File | null }>({ avatar: null });
 const passwordForm = useForm({
     current_password: "",
@@ -174,17 +184,19 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
 
 <template>
     <AppLayout>
-        <div class="space-y-6">
+        <div class="space-y-5 sm:space-y-6 min-w-0">
             <div
                 class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
             >
-                <div>
+                <div class="min-w-0">
                     <h1
-                        class="text-2xl font-bold tracking-tight text-slate-900"
+                        class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 break-words"
                     >
                         Employee Self-Service (ESS) Portal
                     </h1>
-                    <p class="text-sm text-slate-500">
+                    <p
+                        class="text-xs sm:text-sm text-slate-500 break-words mt-0.5"
+                    >
                         {{
                             myEmployment
                                 ? `${myEmployment.first_name} ${myEmployment.last_name ?? ""} (${myEmployment.employee_number}) · ${myEmployment.legal_name}${myEmployment.department_name ? ` · ${myEmployment.department_name}` : ""}`
@@ -192,21 +204,32 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                         }}
                     </p>
                 </div>
-                <div v-if="myEmployment" class="flex flex-wrap gap-2">
-                    <Button size="sm" @click="clockPunch('clock_in')"
+                <div
+                    v-if="myEmployment"
+                    class="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto shrink-0"
+                >
+                    <Button
+                        size="sm"
+                        class="w-full sm:w-auto"
+                        @click="clockPunch('clock_in')"
                         >Clock In</Button
                     >
                     <Button
                         size="sm"
                         variant="outline"
+                        class="w-full sm:w-auto"
                         @click="clockPunch('clock_out')"
                         >Clock Out</Button
                     >
                     <Link
                         v-if="canManageHr"
                         :href="`/employees/${myEmployment.uuid}`"
+                        class="col-span-2 sm:col-span-1"
                     >
-                        <Button size="sm" variant="secondary"
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            class="w-full sm:w-auto"
                             >Full 360° HR Vault</Button
                         >
                     </Link>
@@ -230,31 +253,36 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
             />
 
             <!-- Unlinked Standalone Operator / Admin Account Card (Never exposes another employee's record) -->
-            <Card v-else>
+            <Card v-else class="min-w-0 overflow-hidden">
                 <CardHeader class="pb-3">
-                    <div class="flex items-center gap-3.5">
+                    <div
+                        class="flex flex-col sm:flex-row sm:items-center gap-3.5 min-w-0"
+                    >
                         <img
-                            v-if="avatarUrl"
+                            v-if="avatarUrl && !avatarLoadFailed"
                             :src="avatarUrl"
                             alt="Operator Avatar"
-                            class="w-12 h-12 rounded-full object-cover border"
+                            class="w-12 h-12 rounded-full object-cover border shrink-0"
+                            @error="avatarLoadFailed = true"
                         />
                         <div
                             v-else
-                            class="w-12 h-12 rounded-full bg-slate-900 text-white font-bold flex items-center justify-center text-base"
+                            class="w-12 h-12 rounded-full bg-slate-900 text-white font-bold flex items-center justify-center text-base shrink-0"
                         >
                             {{ (authUser?.name ?? "A").slice(0, 1) }}
                         </div>
-                        <div>
-                            <CardTitle class="text-base">
-                                {{
+                        <div class="min-w-0">
+                            <CardTitle
+                                class="text-base flex flex-wrap items-center gap-2"
+                            >
+                                <span class="break-words">{{
                                     authUser?.name ?? "Standalone Administrator"
-                                }}
-                                <Badge variant="secondary" class="ml-2"
+                                }}</span>
+                                <Badge variant="secondary"
                                     >Standalone Operator Account</Badge
                                 >
                             </CardTitle>
-                            <CardDescription>
+                            <CardDescription class="break-words mt-1">
                                 {{ authUser?.email }} · This operator login is
                                 not linked to an employee payroll profile. You
                                 can update your own avatar/password below or
@@ -268,7 +296,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                     class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs"
                 >
                     <form
-                        class="space-y-2.5"
+                        class="space-y-2.5 min-w-0"
                         @submit.prevent="
                             avatarForm.post('/ess/profile/avatar', {
                                 forceFormData: true,
@@ -290,6 +318,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                             <Button
                                 type="submit"
                                 size="sm"
+                                class="w-full sm:w-auto"
                                 :disabled="
                                     avatarForm.processing || !avatarForm.avatar
                                 "
@@ -301,7 +330,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                class="text-red-600 border-red-200 hover:bg-red-50"
+                                class="w-full sm:w-auto text-red-600 border-red-200 hover:bg-red-50"
                                 @click="
                                     router.delete('/ess/profile/avatar', {
                                         preserveScroll: true,
@@ -314,7 +343,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                     </form>
 
                     <form
-                        class="space-y-2"
+                        class="space-y-2 min-w-0"
                         @submit.prevent="
                             passwordForm.post('/ess/profile/password', {
                                 onSuccess: () => passwordForm.reset(),
@@ -345,6 +374,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                         <Button
                             type="submit"
                             size="sm"
+                            class="w-full sm:w-auto"
                             :disabled="passwordForm.processing"
                         >
                             Change Password
@@ -354,51 +384,118 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
             </Card>
 
             <!-- Employee's Own Pending / Recent Profile & Bank Change Requests -->
-            <Card v-if="myEmployment && myChangeRequests && myChangeRequests.total > 0">
+            <Card
+                v-if="
+                    myEmployment &&
+                    myChangeRequests &&
+                    myChangeRequests.total > 0
+                "
+                class="min-w-0 overflow-hidden"
+            >
                 <CardHeader class="pb-2">
                     <CardTitle class="text-sm">
-                        My Profile &amp; Bank Change Approval Requests ({{ myChangeRequests.total }})
+                        My Profile &amp; Bank Change Approval Requests ({{
+                            myChangeRequests.total
+                        }})
                     </CardTitle>
                     <CardDescription class="text-xs">
-                        Track your pending, approved, and rejected self-service change requests.
+                        Track your pending, approved, and rejected self-service
+                        change requests. Approved updates reflect immediately
+                        across ESS and HR profiles.
                     </CardDescription>
                 </CardHeader>
-                <CardContent class="space-y-2 text-xs">
+                <CardContent class="space-y-2.5 text-xs">
                     <div
                         v-for="cr in myChangeRequests.data"
                         :key="cr.uuid"
-                        class="p-2.5 rounded border bg-slate-50 flex flex-wrap items-center justify-between gap-2"
+                        class="p-3 rounded-lg border bg-slate-50 space-y-2 min-w-0"
                     >
-                        <div class="space-y-0.5">
-                            <p class="font-semibold text-slate-900">
-                                <span class="font-mono text-slate-500 mr-1.5">{{ cr.request_number }}</span>
-                                {{ cr.summary }}
-                            </p>
-                            <p v-if="cr.rejection_reason" class="text-red-600 text-[11px]">
-                                Rejection reason: {{ cr.rejection_reason }}
-                            </p>
+                        <div
+                            class="flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        >
+                            <div class="space-y-0.5 min-w-0">
+                                <p
+                                    class="font-semibold text-slate-900 break-words"
+                                >
+                                    <span
+                                        class="font-mono text-slate-500 mr-1.5"
+                                        >{{ cr.request_number }}</span
+                                    >
+                                    {{ cr.summary }}
+                                </p>
+                                <p
+                                    v-if="cr.reviewed_by_name"
+                                    class="text-slate-500 text-[11px]"
+                                >
+                                    Reviewed by {{ cr.reviewed_by_name }}
+                                </p>
+                                <p
+                                    v-if="cr.rejection_reason"
+                                    class="text-red-600 text-[11px] break-words"
+                                >
+                                    Rejection reason: {{ cr.rejection_reason }}
+                                </p>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <Badge
+                                    :variant="
+                                        cr.status === 'approved'
+                                            ? 'default'
+                                            : cr.status === 'rejected'
+                                              ? 'destructive'
+                                              : 'outline'
+                                    "
+                                >
+                                    {{ cr.status }}
+                                </Badge>
+                                <button
+                                    v-if="cr.status === 'pending'"
+                                    type="button"
+                                    class="px-2.5 py-1 text-[11px] rounded border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
+                                    @click="
+                                        router.delete(
+                                            `/ess/change-requests/${cr.uuid}`,
+                                            { preserveScroll: true },
+                                        )
+                                    "
+                                >
+                                    Withdraw
+                                </button>
+                            </div>
                         </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                            <Badge :variant="cr.status === 'approved' ? 'default' : cr.status === 'rejected' ? 'destructive' : 'outline'">
-                                {{ cr.status }}
-                            </Badge>
-                            <button
-                                v-if="cr.status === 'pending'"
-                                type="button"
-                                class="px-2 py-0.5 text-[11px] rounded border border-red-200 bg-white text-red-600 hover:bg-red-50"
-                                @click="router.delete(`/ess/change-requests/${cr.uuid}`, { preserveScroll: true })"
+                        <div
+                            v-if="Object.keys(cr.changes ?? {}).length > 0"
+                            class="grid grid-cols-1 sm:grid-cols-2 gap-1 pt-1.5 border-t text-[11px] text-slate-700"
+                        >
+                            <div
+                                v-for="(val, key) in cr.changes"
+                                :key="key"
+                                class="break-words"
                             >
-                                Withdraw
-                            </button>
+                                <span class="font-semibold text-slate-600"
+                                    >{{ key }}:</span
+                                >
+                                {{ val }}
+                            </div>
                         </div>
                     </div>
-                    <div v-if="myChangeRequests.last_page > 1" class="flex flex-wrap gap-1 pt-1">
-                        <template v-for="(lnk, i) in myChangeRequests.links" :key="i">
+                    <div
+                        v-if="myChangeRequests.last_page > 1"
+                        class="flex flex-wrap gap-1 pt-1"
+                    >
+                        <template
+                            v-for="(lnk, i) in myChangeRequests.links"
+                            :key="i"
+                        >
                             <Link
                                 v-if="lnk.url"
                                 :href="lnk.url"
-                                class="px-2 py-0.5 rounded border"
-                                :class="lnk.active ? 'bg-slate-900 text-white' : 'bg-white'"
+                                class="px-2.5 py-1 rounded border"
+                                :class="
+                                    lnk.active
+                                        ? 'bg-slate-900 text-white'
+                                        : 'bg-white text-slate-700 hover:bg-slate-100'
+                                "
                                 v-html="lnk.label"
                             />
                         </template>
@@ -409,9 +506,9 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
             <!-- Quick Self-Service Cards (Only shown for linked employees) -->
             <div
                 v-if="myEmployment"
-                class="grid grid-cols-1 md:grid-cols-3 gap-4"
+                class="grid grid-cols-1 md:grid-cols-3 gap-4 min-w-0"
             >
-                <Card>
+                <Card class="min-w-0">
                     <CardHeader class="pb-2"
                         ><CardTitle class="text-sm"
                             >My Leave Balances</CardTitle
@@ -421,10 +518,13 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                         <div
                             v-for="lb in myLeaveBalances"
                             :key="lb.id"
-                            class="flex justify-between p-2 rounded bg-emerald-50/60 border"
+                            class="flex items-center justify-between gap-2 p-2 rounded bg-emerald-50/60 border"
                         >
-                            <span>{{ lb.leave_type_name }}</span>
-                            <span class="font-mono font-bold text-emerald-800"
+                            <span class="min-w-0 break-words">{{
+                                lb.leave_type_name
+                            }}</span>
+                            <span
+                                class="font-mono font-bold text-emerald-800 shrink-0"
                                 >{{ lb.available_balance_days }} days</span
                             >
                         </div>
@@ -437,7 +537,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                     </CardContent>
                 </Card>
 
-                <Card>
+                <Card class="min-w-0">
                     <CardHeader class="pb-2"
                         ><CardTitle class="text-sm"
                             >My Payslips ({{
@@ -449,9 +549,9 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                         <div
                             v-for="ps in myPayslips?.data ?? []"
                             :key="ps.uuid"
-                            class="flex justify-between items-center p-2 rounded bg-slate-50 border"
+                            class="flex items-center justify-between gap-2 p-2 rounded bg-slate-50 border"
                         >
-                            <span
+                            <span class="min-w-0 break-words"
                                 >{{ ps.payslip_number }} ·
                                 <strong
                                     >{{ ps.currency_code }}
@@ -460,7 +560,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                             >
                             <Link
                                 :href="`/payroll/payslips/${ps.uuid}`"
-                                class="text-emerald-700 underline"
+                                class="text-emerald-700 font-medium underline shrink-0"
                                 >View</Link
                             >
                         </div>
@@ -470,10 +570,31 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                         >
                             No payslips generated yet.
                         </p>
+                        <div
+                            v-if="myPayslips && myPayslips.last_page > 1"
+                            class="flex flex-wrap gap-1 pt-1"
+                        >
+                            <template
+                                v-for="(lnk, i) in myPayslips.links"
+                                :key="i"
+                            >
+                                <Link
+                                    v-if="lnk.url"
+                                    :href="lnk.url"
+                                    class="px-2 py-0.5 rounded border"
+                                    :class="
+                                        lnk.active
+                                            ? 'bg-slate-900 text-white'
+                                            : 'bg-white text-slate-700'
+                                    "
+                                    v-html="lnk.label"
+                                />
+                            </template>
+                        </div>
                     </CardContent>
                 </Card>
 
-                <Card>
+                <Card class="min-w-0">
                     <CardHeader class="pb-2"
                         ><CardTitle class="text-sm"
                             >My Documents ({{ myDocuments?.total ?? 0 }}) &amp;
@@ -484,16 +605,37 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                         <div
                             v-for="doc in myDocuments?.data ?? []"
                             :key="doc.uuid"
-                            class="flex justify-between items-center p-2 rounded bg-slate-50 border"
+                            class="flex items-center justify-between gap-2 p-2 rounded bg-slate-50 border"
                         >
-                            <span class="truncate"
+                            <span class="min-w-0 truncate"
                                 >{{ doc.title }} ({{ doc.type_name }})</span
                             >
                             <a
                                 :href="`/ess/profile/documents/${doc.uuid}/download`"
-                                class="text-sky-700 underline shrink-0 ml-2"
+                                class="text-sky-700 font-medium underline shrink-0"
                                 >Download</a
                             >
+                        </div>
+                        <div
+                            v-if="myDocuments && myDocuments.last_page > 1"
+                            class="flex flex-wrap gap-1 pt-1"
+                        >
+                            <template
+                                v-for="(lnk, i) in myDocuments.links"
+                                :key="i"
+                            >
+                                <Link
+                                    v-if="lnk.url"
+                                    :href="lnk.url"
+                                    class="px-2 py-0.5 rounded border"
+                                    :class="
+                                        lnk.active
+                                            ? 'bg-slate-900 text-white'
+                                            : 'bg-white text-slate-700'
+                                    "
+                                    v-html="lnk.label"
+                                />
+                            </template>
                         </div>
                         <p class="text-slate-500 pt-1">
                             Attendance Logs:
@@ -504,8 +646,8 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
             </div>
 
             <!-- Announcements & HR Helpdesk Requests -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <Card>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0">
+                <Card class="min-w-0 overflow-hidden">
                     <CardHeader>
                         <CardTitle class="text-base"
                             >Company Announcements ({{
@@ -528,10 +670,10 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                 })
                             "
                         >
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <select
                                     v-model="announcementForm.legal_entity_id"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+                                    class="w-full min-w-0 rounded-md border border-slate-300 px-2 py-2 sm:py-1.5 text-xs bg-white"
                                 >
                                     <option value="">
                                         All Global Entities
@@ -546,7 +688,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                 </select>
                                 <select
                                     v-model="announcementForm.priority"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+                                    class="w-full min-w-0 rounded-md border border-slate-300 px-2 py-2 sm:py-1.5 text-xs bg-white"
                                 >
                                     <option value="normal">
                                         Normal Priority
@@ -569,7 +711,10 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                 class="text-xs"
                                 required
                             />
-                            <Button type="submit" size="sm"
+                            <Button
+                                type="submit"
+                                size="sm"
+                                class="w-full sm:w-auto"
                                 >Publish Announcement</Button
                             >
                         </form>
@@ -578,13 +723,17 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                             <div
                                 v-for="a in announcements.data"
                                 :key="a.uuid"
-                                class="p-3 rounded bg-slate-50 border space-y-1"
+                                class="p-3 rounded bg-slate-50 border space-y-1.5 min-w-0"
                             >
-                                <div class="flex justify-between items-center">
-                                    <span class="font-semibold text-sm">{{
-                                        a.title
-                                    }}</span>
+                                <div
+                                    class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
+                                >
+                                    <span
+                                        class="font-semibold text-sm break-words min-w-0"
+                                        >{{ a.title }}</span
+                                    >
                                     <Badge
+                                        class="w-fit shrink-0"
                                         :variant="
                                             a.priority === 'urgent'
                                                 ? 'destructive'
@@ -594,7 +743,9 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                         {{ a.priority }}</Badge
                                     >
                                 </div>
-                                <p class="text-slate-600">{{ a.body }}</p>
+                                <p class="text-slate-600 break-words">
+                                    {{ a.body }}
+                                </p>
                             </div>
                             <p
                                 v-if="announcements.data.length === 0"
@@ -602,11 +753,32 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                             >
                                 No announcements posted yet.
                             </p>
+                            <div
+                                v-if="announcements.last_page > 1"
+                                class="flex flex-wrap gap-1 pt-1"
+                            >
+                                <template
+                                    v-for="(lnk, i) in announcements.links"
+                                    :key="i"
+                                >
+                                    <Link
+                                        v-if="lnk.url"
+                                        :href="lnk.url"
+                                        class="px-2.5 py-1 rounded border"
+                                        :class="
+                                            lnk.active
+                                                ? 'bg-slate-900 text-white'
+                                                : 'bg-white text-slate-700 hover:bg-slate-100'
+                                        "
+                                        v-html="lnk.label"
+                                    />
+                                </template>
+                            </div>
                         </div>
                     </CardContent>
                 </Card>
 
-                <Card>
+                <Card class="min-w-0 overflow-hidden">
                     <CardHeader>
                         <CardTitle class="text-base"
                             >{{
@@ -635,7 +807,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                         >
                             <select
                                 v-model="requestForm.category"
-                                class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+                                class="w-full min-w-0 rounded-md border border-slate-300 px-2 py-2 sm:py-1.5 text-xs bg-white"
                             >
                                 <option value="bank_update">
                                     Bank Account Verification Request
@@ -662,7 +834,10 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                 class="text-xs"
                                 required
                             />
-                            <Button type="submit" size="sm"
+                            <Button
+                                type="submit"
+                                size="sm"
+                                class="w-full sm:w-auto"
                                 >Submit Request</Button
                             >
                         </form>
@@ -671,16 +846,16 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                             <div
                                 v-for="req in hrRequests.data"
                                 :key="req.uuid"
-                                class="p-2.5 rounded bg-slate-50 border flex items-center justify-between gap-2"
+                                class="p-2.5 rounded bg-slate-50 border flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0"
                             >
-                                <div>
-                                    <p class="font-semibold">
+                                <div class="min-w-0">
+                                    <p class="font-semibold break-words">
                                         {{ req.subject }}
                                         <span class="text-slate-500"
                                             >({{ req.category }})</span
                                         >
                                     </p>
-                                    <p class="text-slate-500">
+                                    <p class="text-slate-500 break-words">
                                         <span v-if="canManageHr"
                                             >{{ req.first_name }} ({{
                                                 req.employee_number
@@ -688,7 +863,9 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                         >{{ req.details }}
                                     </p>
                                 </div>
-                                <div class="flex items-center gap-1.5 shrink-0">
+                                <div
+                                    class="flex flex-wrap items-center gap-1.5 shrink-0"
+                                >
                                     <Badge>{{ req.status }}</Badge>
                                     <Button
                                         v-if="
@@ -712,6 +889,27 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                             >
                                 No HR service requests submitted yet.
                             </p>
+                            <div
+                                v-if="hrRequests.last_page > 1"
+                                class="flex flex-wrap gap-1 pt-1"
+                            >
+                                <template
+                                    v-for="(lnk, i) in hrRequests.links"
+                                    :key="i"
+                                >
+                                    <Link
+                                        v-if="lnk.url"
+                                        :href="lnk.url"
+                                        class="px-2.5 py-1 rounded border"
+                                        :class="
+                                            lnk.active
+                                                ? 'bg-slate-900 text-white'
+                                                : 'bg-white text-slate-700 hover:bg-slate-100'
+                                        "
+                                        v-html="lnk.label"
+                                    />
+                                </template>
+                            </div>
                         </div>
                     </CardContent>
                 </Card>
