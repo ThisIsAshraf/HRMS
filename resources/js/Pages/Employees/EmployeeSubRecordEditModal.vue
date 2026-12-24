@@ -92,7 +92,7 @@ const submit = (): void => {
                 </template>
 
                 <template v-else-if="kind === 'address'">
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                             <Label class="text-xs">Country</Label>
                             <select v-model="form.country_id" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs">
@@ -111,7 +111,7 @@ const submit = (): void => {
                 </template>
 
                 <template v-else-if="kind === 'emergency'">
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                             <Label class="text-xs">Name</Label>
                             <Input v-model="form.name" class="mt-1 text-xs" required />
@@ -147,7 +147,7 @@ const submit = (): void => {
                         <Label class="text-xs">Account Number</Label>
                         <Input v-model="form.account_number" class="mt-1 text-xs" required />
                     </div>
-                    <div class="grid grid-cols-3 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
                             <Label class="text-xs">Routing</Label>
                             <Input v-model="form.routing_number" class="mt-1 text-xs" />

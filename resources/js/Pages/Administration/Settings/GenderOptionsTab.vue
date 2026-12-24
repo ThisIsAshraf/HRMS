@@ -216,7 +216,7 @@ const remove = (row: GenderOptionRow): void => {
                         </p>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                             <label class="block font-medium text-slate-700 mb-1">
                                 System Code (max 30)

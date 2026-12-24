@@ -196,7 +196,7 @@ const rangeEnd = computed(() =>
                         Open Expiry Report
                     </Button>
                 </CardHeader>
-                <CardContent class="grid grid-cols-2 gap-2.5">
+                <CardContent class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div class="p-3 rounded-lg border border-red-200 bg-red-50/70">
                         <p class="text-[11px] text-red-700 font-medium">Expired Documents</p>
                         <p class="text-xl font-bold text-red-700 mt-0.5">

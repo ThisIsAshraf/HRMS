@@ -323,7 +323,7 @@ watch(
                 </CardHeader>
                 <CardContent>
                     <form class="space-y-3 text-xs" @submit.prevent="submitRules">
-                        <div class="grid grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div>
                                 <Label class="text-xs">Max Emergency</Label>
                                 <Input

@@ -1423,7 +1423,7 @@ const canManageSiteSettings = computed(() => {
                                 multiple
                                 placeholder="Search & select 1 or more employees..."
                             />
-                            <div class="grid grid-cols-3 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                                 <select
                                     v-model="itemComponentForm.category"
                                     class="rounded-md border border-slate-300 px-2 py-1.5"
@@ -1494,7 +1494,7 @@ const canManageSiteSettings = computed(() => {
                                     {{ p.legal_entity_code }} · {{ p.name }}
                                 </option>
                             </select>
-                            <div class="grid grid-cols-2 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                                 <Input
                                     v-model="adjForm.amount"
                                     type="number"

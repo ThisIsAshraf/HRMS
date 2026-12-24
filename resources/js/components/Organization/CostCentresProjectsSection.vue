@@ -131,7 +131,7 @@ const assignProjectForm = useForm({
                             {{ le.code }} — {{ le.legal_name }}
                         </option>
                     </select>
-                    <div class="grid grid-cols-2 gap-1.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <Input
                             v-model="ccForm.code"
                             placeholder="Code (Auto if blank)"
@@ -161,7 +161,7 @@ const assignProjectForm = useForm({
                     <p class="font-semibold text-slate-700">
                         2. Create Project
                     </p>
-                    <div class="grid grid-cols-2 gap-1.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <select
                             v-model="projectForm.legal_entity_id"
                             class="rounded-md border border-slate-300 px-2 py-1.5"
@@ -189,7 +189,7 @@ const assignProjectForm = useForm({
                             </option>
                         </select>
                     </div>
-                    <div class="grid grid-cols-2 gap-1.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <Input
                             v-model="projectForm.code"
                             placeholder="Code (Auto if blank)"
@@ -230,7 +230,7 @@ const assignProjectForm = useForm({
                             {{ pr.code }} - {{ pr.name }}
                         </option>
                     </select>
-                    <div class="grid grid-cols-2 gap-1.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <select
                             v-model="assignProjectForm.employment_id"
                             class="rounded-md border border-slate-300 px-2 py-1.5"

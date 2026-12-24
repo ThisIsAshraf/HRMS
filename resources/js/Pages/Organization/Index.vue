@@ -1320,7 +1320,7 @@ const posForm = useForm({
                             <p class="text-xs font-semibold text-slate-700">
                                 Create Job Position
                             </p>
-                            <div class="grid grid-cols-3 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <select
                                     v-model="posForm.legal_entity_id"
                                     class="rounded-md border border-slate-300 px-2 py-1.5 text-xs"
@@ -1372,7 +1372,7 @@ const posForm = useForm({
                                     </option>
                                 </select>
                             </div>
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <Input
                                     v-model="posForm.code"
                                     placeholder="Code (Auto if blank)"
@@ -1405,7 +1405,7 @@ const posForm = useForm({
                             <p class="text-xs font-semibold text-slate-700">
                                 Create Job Grade / Band
                             </p>
-                            <div class="grid grid-cols-3 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <Input
                                     v-model="gradeForm.code"
                                     placeholder="Code (Auto L1..)"

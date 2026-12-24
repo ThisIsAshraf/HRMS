@@ -378,7 +378,7 @@ const claimForm = useForm<{
                             <p class="text-xs font-semibold text-slate-700">
                                 1. Publish New Training Course & Session
                             </p>
-                            <div class="grid grid-cols-3 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <Input
                                     v-model="courseForm.code"
                                     placeholder="Code (SEC-101)"
@@ -391,7 +391,7 @@ const claimForm = useForm<{
                                     required
                                 />
                             </div>
-                            <div class="grid grid-cols-3 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <Input
                                     v-model="courseForm.duration_hours"
                                     type="number"
@@ -615,7 +615,7 @@ const claimForm = useForm<{
                                 :options="employmentOptions"
                                 placeholder="Search employee..."
                             />
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <Input
                                     v-model="certForm.certification_name"
                                     placeholder="AWS Solutions Architect"
@@ -646,7 +646,7 @@ const claimForm = useForm<{
                                 :options="employmentOptions"
                                 placeholder="Search employee..."
                             />
-                            <div class="grid grid-cols-3 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                                 <Input
                                     v-model="skillForm.skill_code"
                                     placeholder="LARAVEL"

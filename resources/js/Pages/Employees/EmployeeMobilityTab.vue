@@ -274,7 +274,7 @@ const historyRangeEnd = computed(() =>
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-3 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <select
                                 v-model="mobilityForm.branch_id"
                                 class="rounded-md border border-slate-300 px-2 py-1.5 text-xs bg-white"

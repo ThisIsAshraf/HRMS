@@ -663,7 +663,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                         />
                                     </div>
                                 </div>
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <div>
                                         <Label class="text-[11px]"
                                             >Leave Type *</Label
@@ -698,7 +698,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                         />
                                     </div>
                                 </div>
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <div>
                                         <Label class="text-[11px]"
                                             >Entitled Days *</Label
@@ -839,7 +839,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                         </option>
                                     </select>
                                 </div>
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <div>
                                         <Label class="text-[11px]"
                                             >Leave Type</Label
@@ -872,7 +872,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                         />
                                     </div>
                                 </div>
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <Input
                                         v-model="policyForm.code"
                                         placeholder="POL-AL-2026"
@@ -1447,7 +1447,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                 :options="employmentOptions"
                                 placeholder="Search employee # or name..."
                             />
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <Input
                                     v-model="timesheetForm.period_start_date"
                                     type="date"
@@ -1459,7 +1459,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                     required
                                 />
                             </div>
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <Input
                                     v-model="timesheetForm.total_regular_hours"
                                     type="number"
@@ -1493,7 +1493,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                 :options="employmentOptions"
                                 placeholder="Search employee # or name..."
                             />
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <Input
                                     v-model="otForm.overtime_date"
                                     type="date"
@@ -1554,7 +1554,7 @@ const clockPunch = (action: "clock_in" | "clock_out"): void => {
                                     {{ le.code }}
                                 </option>
                             </select>
-                            <div class="grid grid-cols-2 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                                 <Input
                                     v-model="shiftForm.code"
                                     placeholder="SH-DAY"

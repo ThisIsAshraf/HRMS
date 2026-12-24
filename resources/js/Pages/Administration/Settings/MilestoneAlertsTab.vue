@@ -335,7 +335,7 @@ const pagedLogs = computed(() => {
                     </CardDescription>
                 </CardHeader>
                 <CardContent class="space-y-4">
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div class="p-2.5 rounded-lg border bg-emerald-50/70">
                             <p class="text-[11px] text-emerald-800">Anniversaries</p>
                             <p class="text-lg font-bold text-emerald-800">

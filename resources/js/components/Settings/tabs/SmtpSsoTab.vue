@@ -140,7 +140,7 @@ const onProviderChange = () => {
                     </Button>
                 </CardHeader>
                 <CardContent class="space-y-3">
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <Label>SMTP Host *</Label>
                             <Input
@@ -159,7 +159,7 @@ const onProviderChange = () => {
                             />
                         </div>
                     </div>
-                    <div class="grid grid-cols-3 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                             <Label>Encryption</Label>
                             <select
@@ -187,7 +187,7 @@ const onProviderChange = () => {
                             />
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <Label>From Email Address *</Label>
                             <Input
@@ -429,7 +429,7 @@ const onProviderChange = () => {
                         <Label>Closing Line</Label>
                         <Input class="mt-1" v-model="smtpForm.email_signature_closing" />
                     </div>
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <Label>Sender Full Name</Label>
                             <Input class="mt-1" v-model="smtpForm.email_signature_name" />
@@ -439,7 +439,7 @@ const onProviderChange = () => {
                             <Input class="mt-1" v-model="smtpForm.email_signature_title" />
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <Label>Company Header</Label>
                             <Input class="mt-1" v-model="smtpForm.email_signature_company" />
@@ -456,7 +456,7 @@ const onProviderChange = () => {
                             </div>
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <Label>Signature Email</Label>
                             <Input class="mt-1" v-model="smtpForm.email_signature_email" />

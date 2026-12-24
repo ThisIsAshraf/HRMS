@@ -501,7 +501,7 @@ const confirmRestore = (uuid: string, label: string): void => {
                         class="space-y-3 text-xs"
                         @submit.prevent="submitApiForm"
                     >
-                        <div class="grid grid-cols-2 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <Label>Client Name *</Label
                                 ><Input
@@ -796,7 +796,7 @@ const confirmRestore = (uuid: string, label: string): void => {
                 </CardHeader>
                 <CardContent>
                     <form
-                        class="grid grid-cols-3 gap-2 text-xs"
+                        class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs"
                         @submit.prevent="
                             scheduleForm.post(
                                 '/administration/settings/backups/schedule',

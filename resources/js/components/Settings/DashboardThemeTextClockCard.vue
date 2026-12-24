@@ -680,7 +680,7 @@ const pagedWorldClocks = computed(() => {
                                 class="rounded border bg-white p-2 space-y-2"
                                 @submit.prevent="submitEditClock(wc.code)"
                             >
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <Input
                                         v-model="editClockForm.label"
                                         class="h-8 text-xs"

@@ -280,7 +280,7 @@ const deleteManager = (id: number) => {
                             <option value="probationary">Probationary</option>
                         </select>
                     </div>
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <Input
                             v-model="contractForm.start_date"
                             type="date"

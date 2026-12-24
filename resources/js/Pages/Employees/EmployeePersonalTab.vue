@@ -350,7 +350,7 @@ const leftRangeEnd = computed(() =>
                             )
                         "
                     >
-                        <div class="grid grid-cols-2 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <select
                                 v-model="contactForm.contact_type"
                                 class="rounded-md border border-slate-300 px-2 py-1.5 text-xs bg-white"
@@ -391,7 +391,7 @@ const leftRangeEnd = computed(() =>
                             )
                         "
                     >
-                        <div class="grid grid-cols-2 gap-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <select
                                 v-model="addressForm.country_id"
                                 class="rounded-md border border-slate-300 px-2 py-1.5 text-xs bg-white"

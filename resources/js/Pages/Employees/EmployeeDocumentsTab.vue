@@ -386,7 +386,7 @@ const deleteDoc = (uuid: string) => {
                     </div>
 
                     <Input v-model="docForm.title" placeholder="Document Title (e.g. UK Work Visa 2026)" required />
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <Input v-model="docForm.document_number" placeholder="Document / Passport Number" />
                         <Input v-model="docForm.expiry_date" type="date" />
                     </div>

@@ -715,7 +715,7 @@ watch(
                             class="rounded-md border bg-white p-2.5 space-y-2"
                             @submit.prevent="submitEditAction(act.code)"
                         >
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <Input
                                     v-model="editActionForm.label"
                                     placeholder="Label"

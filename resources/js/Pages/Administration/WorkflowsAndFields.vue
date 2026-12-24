@@ -264,7 +264,7 @@ const submitStep = (): void => {
                             <p class="font-semibold text-slate-700">
                                 1. Create New Approval Workflow
                             </p>
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <Input
                                     v-model="wfForm.code"
                                     placeholder="WF-LEAVE-01"
@@ -293,7 +293,7 @@ const submitStep = (): void => {
                                 placeholder="Workflow Name"
                                 required
                             />
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <Input
                                     v-model="wfForm.step_name"
                                     placeholder="Initial Step Name"
@@ -328,7 +328,7 @@ const submitStep = (): void => {
                             <p class="font-semibold text-slate-700">
                                 2. Append Conditional Step
                             </p>
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <SearchableSelect
                                     v-model="stepForm.version_id"
                                     :options="workflowVersionOptions"
@@ -340,7 +340,7 @@ const submitStep = (): void => {
                                     required
                                 />
                             </div>
-                            <div class="grid grid-cols-3 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <Input
                                     v-model="stepForm.condition_field"
                                     placeholder="Field (e.g. total_days)"

@@ -723,7 +723,7 @@ const canManageSiteSettings = computed(() => {
                                     :options="applicationOptions"
                                     placeholder="Search candidate..."
                                 />
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <Input
                                         v-model="interviewForm.round_name"
                                         placeholder="Round Name"
@@ -766,7 +766,7 @@ const canManageSiteSettings = computed(() => {
                                     :options="applicationOptions"
                                     placeholder="Search candidate..."
                                 />
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <Input
                                         v-model="offerForm.offered_gross_salary"
                                         type="number"
@@ -1053,7 +1053,7 @@ const canManageSiteSettings = computed(() => {
                                     {{ ob.first_name }}
                                 </option>
                             </select>
-                            <div class="grid grid-cols-2 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                                 <Input
                                     v-model="
                                         settlementForm.unpaid_salary_amount

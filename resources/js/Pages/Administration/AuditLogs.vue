@@ -434,7 +434,7 @@ const backupForm = useForm({
                         <option value="mfa_required">MFA Prompted</option>
                         <option value="blocked">Blocked</option>
                     </select>
-                    <div class="grid grid-cols-2 gap-1.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <Input v-model="dateFrom" type="date" title="From Date" />
                         <Input v-model="dateTo" type="date" title="To Date" />
                     </div>
@@ -515,7 +515,7 @@ const backupForm = useForm({
                             <p class="font-semibold text-slate-700">
                                 Add Data Retention Policy
                             </p>
-                            <div class="grid grid-cols-3 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                                 <Input
                                     v-model="retentionForm.data_category"
                                     placeholder="Data Category"
@@ -553,7 +553,7 @@ const backupForm = useForm({
                             <p class="font-semibold text-slate-700">
                                 Configure Country Privacy Control
                             </p>
-                            <div class="grid grid-cols-3 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                                 <select
                                     v-model="privacyForm.country_id"
                                     class="rounded-md border border-slate-300 px-2 py-1.5"
@@ -643,7 +643,7 @@ const backupForm = useForm({
                             <p class="font-semibold text-slate-700">
                                 Add Notification Rule
                             </p>
-                            <div class="grid grid-cols-3 gap-1.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                                 <select
                                     v-model="notifForm.event_code"
                                     class="rounded-md border border-slate-300 px-2 py-1.5"
