@@ -22,16 +22,18 @@ class MilestoneAlertService
         private readonly RuntimeMailerService $mailerService,
         private readonly EmailTemplateService $templateService,
         private readonly ?MilestoneDigestEmailBuilder $emailBuilder = null,
+        private readonly ?MilestoneRuleEngineService $ruleEngine = null,
     ) {}
 
     /**
-     * Return milestone alert settings (plus safe read-only branding/signature preview defaults).
-     *
      * @return array<string, string>
      */
     public function settings(): array
     {
         $cfg = $this->settingsService->allSettings();
+        $engine = $this->engine();
+        $rules = $engine->allRules($cfg);
+
         $orgPrefix = strtoupper(trim((string) ($cfg['org_prefix'] ?? 'NSG'))) ?: 'NSG';
         $orgPrefix = preg_replace('/[^A-Z0-9]/', '', $orgPrefix) ?: 'NSG';
 
@@ -73,7 +75,11 @@ class MilestoneAlertService
             'milestone_recipient_emails' => (string) ($cfg['milestone_recipient_emails'] ?? ($cfg['admin_notification_emails'] ?? '')),
             'milestone_include_global_admins' => (string) ($cfg['milestone_include_global_admins'] ?? '1'),
             'milestone_email_subject_prefix' => (string) ($cfg['milestone_email_subject_prefix'] ?? "[{$orgPrefix} HR Milestone Alert]"),
-            'milestone_email_intro' => (string) ($cfg['milestone_email_intro'] ?? 'Below is your upcoming employee Work Anniversary, Birthday, and HR Compliance alert summary.'),
+            'milestone_email_intro' => (string) ($cfg['milestone_email_intro'] ?? 'Below is your upcoming employee Probation Completion, Work Anniversary, Birthday, and HR Compliance alert summary.'),
+
+            // Independent Probation & Milestone Rules JSON + Legal Entities catalog
+            'milestone_rules_json' => (string) json_encode($rules),
+            'available_entities_json' => (string) json_encode($engine->availableEntities()),
 
             // HTML / Digest Email Designer settings
             'milestone_email_format' => $emailFormat,
@@ -100,7 +106,7 @@ class MilestoneAlertService
 
             // Dashboard Widget defaults
             'milestone_widget_title' => trim((string) ($cfg['milestone_widget_title'] ?? '')) ?: 'Upcoming Anniversaries, Birthdays & HR Alerts',
-            'milestone_widget_subtitle' => trim((string) ($cfg['milestone_widget_subtitle'] ?? '')) ?: 'Automated celebrations, work milestones & compliance alerts across your authorized scope.',
+            'milestone_widget_subtitle' => trim((string) ($cfg['milestone_widget_subtitle'] ?? '')) ?: 'Automated celebrations, probation completions, work milestones & compliance alerts across your authorized scope.',
             'milestone_widget_default_view' => $defaultView,
             'milestone_widget_show_today_spotlight' => (string) ($cfg['milestone_widget_show_today_spotlight'] ?? '1'),
             'milestone_widget_per_page' => (string) $widgetPerPage,
@@ -121,8 +127,6 @@ class MilestoneAlertService
     }
 
     /**
-     * Normalized presentation config for Dashboard MilestoneAlertsWidget.
-     *
      * @param  array<string, string>|null  $cfg
      * @return array<string, mixed>
      */
@@ -142,23 +146,20 @@ class MilestoneAlertService
     }
 
     /**
-     * Resolve all valid HR & Global Admin recipient email addresses.
-     *
      * @param  array<string, string>|null  $cfg
      * @return array<int, string>
      */
-    public function resolveRecipients(?array $cfg = null): array
+    public function resolveRecipients(?array $cfg = null, ?string $customCsv = null): array
     {
-        $s = $cfg ?? $this->settings();
-        $emails = [];
-
-        $raw = (string) ($s['milestone_recipient_emails'] ?? '');
-        foreach (preg_split('/[,;\s\r\n]+/', $raw) ?: [] as $part) {
-            $clean = strtolower(trim($part));
-            if ($clean !== '' && filter_var($clean, FILTER_VALIDATE_EMAIL) !== false) {
-                $emails[] = $clean;
+        if ($customCsv !== null && trim($customCsv) !== '') {
+            $customList = $this->parseEmailList($customCsv);
+            if ($customList !== []) {
+                return $customList;
             }
         }
+
+        $s = $cfg ?? $this->settings();
+        $emails = $this->parseEmailList((string) ($s['milestone_recipient_emails'] ?? ''));
 
         if (($s['milestone_include_global_admins'] ?? '1') === '1' && Schema::hasTable('users') && Schema::hasTable('user_roles') && Schema::hasTable('roles')) {
             $adminEmails = DB::table('users')
@@ -184,220 +185,11 @@ class MilestoneAlertService
     }
 
     /**
-     * Collect upcoming anniversaries, birthdays, probation reviews, and expiring contracts.
-     *
-     * @return array{lead_days:int,counts:array<string,int>,items:array<int,array<string,mixed>>}
+     * @return array{lead_days:int,counts:array<string,int>,rule_counts?:array<string,int>,items:array<int,array<string,mixed>>}
      */
     public function collectUpcomingMilestones(?User $user = null, ?int $leadDaysOverride = null): array
     {
-        $s = $this->settings();
-        $leadDays = $leadDaysOverride !== null
-            ? max(1, min(90, $leadDaysOverride))
-            : max(1, min(90, (int) $s['milestone_lead_days']));
-
-        $today = CarbonImmutable::now('UTC')->startOfDay();
-        $todayStr = $today->toDateString();
-        $endWindowStr = $today->addDays($leadDays)->toDateString();
-
-        $isManagerOnly = $user !== null && $this->scopeService->isManagerOnly($user);
-        $managedIds = $isManagerOnly && $user !== null ? $this->scopeService->managedEmploymentIds($user) : [];
-        $allowedEntityIds = ($user !== null && ! $isManagerOnly) ? $this->scopeService->allowedLegalEntityIds($user) : null;
-
-        $employees = DB::table('employments')
-            ->join('persons', 'persons.id', '=', 'employments.person_id')
-            ->join('legal_entities', 'legal_entities.id', '=', 'employments.legal_entity_id')
-            ->join('countries', 'countries.id', '=', 'legal_entities.country_id')
-            ->join('employment_statuses', 'employment_statuses.id', '=', 'employments.employment_status_id')
-            ->leftJoin('employee_assignments as ea', static function ($join): void {
-                $join->on('ea.employment_id', '=', 'employments.id')
-                    ->where('ea.is_primary', '=', true)
-                    ->whereNull('ea.effective_to');
-            })
-            ->leftJoin('departments', 'departments.id', '=', 'ea.department_id')
-            ->leftJoin('job_positions', 'job_positions.id', '=', 'ea.job_position_id')
-            ->whereNull('employments.deleted_at')
-            ->whereIn('employment_statuses.code', ['active', 'probation'])
-            ->when($isManagerOnly, fn ($q) => $q->whereIn('employments.id', $managedIds !== [] ? $managedIds : [0]))
-            ->when(! $isManagerOnly && $allowedEntityIds !== null, fn ($q) => $q->whereIn('employments.legal_entity_id', $allowedEntityIds !== [] ? $allowedEntityIds : [0]))
-            ->select([
-                'employments.id',
-                'employments.uuid',
-                'employments.legal_entity_id',
-                'employments.employee_number',
-                'employments.hire_date',
-                'persons.first_name',
-                'persons.last_name',
-                'persons.date_of_birth',
-                'legal_entities.code as legal_entity',
-                'countries.name as country',
-                'departments.name as department',
-                'job_positions.title as job_title',
-            ])
-            ->get();
-
-        $items = [];
-        $counts = [
-            'anniversary' => 0,
-            'birthday' => 0,
-            'probation' => 0,
-            'contract' => 0,
-            'total' => 0,
-        ];
-
-        $empById = [];
-        foreach ($employees as $emp) {
-            if (isset($empById[(int) $emp->id])) {
-                continue;
-            }
-            $empById[(int) $emp->id] = $emp;
-            $fullName = trim(((string) $emp->first_name) . ' ' . ((string) ($emp->last_name ?? '')));
-
-            // 1. Work Anniversary
-            $hireStr = substr((string) ($emp->hire_date ?? ''), 0, 10);
-            $anniv = $this->nextOccurrence($hireStr, $today, true);
-            if ($anniv !== null && $anniv['days_until'] >= 0 && $anniv['days_until'] <= $leadDays) {
-                $yrLabel = MilestoneDigestEmailBuilder::formatOrdinal((int) $anniv['years']) . ' Work Anniversary';
-                $counts['anniversary']++;
-                $items[] = [
-                    'id_key' => "anniv-{$emp->id}-{$anniv['date']}",
-                    'category' => 'anniversary',
-                    'category_label' => 'Work Anniversary',
-                    'employment_uuid' => (string) $emp->uuid,
-                    'employee_number' => (string) $emp->employee_number,
-                    'employee_name' => $fullName,
-                    'legal_entity' => (string) $emp->legal_entity,
-                    'country' => (string) $emp->country,
-                    'department' => (string) ($emp->department ?? '-'),
-                    'job_title' => (string) ($emp->job_title ?? '-'),
-                    'event_date' => $anniv['date'],
-                    'event_date_formatted' => $this->settingsService->formatDate($anniv['date'], (int) $emp->legal_entity_id),
-                    'days_until' => $anniv['days_until'],
-                    'milestone_detail' => $yrLabel,
-                ];
-            }
-
-            // 2. Birthday
-            $dobStr = ! empty($emp->date_of_birth) ? substr((string) $emp->date_of_birth, 0, 10) : '';
-            $bday = $this->nextOccurrence($dobStr, $today, false);
-            if ($bday !== null && $bday['days_until'] >= 0 && $bday['days_until'] <= $leadDays) {
-                $counts['birthday']++;
-                $items[] = [
-                    'id_key' => "bday-{$emp->id}-{$bday['date']}",
-                    'category' => 'birthday',
-                    'category_label' => 'Birthday',
-                    'employment_uuid' => (string) $emp->uuid,
-                    'employee_number' => (string) $emp->employee_number,
-                    'employee_name' => $fullName,
-                    'legal_entity' => (string) $emp->legal_entity,
-                    'country' => (string) $emp->country,
-                    'department' => (string) ($emp->department ?? '-'),
-                    'job_title' => (string) ($emp->job_title ?? '-'),
-                    'event_date' => $bday['date'],
-                    'event_date_formatted' => $this->settingsService->formatDate($bday['date'], (int) $emp->legal_entity_id),
-                    'days_until' => $bday['days_until'],
-                    'milestone_detail' => $bday['days_until'] === 0 ? 'Birthday Today' : 'Upcoming Birthday',
-                ];
-            }
-        }
-
-        $empIds = array_keys($empById);
-
-        // 3. Pending Probation Reviews Due
-        if ($empIds !== [] && Schema::hasTable('probation_periods')) {
-            $endCol = Schema::hasColumn('probation_periods', 'initial_end_date')
-                ? 'initial_end_date'
-                : (Schema::hasColumn('probation_periods', 'end_date') ? 'end_date' : null);
-
-            if ($endCol !== null) {
-                $pq = DB::table('probation_periods')
-                    ->whereIn('employment_id', $empIds)
-                    ->whereNotNull($endCol)
-                    ->where($endCol, '<=', $endWindowStr);
-
-                if (Schema::hasColumn('probation_periods', 'outcome')) {
-                    $pq->where('outcome', 'pending');
-                }
-
-                foreach ($pq->get(['id', 'employment_id', DB::raw("{$endCol} as due_date")]) as $pr) {
-                    $emp = $empById[(int) $pr->employment_id] ?? null;
-                    if ($emp === null) {
-                        continue;
-                    }
-                    $dueStr = substr((string) $pr->due_date, 0, 10);
-                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dueStr) !== 1) {
-                        continue;
-                    }
-                    $days = (int) $today->diffInDays(CarbonImmutable::createFromFormat('Y-m-d', $dueStr, 'UTC'), false);
-                    $fullName = trim(((string) $emp->first_name) . ' ' . ((string) ($emp->last_name ?? '')));
-                    $counts['probation']++;
-                    $items[] = [
-                        'id_key' => "prob-{$pr->id}-{$dueStr}",
-                        'category' => 'probation',
-                        'category_label' => 'Probation Review',
-                        'employment_uuid' => (string) $emp->uuid,
-                        'employee_number' => (string) $emp->employee_number,
-                        'employee_name' => $fullName,
-                        'legal_entity' => (string) $emp->legal_entity,
-                        'country' => (string) $emp->country,
-                        'department' => (string) ($emp->department ?? '-'),
-                        'job_title' => (string) ($emp->job_title ?? '-'),
-                        'event_date' => $dueStr,
-                        'event_date_formatted' => $this->settingsService->formatDate($dueStr, (int) $emp->legal_entity_id),
-                        'days_until' => $days,
-                        'milestone_detail' => $days < 0 ? 'Probation Confirmation Overdue' : 'Probation Confirmation Due',
-                    ];
-                }
-            }
-        }
-
-        // 4. Active Contracts Ending Soon
-        if ($empIds !== [] && Schema::hasTable('employment_contracts')) {
-            $contracts = DB::table('employment_contracts')
-                ->whereIn('employment_id', $empIds)
-                ->where('status', 'active')
-                ->whereNotNull('end_date')
-                ->whereBetween('end_date', [$todayStr, $endWindowStr])
-                ->get(['id', 'employment_id', 'contract_number', 'end_date']);
-
-            foreach ($contracts as $c) {
-                $emp = $empById[(int) $c->employment_id] ?? null;
-                if ($emp === null) {
-                    continue;
-                }
-                $endStr = substr((string) $c->end_date, 0, 10);
-                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $endStr) !== 1) {
-                    continue;
-                }
-                $days = (int) $today->diffInDays(CarbonImmutable::createFromFormat('Y-m-d', $endStr, 'UTC'), false);
-                $fullName = trim(((string) $emp->first_name) . ' ' . ((string) ($emp->last_name ?? '')));
-                $counts['contract']++;
-                $items[] = [
-                    'id_key' => "ctr-{$c->id}-{$endStr}",
-                    'category' => 'contract',
-                    'category_label' => 'Contract Expiry',
-                    'employment_uuid' => (string) $emp->uuid,
-                    'employee_number' => (string) $emp->employee_number,
-                    'employee_name' => $fullName,
-                    'legal_entity' => (string) $emp->legal_entity,
-                    'country' => (string) $emp->country,
-                    'department' => (string) ($emp->department ?? '-'),
-                    'job_title' => (string) ($emp->job_title ?? '-'),
-                    'event_date' => $endStr,
-                    'event_date_formatted' => $this->settingsService->formatDate($endStr, (int) $emp->legal_entity_id),
-                    'days_until' => $days,
-                    'milestone_detail' => "Contract {$c->contract_number} Ending",
-                ];
-            }
-        }
-
-        usort($items, static fn (array $a, array $b): int => ($a['days_until'] <=> $b['days_until']) ?: strcmp($a['employee_name'], $b['employee_name']));
-        $counts['total'] = count($items);
-
-        return [
-            'lead_days' => $leadDays,
-            'counts' => $counts,
-            'items' => $items,
-        ];
+        return $this->engine()->collectItems($user, $leadDaysOverride, true);
     }
 
     public function isPopupDismissedToday(User $user): bool
@@ -448,92 +240,275 @@ class MilestoneAlertService
     }
 
     /**
-     * Dispatch the upcoming milestones digest email (Rich HTML + plain-text fallback, or text-only).
+     * Dispatch combined digest + independent standalone rule emails (or a single rule when $onlyRuleCode is given).
      *
      * @return array{status:string,reference:string,recipients_count:int,items_count:int,message:string}
      */
-    public function dispatchDigestEmail(?User $actor = null, bool $force = false, ?string $overrideEmail = null): array
-    {
+    public function dispatchDigestEmail(
+        ?User $actor = null,
+        bool $force = false,
+        ?string $overrideEmail = null,
+        ?string $onlyRuleCode = null,
+    ): array {
         $allCfg = $this->settingsService->allSettings();
         $s = $this->settings();
-        $ref = $this->nextAlertReference();
+        $engine = $this->engine();
+        $rules = $engine->allRules($allCfg);
+        $firstRef = $this->nextAlertReference();
 
         if (! $force && ($s['milestone_alerts_enabled'] ?? '1') !== '1') {
             return [
                 'status' => 'disabled',
-                'reference' => $ref,
+                'reference' => $firstRef,
                 'recipients_count' => 0,
                 'items_count' => 0,
                 'message' => 'Milestone email alerts are disabled in Site Settings.',
             ];
         }
 
-        if (! $force && Schema::hasTable('notification_logs')) {
-            $todayStart = CarbonImmutable::now('UTC')->startOfDay()->toDateTimeString();
-            $alreadySent = DB::table('notification_logs')
-                ->where('template_code', 'milestone_digest_email')
-                ->where('channel', 'email')
-                ->where('sent_at', '>=', $todayStart)
-                ->exists();
-
-            if ($alreadySent) {
+        // Single-rule immediate dispatch ("Send Rule Now" in Admin Panel)
+        if ($onlyRuleCode !== null && trim($onlyRuleCode) !== '') {
+            $targetCode = trim($onlyRuleCode);
+            $matchedRule = null;
+            foreach ($rules as $r) {
+                if ($r['code'] === $targetCode) {
+                    $matchedRule = $r;
+                    break;
+                }
+            }
+            if ($matchedRule === null) {
                 return [
-                    'status' => 'skipped_already_sent',
-                    'reference' => $ref,
+                    'status' => 'not_found',
+                    'reference' => $firstRef,
                     'recipients_count' => 0,
                     'items_count' => 0,
-                    'message' => 'Daily milestone alert digest was already sent today.',
+                    'message' => "Rule '{$targetCode}' was not found.",
                 ];
+            }
+
+            $allBundle = $engine->collectItems(null, null, false);
+            $ruleItems = array_values(array_filter(
+                $allBundle['items'],
+                static fn (array $i): bool => ($i['rule_code'] ?? '') === $targetCode
+            ));
+
+            $recipients = $overrideEmail !== null && trim($overrideEmail) !== ''
+                ? [strtolower(trim($overrideEmail))]
+                : $this->resolveRecipients($s, (string) ($matchedRule['custom_recipients'] ?? ''));
+
+            if ($recipients === []) {
+                return [
+                    'status' => 'no_recipients',
+                    'reference' => $firstRef,
+                    'recipients_count' => 0,
+                    'items_count' => 0,
+                    'message' => 'No valid HR / Admin recipient emails are configured for this rule.',
+                ];
+            }
+
+            $orgPrefix = $s['org_prefix'] ?? 'NSG';
+            $subPrefix = trim((string) ($matchedRule['custom_subject_prefix'] ?? '')) ?: "[{$orgPrefix} {$matchedRule['title']}]";
+
+            return $this->sendAndLogBatch(
+                $s,
+                $allCfg,
+                $ruleItems,
+                (int) $matchedRule['lead_days'],
+                $recipients,
+                "rule:{$targetCode}",
+                $actor,
+                $force,
+                (string) $matchedRule['title'],
+                $subPrefix,
+            );
+        }
+
+        // Standard Digest + Independent Standalone Rules run
+        $bundle = $engine->collectItems(null, null, true);
+        $rulesByCode = [];
+        foreach ($rules as $r) {
+            if ($r['is_enabled']) {
+                $rulesByCode[$r['code']] = $r;
             }
         }
 
-        $recipients = $overrideEmail !== null && trim($overrideEmail) !== ''
-            ? [strtolower(trim($overrideEmail))]
-            : $this->resolveRecipients($s);
-
-        if ($recipients === []) {
-            return [
-                'status' => 'no_recipients',
-                'reference' => $ref,
-                'recipients_count' => 0,
-                'items_count' => 0,
-                'message' => 'No valid HR / Global Admin recipient emails are configured.',
-            ];
+        $digestItems = [];
+        $standaloneBuckets = [];
+        foreach ($bundle['items'] as $item) {
+            $rCode = (string) ($item['rule_code'] ?? '');
+            $mode = (string) ($rulesByCode[$rCode]['delivery_mode'] ?? ($item['delivery_mode'] ?? 'digest'));
+            if (in_array($mode, ['digest', 'both'], true)) {
+                $digestItems[] = $item;
+            }
+            if (in_array($mode, ['standalone', 'both'], true)) {
+                $standaloneBuckets[$rCode][] = $item;
+            }
         }
 
-        $bundle = $this->collectUpcomingMilestones(null);
-        $enabledCategories = [];
-        if (($s['milestone_anniversary_email_enabled'] ?? '1') === '1') {
-            $enabledCategories[] = 'anniversary';
-        }
-        if (($s['milestone_birthday_email_enabled'] ?? '1') === '1') {
-            $enabledCategories[] = 'birthday';
-        }
-        if (($s['milestone_probation_email_enabled'] ?? '1') === '1') {
-            $enabledCategories[] = 'probation';
-        }
-        if (($s['milestone_contract_email_enabled'] ?? '1') === '1') {
-            $enabledCategories[] = 'contract';
+        $sentMessages = [];
+        $totalSentItems = 0;
+        $totalRecipients = 0;
+        $lastRef = $firstRef;
+
+        // 1. Combined Digest Email
+        $digestAlreadySent = ! $force && $this->wasScopeSentToday('digest');
+        if (! $digestAlreadySent && ($digestItems !== [] || ($force && $standaloneBuckets === []))) {
+            $digestRecipients = $overrideEmail !== null && trim($overrideEmail) !== ''
+                ? [strtolower(trim($overrideEmail))]
+                : $this->resolveRecipients($s);
+
+            if ($digestRecipients === []) {
+                return [
+                    'status' => 'no_recipients',
+                    'reference' => $firstRef,
+                    'recipients_count' => 0,
+                    'items_count' => 0,
+                    'message' => 'No valid HR / Global Admin recipient emails are configured.',
+                ];
+            }
+
+            $res = $this->sendAndLogBatch($s, $allCfg, $digestItems, $bundle['lead_days'], $digestRecipients, 'digest', $actor, $force);
+            if ($res['status'] === 'failed') {
+                return $res;
+            }
+            $lastRef = $res['reference'];
+            $totalSentItems += $res['items_count'];
+            $totalRecipients = max($totalRecipients, $res['recipients_count']);
+            $sentMessages[] = "Digest {$res['reference']} ({$res['items_count']} events)";
         }
 
-        $filteredItems = array_values(array_filter(
-            $bundle['items'],
-            static fn (array $item): bool => in_array($item['category'], $enabledCategories, true)
-        ));
+        // 2. Independent Standalone Rule Emails
+        foreach ($standaloneBuckets as $rCode => $rItems) {
+            if ($rItems === [] || (! $force && $this->wasScopeSentToday("rule:{$rCode}"))) {
+                continue;
+            }
+            $rule = $rulesByCode[$rCode] ?? null;
+            if ($rule === null) {
+                continue;
+            }
+            $rRecipients = $overrideEmail !== null && trim($overrideEmail) !== ''
+                ? [strtolower(trim($overrideEmail))]
+                : $this->resolveRecipients($s, (string) ($rule['custom_recipients'] ?? ''));
+            if ($rRecipients === []) {
+                continue;
+            }
 
-        if ($filteredItems === [] && ! $force) {
+            $orgPrefix = $s['org_prefix'] ?? 'NSG';
+            $subPrefix = trim((string) ($rule['custom_subject_prefix'] ?? '')) ?: "[{$orgPrefix} {$rule['title']}]";
+            $res = $this->sendAndLogBatch(
+                $s,
+                $allCfg,
+                $rItems,
+                (int) $rule['lead_days'],
+                $rRecipients,
+                "rule:{$rCode}",
+                $actor,
+                $force,
+                (string) $rule['title'],
+                $subPrefix,
+            );
+            if ($res['status'] === 'sent') {
+                $lastRef = $res['reference'];
+                $totalSentItems += $res['items_count'];
+                $totalRecipients = max($totalRecipients, $res['recipients_count']);
+                $sentMessages[] = "{$rule['title']} {$res['reference']} ({$res['items_count']} events)";
+            }
+        }
+
+        if ($sentMessages === []) {
+            if ($digestAlreadySent) {
+                return [
+                    'status' => 'skipped_already_sent',
+                    'reference' => $firstRef,
+                    'recipients_count' => 0,
+                    'items_count' => 0,
+                    'message' => 'Daily milestone alert emails were already dispatched today.',
+                ];
+            }
+
             return [
                 'status' => 'skipped_no_items',
-                'reference' => $ref,
-                'recipients_count' => count($recipients),
+                'reference' => $firstRef,
+                'recipients_count' => 0,
                 'items_count' => 0,
-                'message' => "No upcoming milestones within the next {$bundle['lead_days']} days.",
+                'message' => "No upcoming probation completions or milestones within the configured lead window.",
             ];
         }
 
+        return [
+            'status' => 'sent',
+            'reference' => $lastRef,
+            'recipients_count' => $totalRecipients,
+            'items_count' => $totalSentItems,
+            'message' => 'Dispatched: ' . implode('; ', $sentMessages) . '.',
+        ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function recentDispatchLogs(int $limit = 100): array
+    {
+        if (! Schema::hasTable('notification_logs')) {
+            return [];
+        }
+
+        return DB::table('notification_logs')
+            ->where('template_code', 'milestone_digest_email')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get(['id', 'uuid', 'title', 'data_payload', 'sent_at'])
+            ->map(function ($row): array {
+                $payload = json_decode((string) ($row->data_payload ?? '{}'), true);
+                $payload = is_array($payload) ? $payload : [];
+
+                return [
+                    'id' => (int) $row->id,
+                    'reference' => (string) ($payload['reference'] ?? 'MLST'),
+                    'title' => (string) $row->title,
+                    'scope' => (string) ($payload['dispatch_scope'] ?? 'digest'),
+                    'recipients' => is_array($payload['recipients'] ?? null) ? $payload['recipients'] : [],
+                    'items_count' => (int) ($payload['items_count'] ?? 0),
+                    'lead_days' => (int) ($payload['lead_days'] ?? 14),
+                    'sent_at' => $row->sent_at ? $this->settingsService->formatDateTime((string) $row->sent_at) : '',
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<string, string>  $s
+     * @param  array<string, mixed>  $allCfg
+     * @param  array<int, array<string, mixed>>  $items
+     * @param  array<int, string>  $recipients
+     * @return array{status:string,reference:string,recipients_count:int,items_count:int,message:string}
+     */
+    private function sendAndLogBatch(
+        array $s,
+        array $allCfg,
+        array $items,
+        int $leadDays,
+        array $recipients,
+        string $dispatchScope,
+        ?User $actor,
+        bool $force,
+        ?string $headerTitleOverride = null,
+        ?string $subjectPrefixOverride = null,
+    ): array {
+        $ref = $this->nextAlertReference();
         $todayFormatted = $this->settingsService->formatDate(CarbonImmutable::now('UTC')->toDateString());
         $builder = $this->emailBuilder ?? app(MilestoneDigestEmailBuilder::class);
-        $payload = $builder->buildPayload($s, $allCfg, $filteredItems, $bundle['lead_days'], $ref, $todayFormatted);
+        $payload = $builder->buildPayload(
+            $s,
+            $allCfg,
+            $items,
+            $leadDays,
+            $ref,
+            $todayFormatted,
+            $headerTitleOverride,
+            $subjectPrefixOverride,
+        );
 
         $subject = (string) $payload['subject'];
         $plainBody = (string) $payload['plain_text'];
@@ -559,7 +534,7 @@ class MilestoneAlertService
                 'status' => 'failed',
                 'reference' => $ref,
                 'recipients_count' => count($recipients),
-                'items_count' => count($filteredItems),
+                'items_count' => count($items),
                 'message' => 'SMTP delivery failed: ' . $e->getMessage(),
             ];
         }
@@ -577,9 +552,10 @@ class MilestoneAlertService
                     'body' => $plainBody,
                     'data_payload' => (string) json_encode([
                         'reference' => $ref,
+                        'dispatch_scope' => $dispatchScope,
                         'recipients' => $recipients,
-                        'items_count' => count($filteredItems),
-                        'lead_days' => $bundle['lead_days'],
+                        'items_count' => count($items),
+                        'lead_days' => $leadDays,
                         'format' => $format,
                         'grouping' => (string) ($payload['design']['grouping'] ?? 'category'),
                         'entity_breakdown' => $payload['entity_counts'],
@@ -596,78 +572,54 @@ class MilestoneAlertService
             'status' => 'sent',
             'reference' => $ref,
             'recipients_count' => count($recipients),
-            'items_count' => count($filteredItems),
-            'message' => "Milestone alert digest ({$ref}) sent ({$format}) to " . count($recipients) . ' recipient(s) with ' . count($filteredItems) . ' event(s).',
+            'items_count' => count($items),
+            'message' => "Alert ({$ref}) sent ({$format}) to " . count($recipients) . ' recipient(s) with ' . count($items) . ' event(s).',
         ];
     }
 
-    /**
-     * Recent email dispatch history for Admin Panel display.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    public function recentDispatchLogs(int $limit = 100): array
+    private function wasScopeSentToday(string $scope): bool
     {
         if (! Schema::hasTable('notification_logs')) {
-            return [];
+            return false;
         }
 
-        return DB::table('notification_logs')
+        $todayStart = CarbonImmutable::now('UTC')->startOfDay()->toDateTimeString();
+        $rows = DB::table('notification_logs')
             ->where('template_code', 'milestone_digest_email')
-            ->orderByDesc('id')
-            ->limit($limit)
-            ->get(['id', 'uuid', 'title', 'data_payload', 'sent_at'])
-            ->map(function ($row): array {
-                $payload = json_decode((string) ($row->data_payload ?? '{}'), true);
-                $payload = is_array($payload) ? $payload : [];
-
-                return [
-                    'id' => (int) $row->id,
-                    'reference' => (string) ($payload['reference'] ?? 'MLST'),
-                    'title' => (string) $row->title,
-                    'recipients' => is_array($payload['recipients'] ?? null) ? $payload['recipients'] : [],
-                    'items_count' => (int) ($payload['items_count'] ?? 0),
-                    'lead_days' => (int) ($payload['lead_days'] ?? 14),
-                    'sent_at' => $row->sent_at ? $this->settingsService->formatDateTime((string) $row->sent_at) : '',
-                ];
-            })
-            ->values()
+            ->where('channel', 'email')
+            ->where('sent_at', '>=', $todayStart)
+            ->pluck('data_payload')
             ->all();
+
+        foreach ($rows as $raw) {
+            $decoded = json_decode((string) $raw, true);
+            $loggedScope = is_array($decoded) ? (string) ($decoded['dispatch_scope'] ?? 'digest') : 'digest';
+            if ($loggedScope === $scope) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
-     * @return array{date:string,days_until:int,years:int}|null
+     * @return array<int, string>
      */
-    private function nextOccurrence(string $originDateStr, CarbonImmutable $today, bool $requireAtLeastOneYear): ?array
+    private function parseEmailList(string $raw): array
     {
-        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $originDateStr, $m) !== 1) {
-            return null;
+        $emails = [];
+        foreach (preg_split('/[,;\s\r\n]+/', $raw) ?: [] as $part) {
+            $clean = strtolower(trim($part));
+            if ($clean !== '' && filter_var($clean, FILTER_VALIDATE_EMAIL) !== false) {
+                $emails[] = $clean;
+            }
         }
 
-        $origYear = (int) $m[1];
-        $month = (int) $m[2];
-        $day = (int) $m[3];
-
-        $year = max($today->year, $requireAtLeastOneYear ? $origYear + 1 : $today->year);
-        $candidate = $this->safeCalendarDate($year, $month, $day);
-
-        if ($candidate->lt($today)) {
-            $year++;
-            $candidate = $this->safeCalendarDate($year, $month, $day);
-        }
-
-        return [
-            'date' => $candidate->toDateString(),
-            'days_until' => (int) $today->diffInDays($candidate, false),
-            'years' => max(1, $year - $origYear),
-        ];
+        return array_values(array_unique($emails));
     }
 
-    private function safeCalendarDate(int $year, int $month, int $day): CarbonImmutable
+    private function engine(): MilestoneRuleEngineService
     {
-        $first = CarbonImmutable::create($year, $month, 1, 0, 0, 0, 'UTC');
-        $safeDay = min($day, $first->daysInMonth);
-
-        return CarbonImmutable::create($year, $month, $safeDay, 0, 0, 0, 'UTC');
+        return $this->ruleEngine ?? app(MilestoneRuleEngineService::class);
     }
 }

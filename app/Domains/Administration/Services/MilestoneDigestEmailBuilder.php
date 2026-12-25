@@ -10,7 +10,7 @@ class MilestoneDigestEmailBuilder
 {
     public const FORMAT_MODES = ['html', 'text'];
 
-    public const GROUPING_MODES = ['category', 'date', 'entity'];
+    public const GROUPING_MODES = ['category', 'rule', 'date', 'entity'];
 
     public function __construct(
         private readonly SystemSettingsService $settingsService,
@@ -72,6 +72,8 @@ class MilestoneDigestEmailBuilder
         int $leadDays,
         string $ref,
         string $todayFormatted,
+        ?string $headerTitleOverride = null,
+        ?string $subjectPrefixOverride = null,
     ): array {
         $format = (string) ($milestoneSettings['milestone_email_format'] ?? 'html');
         if (! in_array($format, self::FORMAT_MODES, true)) {
@@ -95,7 +97,10 @@ class MilestoneDigestEmailBuilder
         $maxRowsPerSection = max(5, min(100, (int) ($milestoneSettings['milestone_email_max_rows_per_section'] ?? 25)));
 
         $orgPrefix = strtoupper(trim((string) ($milestoneSettings['org_prefix'] ?? ($allSettings['org_prefix'] ?? 'NSG')))) ?: 'NSG';
-        $subjectPrefix = trim((string) ($milestoneSettings['milestone_email_subject_prefix'] ?? "[{$orgPrefix} HR Milestone Alert]"));
+        $subjectPrefix = $subjectPrefixOverride !== null && trim($subjectPrefixOverride) !== ''
+            ? trim($subjectPrefixOverride)
+            : trim((string) ($milestoneSettings['milestone_email_subject_prefix'] ?? "[{$orgPrefix} HR Milestone Alert]"));
+
         $subjectTemplate = trim((string) ($milestoneSettings['milestone_email_subject_template'] ?? ''));
         if ($subjectTemplate === '') {
             $subjectTemplate = '{{prefix}} {{ref_no}} - {{count}} Upcoming Event(s) ({{date}})';
@@ -132,10 +137,18 @@ class MilestoneDigestEmailBuilder
                 $dept = '-';
             }
 
+            $themeName = (string) ($item['color_theme'] ?? '');
+            $palette = $themeName !== ''
+                ? MilestoneRuleEngineService::themePalette($themeName)
+                : $this->categoryBadgeColors($cat);
+
             $enrichedItems[] = [
                 'id_key' => (string) ($item['id_key'] ?? ''),
                 'category' => $cat,
                 'category_label' => (string) ($item['category_label'] ?? ucfirst($cat)),
+                'rule_code' => (string) ($item['rule_code'] ?? $cat),
+                'rule_title' => (string) ($item['rule_title'] ?? ''),
+                'color_theme' => $themeName,
                 'employment_uuid' => (string) ($item['employment_uuid'] ?? ''),
                 'employee_number' => (string) ($item['employee_number'] ?? ''),
                 'employee_name' => (string) ($item['employee_name'] ?? ''),
@@ -150,7 +163,12 @@ class MilestoneDigestEmailBuilder
                 'when_bg' => $when['bg'],
                 'when_color' => $when['color'],
                 'milestone_detail' => $detail,
-                'badge' => $this->categoryBadgeColors($cat),
+                'badge' => [
+                    'bg' => $palette['bg'],
+                    'color' => $palette['color'],
+                    'border' => $palette['border'],
+                    'stripe' => $palette['stripe'],
+                ],
                 'profile_url' => ! empty($item['employment_uuid'])
                     ? url('/employees/' . $item['employment_uuid'])
                     : url('/employees'),
@@ -173,11 +191,14 @@ class MilestoneDigestEmailBuilder
         $signatureText = $showSignature ? trim($this->templateService->renderSignatureText($allSettings)) : '';
 
         $logo = $this->resolveLogoForEmail($allSettings);
+        $resolvedHeaderTitle = $headerTitleOverride !== null && trim($headerTitleOverride) !== ''
+            ? trim($headerTitleOverride)
+            : (trim((string) ($milestoneSettings['milestone_email_header_title'] ?? '')) ?: 'Upcoming HR Milestones & Alerts');
 
         $design = [
             'format' => $format,
             'grouping' => $grouping,
-            'header_title' => trim((string) ($milestoneSettings['milestone_email_header_title'] ?? '')) ?: 'Upcoming HR Milestones & Alerts',
+            'header_title' => $resolvedHeaderTitle,
             'header_color' => $headerColor,
             'accent_color' => $accentColor,
             'table_header_bg' => $tableHeaderBg,
@@ -266,28 +287,42 @@ class MilestoneDigestEmailBuilder
             return $sections;
         }
 
-        // Default: group by category
-        $order = [
-            'anniversary' => ['title' => 'Upcoming Work Anniversaries', 'stripe' => '#059669', 'bg' => '#ecfdf5', 'color' => '#065f46', 'border' => '#a7f3d0'],
-            'birthday' => ['title' => 'Upcoming Birthdays', 'stripe' => '#0284c7', 'bg' => '#eff6ff', 'color' => '#1e40af', 'border' => '#bfdbfe'],
-            'probation' => ['title' => 'Probation Reviews Due', 'stripe' => '#d97706', 'bg' => '#fffbeb', 'color' => '#92400e', 'border' => '#fde68a'],
-            'contract' => ['title' => 'Contracts Expiring Soon', 'stripe' => '#dc2626', 'bg' => '#fef2f2', 'color' => '#991b1b', 'border' => '#fecaca'],
+        // Default ('category' or 'rule'): render each independent rule (3-Month Probation, 6-Month Probation, Anniversaries, Birthdays, Contracts, Custom Rules) as its own dedicated section
+        $fallbackTitles = [
+            'anniversary' => 'Upcoming Work Anniversaries',
+            'birthday' => 'Upcoming Birthdays',
+            'probation' => 'Probation Reviews Due',
+            'contract' => 'Contracts Expiring Soon',
         ];
 
-        foreach ($order as $catKey => $meta) {
-            $catItems = array_values(array_filter($items, static fn (array $i): bool => $i['category'] === $catKey));
-            if ($catItems === []) {
-                continue;
+        $buckets = [];
+        foreach ($items as $item) {
+            $rCode = trim((string) ($item['rule_code'] ?? '')) ?: (string) $item['category'];
+            if (! isset($buckets[$rCode])) {
+                $title = trim((string) ($item['rule_title'] ?? ''));
+                if ($title === '') {
+                    $title = $fallbackTitles[$item['category']] ?? ucfirst((string) $item['category']);
+                }
+                $buckets[$rCode] = [
+                    'title' => $title,
+                    'badge' => $item['badge'],
+                    'items' => [],
+                ];
             }
+            $buckets[$rCode]['items'][] = $item;
+        }
+
+        foreach ($buckets as $rCode => $bucket) {
+            $b = $bucket['badge'];
             $sections[] = $this->makeSection(
-                "cat-{$catKey}",
-                $meta['title'],
-                $catItems,
+                "rule-{$rCode}",
+                $bucket['title'],
+                $bucket['items'],
                 $maxRows,
-                $meta['stripe'],
-                $meta['bg'],
-                $meta['color'],
-                $meta['border'],
+                $b['stripe'],
+                $b['bg'],
+                $b['color'],
+                $b['border'],
             );
         }
 
@@ -346,21 +381,19 @@ class MilestoneDigestEmailBuilder
     }
 
     /**
-     * @return array{bg:string,color:string,border:string}
+     * @return array{stripe:string,bg:string,color:string,border:string}
      */
     private function categoryBadgeColors(string $category): array
     {
         return match ($category) {
-            'anniversary' => ['bg' => '#ecfdf5', 'color' => '#065f46', 'border' => '#a7f3d0'],
-            'birthday' => ['bg' => '#eff6ff', 'color' => '#1e40af', 'border' => '#bfdbfe'],
-            'probation' => ['bg' => '#fffbeb', 'color' => '#92400e', 'border' => '#fde68a'],
-            default => ['bg' => '#fef2f2', 'color' => '#991b1b', 'border' => '#fecaca'],
+            'anniversary' => ['stripe' => '#059669', 'bg' => '#ecfdf5', 'color' => '#065f46', 'border' => '#a7f3d0'],
+            'birthday' => ['stripe' => '#0284c7', 'bg' => '#eff6ff', 'color' => '#1e40af', 'border' => '#bfdbfe'],
+            'probation' => ['stripe' => '#d97706', 'bg' => '#fffbeb', 'color' => '#92400e', 'border' => '#fde68a'],
+            default => ['stripe' => '#dc2626', 'bg' => '#fef2f2', 'color' => '#991b1b', 'border' => '#fecaca'],
         };
     }
 
     /**
-     * Resolve raster company logo safely for email CID embedding (Gmail strips data: and SVG).
-     *
      * @param  array<string, mixed>  $allSettings
      * @return array{local_path:?string,web_url:?string}
      */
@@ -376,7 +409,6 @@ class MilestoneDigestEmailBuilder
         $pathPart = is_string($pathPart) ? $pathPart : $raw;
         $ext = strtolower(pathinfo($pathPart, PATHINFO_EXTENSION));
 
-        // Never embed SVG in email clients (Gmail drops inline SVG)
         if ($ext === 'svg') {
             return ['local_path' => null, 'web_url' => null];
         }

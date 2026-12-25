@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Administration;
 
 use App\Domains\Administration\Services\MilestoneAlertService;
 use App\Domains\Administration\Services\MilestoneDigestEmailBuilder;
+use App\Domains\Administration\Services\MilestoneRuleEngineService;
 use App\Domains\Administration\Services\ScopeAuthorizationService;
 use App\Domains\Administration\Services\SystemSettingsService;
 use App\Domains\Identity\Models\User;
@@ -20,6 +21,7 @@ class MilestoneAlertSettingsController extends Controller
         private readonly ScopeAuthorizationService $scopeService,
         private readonly SystemSettingsService $settingsService,
         private readonly MilestoneAlertService $alertService,
+        private readonly MilestoneRuleEngineService $ruleEngine,
     ) {}
 
     public function update(Request $request): RedirectResponse
@@ -27,6 +29,12 @@ class MilestoneAlertSettingsController extends Controller
         /** @var User $user */
         $user = $request->user();
         $this->scopeService->authorizeSettingsManage($user);
+
+        // Independent Rule CRUD intents (Add, Edit, Toggle, Delete, Reset Defaults)
+        $intent = trim((string) $request->input('rule_intent', ''));
+        if ($intent !== '') {
+            return $this->handleRuleIntent($request, $intent);
+        }
 
         $validated = $request->validate([
             'milestone_alerts_enabled' => ['nullable', 'boolean'],
@@ -92,7 +100,6 @@ class MilestoneAlertSettingsController extends Controller
             'milestone_email_subject_prefix' => trim((string) ($validated['milestone_email_subject_prefix'] ?? '')),
             'milestone_email_intro' => trim((string) ($validated['milestone_email_intro'] ?? '')),
 
-            // Email Designer values
             'milestone_email_format' => (string) ($validated['milestone_email_format'] ?? $current['milestone_email_format']),
             'milestone_email_grouping' => (string) ($validated['milestone_email_grouping'] ?? $current['milestone_email_grouping']),
             'milestone_email_header_title' => trim((string) ($validated['milestone_email_header_title'] ?? '')) ?: $current['milestone_email_header_title'],
@@ -115,7 +122,6 @@ class MilestoneAlertSettingsController extends Controller
             'milestone_email_cta_label' => trim((string) ($validated['milestone_email_cta_label'] ?? '')) ?: 'Open Command Dashboard',
             'milestone_email_footer_note' => trim((string) ($validated['milestone_email_footer_note'] ?? '')),
 
-            // Dashboard Widget values
             'milestone_widget_title' => trim((string) ($validated['milestone_widget_title'] ?? '')) ?: $current['milestone_widget_title'],
             'milestone_widget_subtitle' => trim((string) ($validated['milestone_widget_subtitle'] ?? '')) ?: $current['milestone_widget_subtitle'],
             'milestone_widget_default_view' => (string) ($validated['milestone_widget_default_view'] ?? $current['milestone_widget_default_view']),
@@ -125,7 +131,7 @@ class MilestoneAlertSettingsController extends Controller
 
         $this->settingsService->upsertMany('milestones', $pairs);
 
-        return redirect()->back()->with('success', 'Work Anniversary, Birthday & Milestone alert rules, email template design, and Dashboard widget settings saved.');
+        return redirect()->back()->with('success', 'Milestone alert settings, email design, and Dashboard widget rules saved.');
     }
 
     public function sendNow(Request $request): RedirectResponse
@@ -136,13 +142,17 @@ class MilestoneAlertSettingsController extends Controller
 
         $validated = $request->validate([
             'test_recipient' => ['nullable', 'email', 'max:255'],
+            'rule_code' => ['nullable', 'string', 'max:64'],
         ]);
 
         $override = isset($validated['test_recipient']) && trim((string) $validated['test_recipient']) !== ''
             ? trim((string) $validated['test_recipient'])
             : null;
+        $ruleCode = isset($validated['rule_code']) && trim((string) $validated['rule_code']) !== ''
+            ? trim((string) $validated['rule_code'])
+            : null;
 
-        $result = $this->alertService->dispatchDigestEmail($user, true, $override);
+        $result = $this->alertService->dispatchDigestEmail($user, true, $override, $ruleCode);
 
         if ($result['status'] === 'sent') {
             return redirect()->back()->with('success', $result['message']);
@@ -158,5 +168,62 @@ class MilestoneAlertSettingsController extends Controller
         $this->alertService->dismissPopupForToday($user);
 
         return redirect()->back();
+    }
+
+    private function handleRuleIntent(Request $request, string $intent): RedirectResponse
+    {
+        if ($intent === 'reset_defaults') {
+            $this->ruleEngine->resetToDefaults();
+
+            return redirect()->back()->with('success', 'Default 3-Month Probation, 6-Month Probation, Anniversary, Birthday & Contract alert rules restored.');
+        }
+
+        if ($intent === 'delete_rule') {
+            $data = $request->validate(['code' => ['required', 'string', 'max:64']]);
+            $deleted = $this->ruleEngine->deleteRule($data['code']);
+
+            return $deleted
+                ? redirect()->back()->with('success', "Milestone alert rule '{$data['code']}' deleted.")
+                : redirect()->back()->with('error', 'Alert rule could not be found.');
+        }
+
+        if ($intent === 'toggle_rule') {
+            $data = $request->validate(['code' => ['required', 'string', 'max:64']]);
+            $updated = $this->ruleEngine->toggleRule($data['code']);
+            if ($updated === null) {
+                return redirect()->back()->with('error', 'Alert rule could not be found.');
+            }
+            $state = $updated['is_enabled'] ? 'enabled' : 'paused';
+
+            return redirect()->back()->with('success', "Rule '{$updated['title']}' {$state}.");
+        }
+
+        if ($intent === 'upsert_rule') {
+            $data = $request->validate([
+                'code' => ['nullable', 'string', 'max:64'],
+                'title' => ['required', 'string', 'max:120'],
+                'badge_label' => ['nullable', 'string', 'max:100'],
+                'category' => ['nullable', 'string', Rule::in(MilestoneRuleEngineService::CATEGORIES)],
+                'trigger_type' => ['required', 'string', Rule::in(MilestoneRuleEngineService::TRIGGER_TYPES)],
+                'offset_value' => ['nullable', 'integer', 'min:0', 'max:1200'],
+                'lead_days' => ['required', 'integer', 'min:1', 'max:120'],
+                'overdue_days' => ['nullable', 'integer', 'min:0', 'max:60'],
+                'status_scope' => ['nullable', 'string', Rule::in(MilestoneRuleEngineService::STATUS_SCOPES)],
+                'legal_entity_code' => ['nullable', 'string', 'max:40'],
+                'respect_probation_table' => ['nullable', 'boolean'],
+                'skip_if_confirmed' => ['nullable', 'boolean'],
+                'color_theme' => ['nullable', 'string', Rule::in(MilestoneRuleEngineService::COLOR_THEMES)],
+                'delivery_mode' => ['required', 'string', Rule::in(MilestoneRuleEngineService::DELIVERY_MODES)],
+                'custom_subject_prefix' => ['nullable', 'string', 'max:120'],
+                'custom_recipients' => ['nullable', 'string', 'max:1000'],
+                'is_enabled' => ['nullable', 'boolean'],
+            ]);
+
+            $saved = $this->ruleEngine->upsertRule($data);
+
+            return redirect()->back()->with('success', "Independent milestone rule '{$saved['title']}' saved.");
+        }
+
+        return redirect()->back()->with('error', 'Unsupported rule action.');
     }
 }

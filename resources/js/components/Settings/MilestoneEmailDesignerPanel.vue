@@ -15,8 +15,12 @@ import {
 
 interface PreviewItem {
     id_key: string;
-    category: "anniversary" | "birthday" | "probation" | "contract" | string;
+    category: string;
     category_label: string;
+    rule_code?: string;
+    rule_title?: string;
+    color_theme?: string;
+    delivery_mode?: string;
     employment_uuid: string;
     employee_number: string;
     employee_name: string;
@@ -48,11 +52,51 @@ const forceSample = ref(false);
 
 const samplePlaceholderItems: PreviewItem[] = [
     {
-        id_key: "sample-1",
-        category: "anniversary",
-        category_label: "Work Anniversary",
+        id_key: "sample-3m",
+        category: "probation",
+        category_label: "Probation Review",
+        rule_code: "probation_3m",
+        rule_title: "3-Month Probation Completions",
+        color_theme: "orange",
+        delivery_mode: "digest",
         employment_uuid: "00000000-0000-0000-0000-000000000001",
         employee_number: "EMP-1001",
+        employee_name: "Casey Morgan",
+        legal_entity: "LE-ORG-BD",
+        country: "Bangladesh",
+        department: "Compliance",
+        event_date: "2026-12-28",
+        days_until: 3,
+        milestone_detail: "3-Month Probation Completing",
+    },
+    {
+        id_key: "sample-6m",
+        category: "probation",
+        category_label: "Probation Review",
+        rule_code: "probation_6m",
+        rule_title: "6-Month Probation Completions",
+        color_theme: "amber",
+        delivery_mode: "digest",
+        employment_uuid: "00000000-0000-0000-0000-000000000002",
+        employee_number: "EMP-1002",
+        employee_name: "Samanta Rahman",
+        legal_entity: "LE-ORG-BD",
+        country: "Bangladesh",
+        department: "Client Operations",
+        event_date: "2027-01-03",
+        days_until: 9,
+        milestone_detail: "6-Month Probation Completing",
+    },
+    {
+        id_key: "sample-anniv",
+        category: "anniversary",
+        category_label: "Work Anniversary",
+        rule_code: "work_anniversary",
+        rule_title: "Upcoming Work Anniversaries",
+        color_theme: "emerald",
+        delivery_mode: "digest",
+        employment_uuid: "00000000-0000-0000-0000-000000000003",
+        employee_number: "EMP-1003",
         employee_name: "Alex Rivera",
         legal_entity: "LE-ORG-US",
         country: "United States",
@@ -62,11 +106,15 @@ const samplePlaceholderItems: PreviewItem[] = [
         milestone_detail: "2nd Work Anniversary",
     },
     {
-        id_key: "sample-2",
+        id_key: "sample-bday",
         category: "birthday",
         category_label: "Birthday",
-        employment_uuid: "00000000-0000-0000-0000-000000000002",
-        employee_number: "EMP-1002",
+        rule_code: "birthday",
+        rule_title: "Upcoming Birthdays",
+        color_theme: "sky",
+        delivery_mode: "digest",
+        employment_uuid: "00000000-0000-0000-0000-000000000004",
+        employee_number: "EMP-1004",
         employee_name: "Jordan Taylor",
         legal_entity: "LE-ORG-US",
         country: "United States",
@@ -74,34 +122,6 @@ const samplePlaceholderItems: PreviewItem[] = [
         event_date: "2026-12-25",
         days_until: 0,
         milestone_detail: "Birthday Today",
-    },
-    {
-        id_key: "sample-3",
-        category: "probation",
-        category_label: "Probation Review",
-        employment_uuid: "00000000-0000-0000-0000-000000000003",
-        employee_number: "EMP-1003",
-        employee_name: "Casey Morgan",
-        legal_entity: "LE-ORG-BD",
-        country: "Bangladesh",
-        department: "Compliance",
-        event_date: "2026-12-28",
-        days_until: 3,
-        milestone_detail: "Probation Confirmation Due",
-    },
-    {
-        id_key: "sample-4",
-        category: "contract",
-        category_label: "Contract Expiry",
-        employment_uuid: "00000000-0000-0000-0000-000000000004",
-        employee_number: "EMP-1004",
-        employee_name: "Riley Brooks",
-        legal_entity: "LE-ORG-BD",
-        country: "Bangladesh",
-        department: "Finance",
-        event_date: "2027-01-05",
-        days_until: 11,
-        milestone_detail: "Contract CTR-2026-014 Ending",
     },
 ];
 
@@ -115,40 +135,24 @@ const todayFormatted = computed(() =>
     formatDate(new Date().toISOString().slice(0, 10)),
 );
 
-const formatOrdinal = (n: number): string => {
-    const abs = Math.abs(n);
-    const mod100 = abs % 100;
-    if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
-    if (abs % 10 === 1) return `${n}st`;
-    if (abs % 10 === 2) return `${n}nd`;
-    if (abs % 10 === 3) return `${n}rd`;
-    return `${n}th`;
-};
-
-const normalizeDetail = (cat: string, detail: string): string => {
-    if (cat !== "anniversary") return detail;
-    const m = String(detail || "").match(/^(\d+)\s+Years?\s+Work\s+Anniversary$/i);
-    return m ? `${formatOrdinal(Number(m[1]))} Work Anniversary` : detail;
+const themePalette = (theme?: string, cat?: string) => {
+    const key = theme || (cat === "anniversary" ? "emerald" : cat === "birthday" ? "sky" : cat === "contract" ? "rose" : "amber");
+    if (key === "orange") return { stripe: "#ea580c", bg: "#fff7ed", color: "#9a3412", border: "#fed7aa" };
+    if (key === "amber") return { stripe: "#d97706", bg: "#fffbeb", color: "#92400e", border: "#fde68a" };
+    if (key === "emerald") return { stripe: "#059669", bg: "#ecfdf5", color: "#065f46", border: "#a7f3d0" };
+    if (key === "sky") return { stripe: "#0284c7", bg: "#eff6ff", color: "#1e40af", border: "#bfdbfe" };
+    if (key === "rose") return { stripe: "#dc2626", bg: "#fef2f2", color: "#991b1b", border: "#fecaca" };
+    if (key === "violet") return { stripe: "#7c3aed", bg: "#f5f3ff", color: "#5b21b6", border: "#ddd6fe" };
+    return { stripe: "#475569", bg: "#f8fafc", color: "#1e293b", border: "#cbd5e1" };
 };
 
 const activeItems = computed<PreviewItem[]>(() => {
-    const enabled = new Set<string>();
-    if (props.form.milestone_anniversary_email_enabled) enabled.add("anniversary");
-    if (props.form.milestone_birthday_email_enabled) enabled.add("birthday");
-    if (props.form.milestone_probation_email_enabled) enabled.add("probation");
-    if (props.form.milestone_contract_email_enabled) enabled.add("contract");
-
     const source =
         forceSample.value || (props.previewItems?.length ?? 0) === 0
             ? samplePlaceholderItems
             : (props.previewItems as PreviewItem[]);
 
-    return source
-        .filter((i) => enabled.has(i.category))
-        .map((i) => ({
-            ...i,
-            milestone_detail: normalizeDetail(i.category, i.milestone_detail),
-        }));
+    return source.filter((i) => i.delivery_mode !== "dashboard_only");
 });
 
 const counts = computed(() => {
@@ -177,16 +181,6 @@ const countdownBadge = (days: number) => {
     if (days <= 3) return { label: `in ${days}d`, bg: "#d97706", color: "#ffffff" };
     if (days <= 7) return { label: `in ${days}d`, bg: "#e0f2fe", color: "#0369a1" };
     return { label: `in ${days}d`, bg: "#f1f5f9", color: "#475569" };
-};
-
-const categoryColors = (cat: string) => {
-    if (cat === "anniversary")
-        return { stripe: "#059669", bg: "#ecfdf5", color: "#065f46", border: "#a7f3d0" };
-    if (cat === "birthday")
-        return { stripe: "#0284c7", bg: "#eff6ff", color: "#1e40af", border: "#bfdbfe" };
-    if (cat === "probation")
-        return { stripe: "#d97706", bg: "#fffbeb", color: "#92400e", border: "#fde68a" };
-    return { stripe: "#dc2626", bg: "#fef2f2", color: "#991b1b", border: "#fecaca" };
 };
 
 const previewSections = computed(() => {
@@ -241,30 +235,33 @@ const previewSections = computed(() => {
             }));
     }
 
-    const order = [
-        { key: "anniversary", title: "Upcoming Work Anniversaries" },
-        { key: "birthday", title: "Upcoming Birthdays" },
-        { key: "probation", title: "Probation Reviews Due" },
-        { key: "contract", title: "Contracts Expiring Soon" },
-    ];
-    return order
-        .map((meta) => {
-            const rows = list.filter((i) => i.category === meta.key);
-            if (rows.length === 0) return null;
-            const c = categoryColors(meta.key);
-            return {
-                key: `cat-${meta.key}`,
-                title: meta.title,
-                total: rows.length,
-                rows: rows.slice(0, cap),
-                overflow: Math.max(0, rows.length - cap),
-                stripe: c.stripe,
-                bg: c.bg,
-                color: c.color,
-                border: c.border,
+    // Group by Independent Rule (separates 3-Month Probation, 6-Month Probation, Anniversaries, Birthdays, Contracts, Custom Rules)
+    const buckets = new Map<string, { title: string; rows: PreviewItem[]; palette: ReturnType<typeof themePalette> }>();
+    for (const item of list) {
+        const rCode = item.rule_code || item.category;
+        let bucket = buckets.get(rCode);
+        if (!bucket) {
+            bucket = {
+                title: item.rule_title || item.category_label,
+                rows: [],
+                palette: themePalette(item.color_theme, item.category),
             };
-        })
-        .filter((s): s is NonNullable<typeof s> => s !== null);
+            buckets.set(rCode, bucket);
+        }
+        bucket.rows.push(item);
+    }
+
+    return Array.from(buckets.entries()).map(([code, b]) => ({
+        key: `rule-${code}`,
+        title: b.title,
+        total: b.rows.length,
+        rows: b.rows.slice(0, cap),
+        overflow: Math.max(0, b.rows.length - cap),
+        stripe: b.palette.stripe,
+        bg: b.palette.bg,
+        color: b.palette.color,
+        border: b.palette.border,
+    }));
 });
 
 const renderedSubject = computed(() => {
@@ -276,11 +273,11 @@ const renderedSubject = computed(() => {
             "{{prefix}} {{ref_no}} - {{count}} Upcoming Event(s) ({{date}})",
     );
     return tpl
-        .replaceAll("{{prefix}}", prefix)
-        .replaceAll("{{ref_no}}", sampleRef.value)
-        .replaceAll("{{count}}", String(counts.value.total))
-        .replaceAll("{{date}}", todayFormatted.value)
-        .replaceAll("{{lead_days}}", String(props.leadDays || props.form.milestone_lead_days || 14))
+        .replace(/\{\{prefix\}\}/g, prefix)
+        .replace(/\{\{ref_no\}\}/g, sampleRef.value)
+        .replace(/\{\{count\}\}/g, String(counts.value.total))
+        .replace(/\{\{date\}\}/g, todayFormatted.value)
+        .replace(/\{\{lead_days\}\}/g, String(props.leadDays || props.form.milestone_lead_days || 14))
         .replace(/\s+/g, " ")
         .trim();
 });
@@ -289,7 +286,7 @@ const plainTextPreview = computed(() => {
     const lines: string[] = [
         String(props.form.milestone_email_header_title || "Upcoming HR Milestones & Alerts"),
         `${orgName.value} | Ref: ${sampleRef.value}`,
-        `Generated On: ${todayFormatted.value} (Next ${props.form.milestone_lead_days || props.leadDays} Days Window)`,
+        `Generated On: ${todayFormatted.value} (Next ${props.leadDays || props.form.milestone_lead_days} Days Window)`,
         "",
     ];
     if (props.form.milestone_email_intro) {
@@ -297,12 +294,10 @@ const plainTextPreview = computed(() => {
     }
     if (props.form.milestone_email_show_kpi_summary) {
         lines.push(
-            `Summary: ${counts.value.total} Total | ${counts.value.anniversary} Anniversaries | ${counts.value.birthday} Birthdays | ${counts.value.probation + counts.value.contract} Compliance`,
+            `Summary: ${counts.value.total} Total | ${counts.value.anniversary} Anniversaries | ${counts.value.birthday} Birthdays | ${counts.value.probation + counts.value.contract} Probation & Compliance`,
         );
         if (entityCounts.value.length > 0) {
-            lines.push(
-                `By Entity: ${entityCounts.value.map(([e, n]) => `${e}: ${n}`).join(" | ")}`,
-            );
+            lines.push(`By Entity: ${entityCounts.value.map(([e, n]) => `${e}: ${n}`).join(" | ")}`);
         }
         lines.push("");
     }
@@ -334,19 +329,7 @@ const plainTextPreview = computed(() => {
         lines.push("");
     }
     lines.push(`${props.form.milestone_email_cta_label || "Open Command Dashboard"}: /dashboard`);
-    if (props.form.milestone_email_footer_note) {
-        lines.push("", String(props.form.milestone_email_footer_note));
-    }
-    if (props.form.milestone_email_show_signature && props.settings?.sig_enabled === "1") {
-        lines.push(
-            "",
-            "--",
-            props.settings.sig_closing || "",
-            [props.settings.sig_name, props.settings.sig_title].filter(Boolean).join(" | "),
-            props.settings.sig_company || "",
-        );
-    }
-    return lines.filter((l, i, arr) => !(l === "" && arr[i - 1] === "")).join("\n");
+    return lines.join("\n");
 });
 
 const appendPlaceholder = (token: string): void => {
@@ -364,11 +347,9 @@ const showDeptCol = computed(
         <!-- Left 5 Cols: Email Designer Controls -->
         <Card class="xl:col-span-5">
             <CardHeader class="pb-3 border-b bg-slate-50/70">
-                <CardTitle class="text-base">
-                    Milestone Email Designer &amp; Layout
-                </CardTitle>
+                <CardTitle class="text-base">Milestone Email Designer &amp; Layout</CardTitle>
                 <CardDescription>
-                    Customize how the digest looks in Gmail &amp; Outlook. Changes update the live preview on the right immediately.
+                    Customize how Probation (3M / 6M), Anniversary, Birthday &amp; Custom Alert sections appear in Gmail &amp; Outlook.
                 </CardDescription>
             </CardHeader>
             <CardContent class="pt-4 space-y-4 text-xs">
@@ -389,7 +370,8 @@ const showDeptCol = computed(
                             v-model="form.milestone_email_grouping"
                             class="mt-1 h-8 w-full rounded-md border border-slate-300 px-2 bg-white text-xs"
                         >
-                            <option value="category">By Category (Default)</option>
+                            <option value="category">By Independent Rule (3M / 6M / Category)</option>
+                            <option value="rule">By Rule Section Order</option>
                             <option value="date">By Event Date</option>
                             <option value="entity">By Legal Entity</option>
                         </select>
@@ -427,7 +409,6 @@ const showDeptCol = computed(
                     </div>
                 </div>
 
-                <!-- Colors -->
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t">
                     <div>
                         <Label class="text-[11px]">Header Color</Label>
@@ -473,7 +454,6 @@ const showDeptCol = computed(
                     </div>
                 </div>
 
-                <!-- Logo Size & Row Cap -->
                 <div class="grid grid-cols-3 gap-2.5 pt-2 border-t">
                     <div>
                         <Label class="text-[11px]">Logo Max H (px)</Label>
@@ -507,7 +487,6 @@ const showDeptCol = computed(
                     </div>
                 </div>
 
-                <!-- Visibility Checkboxes -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t">
                     <label class="inline-flex items-center gap-2 cursor-pointer">
                         <input v-model="form.milestone_email_show_logo" type="checkbox" />
@@ -543,14 +522,12 @@ const showDeptCol = computed(
                     </label>
                 </div>
 
-                <!-- Button Labels & Footer -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t">
                     <div>
                         <Label class="text-[11px]">Row Link Label</Label>
                         <Input
                             v-model="form.milestone_email_profile_btn_label"
                             class="mt-1 h-8 text-xs"
-                            placeholder="View Profile"
                         />
                     </div>
                     <div>
@@ -558,7 +535,6 @@ const showDeptCol = computed(
                         <Input
                             v-model="form.milestone_email_cta_label"
                             class="mt-1 h-8 text-xs"
-                            placeholder="Open Command Dashboard"
                         />
                     </div>
                 </div>
@@ -579,12 +555,12 @@ const showDeptCol = computed(
                     :disabled="form.processing"
                     @click="emit('save')"
                 >
-                    {{ form.processing ? "Saving..." : "Save Milestone Rules & Email Design" }}
+                    {{ form.processing ? "Saving..." : "Save Milestone Settings & Email Design" }}
                 </Button>
             </CardContent>
         </Card>
 
-        <!-- Right 7 Cols: Live Email Client Preview -->
+        <!-- Right 7 Cols: Live Email Preview -->
         <Card class="xl:col-span-7 xl:sticky xl:top-4 overflow-hidden">
             <CardHeader class="pb-3 border-b bg-slate-50/70">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -593,8 +569,8 @@ const showDeptCol = computed(
                         <CardDescription class="text-xs">
                             {{
                                 forceSample || (previewItems?.length ?? 0) === 0
-                                    ? "Showing safe placeholder sample events"
-                                    : `Live preview using ${activeItems.length} upcoming event(s)`
+                                    ? "Showing sample 3M/6M Probation, Anniversary & Birthday events"
+                                    : `Live preview using ${activeItems.length} upcoming event(s) across ${previewSections.length} section(s)`
                             }}
                         </CardDescription>
                     </div>
@@ -626,7 +602,6 @@ const showDeptCol = computed(
             </CardHeader>
 
             <CardContent class="p-4 space-y-3 bg-slate-100/80">
-                <!-- Email Envelope Header -->
                 <div class="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[11px] space-y-0.5">
                     <div class="flex items-center gap-2">
                         <span class="text-slate-400 font-semibold w-14">Subject:</span>
@@ -640,12 +615,10 @@ const showDeptCol = computed(
                     </div>
                 </div>
 
-                <!-- HTML Preview -->
                 <div
                     v-if="previewMode === 'html' && form.milestone_email_format !== 'text'"
                     class="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden max-h-[640px] overflow-y-auto"
                 >
-                    <!-- Banner -->
                     <div
                         class="px-5 py-4 text-white flex items-center justify-between gap-4"
                         :style="{ backgroundColor: form.milestone_email_header_color || '#7d1c2f' }"
@@ -658,7 +631,7 @@ const showDeptCol = computed(
                                 {{ form.milestone_email_header_title || "Upcoming HR Milestones & Alerts" }}
                             </p>
                             <p class="text-[11px] text-white/80 mt-0.5">
-                                Generated {{ todayFormatted }} &middot; Next {{ form.milestone_lead_days || leadDays }} Days Window
+                                Generated {{ todayFormatted }} &middot; Next {{ leadDays || form.milestone_lead_days }} Days Window
                             </p>
                         </div>
                         <div
@@ -681,7 +654,6 @@ const showDeptCol = computed(
                         :style="{ backgroundColor: form.milestone_email_accent_color || '#0284c7' }"
                     />
 
-                    <!-- Body -->
                     <div class="p-4 sm:p-5 space-y-4">
                         <p
                             v-if="form.milestone_email_intro"
@@ -690,7 +662,6 @@ const showDeptCol = computed(
                             {{ form.milestone_email_intro }}
                         </p>
 
-                        <!-- KPI Strip -->
                         <div v-if="form.milestone_email_show_kpi_summary" class="space-y-2">
                             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                                 <div class="rounded-md border border-slate-300 bg-slate-50 p-2 text-center">
@@ -707,7 +678,7 @@ const showDeptCol = computed(
                                 </div>
                                 <div class="rounded-md border border-amber-200 bg-amber-50 p-2 text-center">
                                     <p class="text-lg font-bold text-amber-800 leading-none">{{ counts.probation + counts.contract }}</p>
-                                    <p class="text-[9px] font-bold uppercase text-amber-700 mt-1">Compliance</p>
+                                    <p class="text-[9px] font-bold uppercase text-amber-700 mt-1">Probation / Compliance</p>
                                 </div>
                             </div>
 
@@ -723,12 +694,11 @@ const showDeptCol = computed(
                             </div>
                         </div>
 
-                        <!-- Grouped Sections -->
                         <div
                             v-if="previewSections.length === 0"
                             class="rounded-lg border bg-slate-50 p-5 text-center text-xs text-slate-500"
                         >
-                            No enabled events fall within the next {{ form.milestone_lead_days || leadDays }} days.
+                            No enabled events fall within the configured lead window.
                         </div>
 
                         <div
@@ -775,9 +745,9 @@ const showDeptCol = computed(
                                                 <span
                                                     class="inline-block px-1.5 py-0.5 rounded border text-[10px] font-bold"
                                                     :style="{
-                                                        backgroundColor: categoryColors(row.category).bg,
-                                                        color: categoryColors(row.category).color,
-                                                        borderColor: categoryColors(row.category).border,
+                                                        backgroundColor: themePalette(row.color_theme, row.category).bg,
+                                                        color: themePalette(row.color_theme, row.category).color,
+                                                        borderColor: themePalette(row.color_theme, row.category).border,
                                                     }"
                                                 >
                                                     {{ row.milestone_detail }}
@@ -823,7 +793,6 @@ const showDeptCol = computed(
                             </div>
                         </div>
 
-                        <!-- CTA Button -->
                         <div class="text-center pt-1">
                             <span
                                 class="inline-block px-5 py-2 rounded-md text-white font-bold text-xs"
@@ -834,7 +803,6 @@ const showDeptCol = computed(
                         </div>
                     </div>
 
-                    <!-- Footer & HTML Signature -->
                     <div class="px-5 py-3.5 border-t bg-slate-50 space-y-2.5">
                         <p
                             v-if="form.milestone_email_footer_note"
@@ -870,13 +838,11 @@ const showDeptCol = computed(
                     </div>
                 </div>
 
-                <!-- Plain-Text Preview -->
                 <pre
                     v-else
                     class="rounded-xl border border-slate-200 bg-white p-4 text-[11px] font-mono text-slate-800 whitespace-pre-wrap leading-relaxed max-h-[600px] overflow-y-auto"
                 >{{ plainTextPreview }}</pre>
 
-                <!-- Quick Test Send Bar (reminds admin to save first) -->
                 <form
                     class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1"
                     @submit.prevent="emit('send-test')"
@@ -897,9 +863,6 @@ const showDeptCol = computed(
                         {{ sendNowForm.processing ? "Sending..." : "Send Test Email" }}
                     </Button>
                 </form>
-                <p class="text-[10px] text-slate-500">
-                    Tip: click <strong>Save Milestone Rules &amp; Email Design</strong> before sending a test email so Gmail receives your latest changes.
-                </p>
             </CardContent>
         </Card>
     </div>
