@@ -379,8 +379,9 @@ class LeaveAndAttendanceController extends Controller
             'effective_from' => ['required', 'date'],
         ]);
 
+        $this->scopeService->authorizePermission($user, 'leave.policy.manage');
         $employment = Employment::findOrFail((int) $validated['employment_id']);
-        $this->scopeService->authorizePermission($user, 'leave.policy.manage', $employment->legal_entity_id);
+        $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'leave.policy.manage');
 
         DB::table('shift_assignments')->insert([
             'employment_id' => $employment->id,
@@ -406,6 +407,7 @@ class LeaveAndAttendanceController extends Controller
             'reason' => ['required', 'string', 'max:500'],
         ]);
 
+        $this->scopeService->authorizePermission($user, 'attendance_correction');
         $employment = Employment::findOrFail((int) $validated['employment_id']);
         $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'attendance_correction');
 
@@ -434,11 +436,12 @@ class LeaveAndAttendanceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'attendance.approve');
         $corr = DB::table('attendance_corrections')->where('uuid', $uuid)->first();
         abort_if($corr === null, 404);
 
         $employment = Employment::findOrFail((int) $corr->employment_id);
-        $this->scopeService->authorizePermission($user, 'attendance.approve', $employment->legal_entity_id);
+        $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'attendance.approve');
 
         $validated = $request->validate([
             'decision' => ['required', 'in:approved,rejected'],
@@ -497,8 +500,9 @@ class LeaveAndAttendanceController extends Controller
             'days' => ['required', 'numeric', 'min:0.5'],
         ]);
 
+        $this->scopeService->authorizePermission($user, 'leave.policy.manage');
         $employment = Employment::findOrFail((int) $validated['employment_id']);
-        $this->scopeService->authorizePermission($user, 'leave.policy.manage', $employment->legal_entity_id);
+        $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'leave.policy.manage');
 
         /** @var LeaveEntitlement $source */
         $source = LeaveEntitlement::where('employment_id', $employment->id)
@@ -578,8 +582,9 @@ class LeaveAndAttendanceController extends Controller
             'payout_amount' => ['required', 'numeric', 'min:1'],
         ]);
 
+        $this->scopeService->authorizePermission($user, 'leave.policy.manage');
         $employment = Employment::findOrFail((int) $validated['employment_id']);
-        $this->scopeService->authorizePermission($user, 'leave.policy.manage', $employment->legal_entity_id);
+        $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'leave.policy.manage');
 
         /** @var LegalEntity $entity */
         $entity = LegalEntity::findOrFail($employment->legal_entity_id);
@@ -642,6 +647,7 @@ class LeaveAndAttendanceController extends Controller
             'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
+        $this->scopeService->authorizePermission($user, 'submit_overtime');
         $employment = Employment::findOrFail((int) $validated['employment_id']);
         $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'submit_overtime');
 
@@ -663,11 +669,12 @@ class LeaveAndAttendanceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $this->scopeService->authorizePermission($user, 'attendance.approve');
         $ot = DB::table('overtime_requests')->where('uuid', $uuid)->first();
         abort_if($ot === null, 404);
 
         $employment = Employment::findOrFail((int) $ot->employment_id);
-        $this->scopeService->authorizePermission($user, 'attendance.approve', $employment->legal_entity_id);
+        $this->scopeService->authorizeLegalEntity($user, $employment->legal_entity_id, 'attendance.approve');
 
         $validated = $request->validate([
             'decision' => ['required', 'in:approved,rejected'],
