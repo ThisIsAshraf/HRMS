@@ -36,10 +36,33 @@ class TalentAndExpensesController extends Controller
         private readonly ExpenseManagementService $expenseService,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request): Response|\Illuminate\Http\RedirectResponse
     {
         /** @var User $user */
         $user = $request->user();
+        $cfg = $this->settingsService->allSettings();
+        if (($cfg['module_talent_expenses'] ?? '1') !== '1' && ! $this->scopeService->hasGlobalScope($user)) {
+            return redirect()->route('ess.index')->with('error', 'Performance, Training & Expenses module is currently disabled.');
+        }
+
+        $roleCodes = $user->roles()->pluck('code')->all();
+        $portalRoles = [
+            'global_super_admin',
+            'global_hr_admin',
+            'regional_hr_manager',
+            'country_hr_manager',
+            'branch_hr_manager',
+            'payroll_admin',
+            'finance_officer',
+            'it_admin',
+            'auditor',
+            'department_manager',
+            'reporting_manager',
+        ];
+        if (array_intersect($roleCodes, $portalRoles) === []) {
+            return redirect()->route('ess.index');
+        }
+
         $isManagerOnly = $this->scopeService->isManagerOnly($user);
         $managedIds = $isManagerOnly ? $this->scopeService->managedEmploymentIds($user) : [];
         $allowedEntityIds = $isManagerOnly ? null : $this->scopeService->allowedLegalEntityIds($user);

@@ -22,10 +22,36 @@ class DashboardController extends Controller
         private readonly CommandDashboardService $commandDashboardService,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request): Response|\Illuminate\Http\RedirectResponse
     {
         /** @var User $user */
         $user = $request->user();
+
+        if (! $this->scopeService->hasGlobalScope($user)
+            && ! $this->scopeService->isManagerOnly($user)
+            && $this->scopeService->allowedLegalEntityIds($user) === []) {
+            return redirect()->route('ess.index');
+        }
+
+        $roleCodes = $user->roles()->pluck('code')->all();
+        $adminRoles = [
+            'global_super_admin',
+            'global_hr_admin',
+            'regional_hr_manager',
+            'country_hr_manager',
+            'branch_hr_manager',
+            'payroll_admin',
+            'finance_officer',
+            'it_admin',
+            'auditor',
+        ];
+        if (array_intersect($roleCodes, $adminRoles) === []) {
+            if (array_intersect($roleCodes, ['department_manager', 'reporting_manager']) !== []) {
+                return redirect()->route('approvals.index');
+            }
+
+            return redirect()->route('ess.index');
+        }
 
         $bundle = $this->commandDashboardService->buildDashboardBundle($user);
         $milestoneCfg = $this->milestoneAlertService->settings();
