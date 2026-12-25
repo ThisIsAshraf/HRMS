@@ -3,6 +3,7 @@
 use App\Domains\Identity\Models\User;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\PreventBackHistory;
+use App\Http\Middleware\SecurityHeaders;
 use App\Providers\PortableHashingServiceProvider;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -56,6 +57,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             HandleInertiaRequests::class,
             PreventBackHistory::class,
+            SecurityHeaders::class,
             \App\Http\Middleware\MaintenanceWindowMiddleware::class,
         ]);
     })
@@ -107,9 +109,15 @@ return Application::configure(basePath: dirname(__DIR__))
                     : (array_intersect($roles, ['department_manager', 'reporting_manager']) !== [] ? '/approvals' : '/ess');
             };
 
+            $rawMsg = trim($e->getMessage());
+            $looksInternal = $rawMsg === ''
+                || str_contains($rawMsg, 'No query results for model')
+                || str_contains($rawMsg, 'App\\')
+                || preg_match('/\b[a-z0-9_-]+\.[a-z0-9_-]+(?:\.[a-z0-9_-]+)?\b/i', $rawMsg) === 1;
+
             $friendlyMessage = match ($status) {
-                403 => trim($e->getMessage()) !== '' ? $e->getMessage() : 'You do not have permission to perform this action.',
-                404 => trim($e->getMessage()) !== '' ? $e->getMessage() : 'The requested record could not be found.',
+                403 => ! $looksInternal ? $rawMsg : 'You do not have permission to perform this action.',
+                404 => ! $looksInternal ? $rawMsg : 'The requested record could not be found.',
                 default => (string) ($cfg['error_page_message'] ?? 'A temporary system issue occurred. Please contact your administrator.'),
             };
 
