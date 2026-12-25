@@ -426,7 +426,7 @@ class SystemSettingsController extends Controller
         ];
 
         $encrypted = [];
-        if (! empty($validated['smtp_password']) && $validated['smtp_password'] !== '••••••••') {
+        if (! empty($validated['smtp_password']) && $validated['smtp_password'] !== '••••••••' && ! preg_match('/^•+$/', $validated['smtp_password'])) {
             $pairs['smtp_password'] = str_replace(' ', '', trim($validated['smtp_password']));
             $encrypted[] = 'smtp_password';
         }

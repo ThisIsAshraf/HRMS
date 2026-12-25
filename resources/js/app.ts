@@ -21,4 +21,9 @@ createInertiaApp({
             .use(createPinia())
             .mount(el);
     },
+    defaults: {
+        future: {
+            encryptHistory: true,
+        },
+    },
 });

@@ -96,7 +96,67 @@ class HandleInertiaRequests extends Middleware
                     'allowed_legal_entity_ids' => $this->scopeService->allowedLegalEntityIds($user),
                 ] : null,
             ],
-            'platformSettings' => fn () => app(SystemSettingsService::class)->allSettings(),
+            'platformSettings' => static function () use ($user): array {
+                if (! class_exists(SystemSettingsService::class)) {
+                    return [];
+                }
+                try {
+                    $all = app(SystemSettingsService::class)->allSettings();
+                    $publicKeys = [
+                        'site_title',
+                        'site_subtitle',
+                        'org_prefix',
+                        'login_headline',
+                        'login_subtitle',
+                        'login_footer',
+                        'footer_text',
+                        'logo_url',
+                        'offer_logo_url',
+                        'show_logo',
+                        'logo_max_height',
+                        'logo_max_width',
+                        'primary_color',
+                        'sidebar_color',
+                        'sidebar_text_color',
+                        'accent_color',
+                        'login_bg_url',
+                        'login_card_transparent',
+                        'login_card_opacity',
+                        'date_format',
+                        'time_format',
+                        'default_timezone',
+                    ];
+
+                    $allowed = [];
+                    foreach ($publicKeys as $k) {
+                        if (array_key_exists($k, $all)) {
+                            $allowed[$k] = $all[$k];
+                        }
+                    }
+
+                    if ($user === null) {
+                        return $allowed;
+                    }
+
+                    foreach ($all as $k => $v) {
+                        if (
+                            in_array($k, ['per_page', 'ess_banner_text', 'dashboard_theme_preset', 'dashboard_clock_timezone', 'dashboard_clock_label', 'dashboard_clock_format', 'dashboard_allow_clock_switcher', 'dashboard_show_live_clock', 'dashboard_show_entity_filter', 'module_organization', 'module_employees', 'module_leave_attendance', 'module_payroll', 'module_recruitment', 'module_talent_expenses', 'module_reports', 'module_ess', 'label_organization', 'label_employees', 'label_leave_attendance', 'label_payroll', 'label_recruitment', 'label_talent_expenses', 'label_reports'], true)
+                            || str_starts_with((string) $k, 'org_tab_')
+                            || str_starts_with((string) $k, 'audit_tab_')
+                            || str_starts_with((string) $k, 'wf_tab_')
+                            || str_starts_with((string) $k, 'leave_tab_')
+                            || str_starts_with((string) $k, 'recruit_tab_')
+                            || str_starts_with((string) $k, 'talent_tab_')
+                        ) {
+                            $allowed[$k] = $v;
+                        }
+                    }
+
+                    return $allowed;
+                } catch (\Throwable) {
+                    return [];
+                }
+            },
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
