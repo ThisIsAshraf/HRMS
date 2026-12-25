@@ -414,6 +414,69 @@ const mgrForm = useForm({
     manager_type: "primary",
 });
 
+const bankQuery = ref("");
+const bankDropdownOpen = ref(false);
+const bankIsSearching = ref(false);
+
+const selectedBank = computed(() => {
+    const list = props.banks ?? [];
+    return list.find((bk) => String(bk.id) === String(bankForm.bank_id)) ?? null;
+});
+
+const bankInputValue = computed(() => {
+    if (bankIsSearching.value) {
+        return bankQuery.value;
+    }
+    return selectedBank.value
+        ? `${selectedBank.value.name} (${selectedBank.value.country_iso2})`
+        : bankQuery.value;
+});
+
+const filteredBanks = computed(() => {
+    const query = bankQuery.value.trim().toLowerCase();
+    const list = props.banks ?? [];
+    const matches = !query
+        ? list
+        : list.filter((bk) => {
+            const hay = `${bk.name ?? ""} ${bk.code ?? ""} ${bk.country_iso2 ?? ""}`.toLowerCase();
+            return hay.includes(query);
+        });
+    return matches.slice(0, 50);
+});
+
+const selectBank = (bk: { id: number; name: string; code?: string; country_iso2?: string }): void => {
+    bankForm.bank_id = bk.id;
+    bankQuery.value = `${bk.name} (${bk.country_iso2})`;
+    bankIsSearching.value = false;
+    bankDropdownOpen.value = false;
+};
+
+const onBankInputFocus = (): void => {
+    bankIsSearching.value = true;
+    bankQuery.value = "";
+    bankDropdownOpen.value = true;
+};
+
+const onBankInput = (event: Event): void => {
+    const target = event.target as HTMLInputElement | null;
+    bankIsSearching.value = true;
+    bankQuery.value = target?.value ?? "";
+    bankDropdownOpen.value = true;
+};
+
+const clearBankQuery = (): void => {
+    bankIsSearching.value = true;
+    bankQuery.value = "";
+    bankDropdownOpen.value = true;
+};
+
+const onBankInputBlur = (): void => {
+    window.setTimeout(() => {
+        bankDropdownOpen.value = false;
+        bankIsSearching.value = false;
+        bankQuery.value = "";
+    }, 160);
+};
 const bankForm = useForm({
     bank_id: props.banks?.[0]?.id ?? "",
     bank_account_type_id: props.bankAccountTypes?.[0]?.id ?? "",
@@ -931,19 +994,53 @@ const managerSelectOptions = computed(() =>
                             @submit.prevent="submitBankAccount"
                         >
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                                <select
-                                    v-model="bankForm.bank_id"
-                                    class="rounded-md border border-slate-300 px-2 py-1.5"
-                                    required
-                                >
-                                    <option
-                                        v-for="bk in banks ?? []"
-                                        :key="bk.id"
-                                        :value="bk.id"
+                                <div class="relative">
+                                    <div class="flex items-center rounded-md border border-slate-300 bg-white focus-within:ring-1 focus-within:ring-slate-500">
+                                        <input
+                                            :value="bankInputValue"
+                                            type="text"
+                                            autocomplete="off"
+                                            placeholder="Type to search bank..."
+                                            aria-label="Search bank"
+                                            class="w-full rounded-l-md bg-transparent px-2 py-1.5 text-xs focus:outline-none"
+                                            @focus="onBankInputFocus"
+                                            @input="onBankInput"
+                                            @blur="onBankInputBlur"
+                                        />
+                                        <button
+                                            v-if="bankIsSearching || bankQuery"
+                                            type="button"
+                                            class="px-2 py-1 text-xs text-slate-500 hover:text-slate-800"
+                                            title="Clear search"
+                                            @mousedown.prevent="clearBankQuery"
+                                        >
+                                            ×
+                                        </button>
+                                    </div>
+                                    <input type="hidden" :value="bankForm.bank_id" required />
+                                    <div
+                                        v-if="bankDropdownOpen"
+                                        class="absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-md border border-slate-300 bg-white shadow-lg"
                                     >
-                                        {{ bk.name }} ({{ bk.country_iso2 }})
-                                    </option>
-                                </select>
+                                        <button
+                                            v-for="bk in filteredBanks"
+                                            :key="bk.id"
+                                            type="button"
+                                            class="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs hover:bg-slate-100"
+                                            :class="String(bk.id) === String(bankForm.bank_id) ? 'bg-slate-50 font-medium' : ''"
+                                            @mousedown.prevent="selectBank(bk)"
+                                        >
+                                            <span class="truncate">{{ bk.name }}</span>
+                                            <span class="ml-2 shrink-0 text-[11px] text-slate-500">{{ bk.country_iso2 }}</span>
+                                        </button>
+                                        <div
+                                            v-if="filteredBanks.length === 0"
+                                            class="px-2.5 py-2 text-xs text-slate-500"
+                                        >
+                                            No matching banks found.
+                                        </div>
+                                    </div>
+                                </div>
                                 <select
                                     v-model="bankForm.bank_account_type_id"
                                     class="rounded-md border border-slate-300 px-2 py-1.5"
