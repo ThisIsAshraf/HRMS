@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { Link, useForm, usePage } from "@inertiajs/vue3";
 import { useDateTimeFormat } from "@/composables/useDateTimeFormat";
+import MilestoneEmailDesignerPanel from "@/components/Settings/MilestoneEmailDesignerPanel.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -44,7 +45,9 @@ const { formatDate } = useDateTimeFormat();
 
 const configuredPerPage = computed(() => {
     const shared = Number(
-        (page.props as Record<string, any>)?.siteSettings?.pagination_per_page ||
+        (page.props as Record<string, any>)?.siteSettings?.per_page ||
+            (page.props as Record<string, any>)?.siteSettings?.pagination_per_page ||
+            props.milestoneSettings?.default_per_page ||
             0,
     );
     return props.perPage || (shared > 0 ? shared : 15);
@@ -58,20 +61,15 @@ const cfgForm = useForm({
     milestone_alerts_enabled:
         (props.milestoneSettings?.milestone_alerts_enabled ?? "1") === "1",
     milestone_anniversary_email_enabled:
-        (props.milestoneSettings?.milestone_anniversary_email_enabled ?? "1") ===
-        "1",
+        (props.milestoneSettings?.milestone_anniversary_email_enabled ?? "1") === "1",
     milestone_birthday_email_enabled:
-        (props.milestoneSettings?.milestone_birthday_email_enabled ?? "1") ===
-        "1",
+        (props.milestoneSettings?.milestone_birthday_email_enabled ?? "1") === "1",
     milestone_probation_email_enabled:
-        (props.milestoneSettings?.milestone_probation_email_enabled ?? "1") ===
-        "1",
+        (props.milestoneSettings?.milestone_probation_email_enabled ?? "1") === "1",
     milestone_contract_email_enabled:
-        (props.milestoneSettings?.milestone_contract_email_enabled ?? "1") ===
-        "1",
+        (props.milestoneSettings?.milestone_contract_email_enabled ?? "1") === "1",
     milestone_dashboard_popup_enabled:
-        (props.milestoneSettings?.milestone_dashboard_popup_enabled ?? "1") ===
-        "1",
+        (props.milestoneSettings?.milestone_dashboard_popup_enabled ?? "1") === "1",
     milestone_lead_days: Number(
         props.milestoneSettings?.milestone_lead_days ?? 14,
     ),
@@ -79,14 +77,65 @@ const cfgForm = useForm({
     milestone_recipient_emails:
         props.milestoneSettings?.milestone_recipient_emails ?? "",
     milestone_include_global_admins:
-        (props.milestoneSettings?.milestone_include_global_admins ?? "1") ===
-        "1",
+        (props.milestoneSettings?.milestone_include_global_admins ?? "1") === "1",
     milestone_email_subject_prefix:
         props.milestoneSettings?.milestone_email_subject_prefix ??
         `[${orgPrefix.value} HR Milestone Alert]`,
     milestone_email_intro:
         props.milestoneSettings?.milestone_email_intro ??
         "Below is your upcoming employee Work Anniversary, Birthday, and HR Compliance alert summary.",
+
+    // HTML / Digest Email Designer fields
+    milestone_email_format:
+        props.milestoneSettings?.milestone_email_format ?? "html",
+    milestone_email_grouping:
+        props.milestoneSettings?.milestone_email_grouping ?? "category",
+    milestone_email_header_title:
+        props.milestoneSettings?.milestone_email_header_title ??
+        "Upcoming HR Milestones & Alerts",
+    milestone_email_subject_template:
+        props.milestoneSettings?.milestone_email_subject_template ??
+        "{{prefix}} {{ref_no}} - {{count}} Upcoming Event(s) ({{date}})",
+    milestone_email_header_color:
+        props.milestoneSettings?.milestone_email_header_color ?? "#7d1c2f",
+    milestone_email_accent_color:
+        props.milestoneSettings?.milestone_email_accent_color ?? "#0284c7",
+    milestone_email_table_header_bg:
+        props.milestoneSettings?.milestone_email_table_header_bg ?? "#f1f5f9",
+    milestone_email_show_logo:
+        (props.milestoneSettings?.milestone_email_show_logo ?? "1") === "1",
+    milestone_email_logo_max_height: Number(
+        props.milestoneSettings?.milestone_email_logo_max_height ?? 44,
+    ),
+    milestone_email_logo_max_width: Number(
+        props.milestoneSettings?.milestone_email_logo_max_width ?? 180,
+    ),
+    milestone_email_show_kpi_summary:
+        (props.milestoneSettings?.milestone_email_show_kpi_summary ?? "1") === "1",
+    milestone_email_show_emp_id:
+        (props.milestoneSettings?.milestone_email_show_emp_id ?? "1") === "1",
+    milestone_email_show_department:
+        (props.milestoneSettings?.milestone_email_show_department ?? "1") === "1",
+    milestone_email_show_entity:
+        (props.milestoneSettings?.milestone_email_show_entity ?? "1") === "1",
+    milestone_email_show_countdown:
+        (props.milestoneSettings?.milestone_email_show_countdown ?? "1") === "1",
+    milestone_email_show_profile_link:
+        (props.milestoneSettings?.milestone_email_show_profile_link ?? "1") === "1",
+    milestone_email_show_signature:
+        (props.milestoneSettings?.milestone_email_show_signature ?? "1") === "1",
+    milestone_email_max_rows_per_section: Number(
+        props.milestoneSettings?.milestone_email_max_rows_per_section ?? 25,
+    ),
+    milestone_email_profile_btn_label:
+        props.milestoneSettings?.milestone_email_profile_btn_label ?? "View Profile",
+    milestone_email_cta_label:
+        props.milestoneSettings?.milestone_email_cta_label ?? "Open Command Dashboard",
+    milestone_email_footer_note:
+        props.milestoneSettings?.milestone_email_footer_note ??
+        "Automated HR digest generated by Enterprise HRMS. Please review dates and approvals in the portal.",
+
+    // Dashboard Widget defaults
     milestone_widget_title:
         props.milestoneSettings?.milestone_widget_title ??
         "Upcoming Anniversaries, Birthdays & HR Alerts",
@@ -96,8 +145,7 @@ const cfgForm = useForm({
     milestone_widget_default_view:
         props.milestoneSettings?.milestone_widget_default_view ?? "cards",
     milestone_widget_show_today_spotlight:
-        (props.milestoneSettings?.milestone_widget_show_today_spotlight ?? "1") ===
-        "1",
+        (props.milestoneSettings?.milestone_widget_show_today_spotlight ?? "1") === "1",
     milestone_widget_per_page: Number(
         props.milestoneSettings?.milestone_widget_per_page ?? 9,
     ),
@@ -172,14 +220,14 @@ const pagedLogs = computed(() => {
                             <CardDescription>
                                 Alert Ref Prefix:
                                 <code class="font-mono font-semibold">{{ orgPrefix }}-MLST-####</code>
-                                · Configure lookahead days, Dashboard widget layout, popup &amp; automated emails.
+                                &middot; Configure lookahead days, Dashboard widget layout, popup &amp; automated emails.
                             </CardDescription>
                         </div>
                         <Link
                             href="/dashboard"
                             class="text-xs font-semibold text-blue-700 hover:underline"
                         >
-                            View on Dashboard →
+                            View on Dashboard &rarr;
                         </Link>
                     </div>
                 </CardHeader>
@@ -246,7 +294,7 @@ const pagedLogs = computed(() => {
                                     </select>
                                 </div>
                                 <div>
-                                    <Label class="text-xs">Default Items / Page (3–50)</Label>
+                                    <Label class="text-xs">Default Items / Page (3&ndash;50)</Label>
                                     <Input
                                         v-model.number="cfgForm.milestone_widget_per_page"
                                         type="number"
@@ -392,12 +440,23 @@ const pagedLogs = computed(() => {
             </Card>
         </div>
 
+        <!-- HTML Email Designer & Live Preview -->
+        <MilestoneEmailDesignerPanel
+            :form="cfgForm"
+            :settings="milestoneSettings"
+            :preview-items="milestonePreview?.items ?? []"
+            :lead-days="milestonePreview?.lead_days ?? 14"
+            :send-now-form="sendNowForm"
+            @save="saveSettings"
+            @send-test="triggerSendNow"
+        />
+
         <!-- Live Paginated Preview of Upcoming Milestones -->
         <Card>
             <CardHeader class="pb-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle class="text-base">
-                        Live Upcoming Milestones Preview (Next {{ milestonePreview?.lead_days ?? 14 }} Days ·
+                        Live Upcoming Milestones Preview (Next {{ milestonePreview?.lead_days ?? 14 }} Days &middot;
                         {{ filteredPreview.length }})
                     </CardTitle>
                     <Input

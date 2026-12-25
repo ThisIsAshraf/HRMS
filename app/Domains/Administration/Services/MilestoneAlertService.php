@@ -21,10 +21,11 @@ class MilestoneAlertService
         private readonly ScopeAuthorizationService $scopeService,
         private readonly RuntimeMailerService $mailerService,
         private readonly EmailTemplateService $templateService,
+        private readonly ?MilestoneDigestEmailBuilder $emailBuilder = null,
     ) {}
 
     /**
-     * Return milestone alert settings with safe defaults.
+     * Return milestone alert settings (plus safe read-only branding/signature preview defaults).
      *
      * @return array<string, string>
      */
@@ -39,10 +40,28 @@ class MilestoneAlertService
             $defaultView = 'cards';
         }
 
+        $emailFormat = (string) ($cfg['milestone_email_format'] ?? 'html');
+        if (! in_array($emailFormat, MilestoneDigestEmailBuilder::FORMAT_MODES, true)) {
+            $emailFormat = 'html';
+        }
+
+        $emailGrouping = (string) ($cfg['milestone_email_grouping'] ?? 'category');
+        if (! in_array($emailGrouping, MilestoneDigestEmailBuilder::GROUPING_MODES, true)) {
+            $emailGrouping = 'category';
+        }
+
+        $brandHeaderFallback = MilestoneDigestEmailBuilder::sanitizeHex($cfg['sidebar_color'] ?? null, '#7d1c2f');
+        $brandAccentFallback = MilestoneDigestEmailBuilder::sanitizeHex($cfg['primary_color'] ?? null, '#0284c7');
+
         $widgetPerPage = max(3, min(50, (int) ($cfg['milestone_widget_per_page'] ?? 9)));
+        $defaultPerPage = max(5, min(100, (int) ($cfg['per_page'] ?? 15)));
+        $maxRowsPerSection = max(5, min(100, (int) ($cfg['milestone_email_max_rows_per_section'] ?? 25)));
+        $logoMaxHeight = max(24, min(120, (int) ($cfg['milestone_email_logo_max_height'] ?? 44)));
+        $logoMaxWidth = max(60, min(320, (int) ($cfg['milestone_email_logo_max_width'] ?? 180)));
 
         return [
             'org_prefix' => $orgPrefix,
+            'default_per_page' => (string) $defaultPerPage,
             'milestone_alerts_enabled' => (string) ($cfg['milestone_alerts_enabled'] ?? '1'),
             'milestone_anniversary_email_enabled' => (string) ($cfg['milestone_anniversary_email_enabled'] ?? '1'),
             'milestone_birthday_email_enabled' => (string) ($cfg['milestone_birthday_email_enabled'] ?? '1'),
@@ -55,11 +74,49 @@ class MilestoneAlertService
             'milestone_include_global_admins' => (string) ($cfg['milestone_include_global_admins'] ?? '1'),
             'milestone_email_subject_prefix' => (string) ($cfg['milestone_email_subject_prefix'] ?? "[{$orgPrefix} HR Milestone Alert]"),
             'milestone_email_intro' => (string) ($cfg['milestone_email_intro'] ?? 'Below is your upcoming employee Work Anniversary, Birthday, and HR Compliance alert summary.'),
+
+            // HTML / Digest Email Designer settings
+            'milestone_email_format' => $emailFormat,
+            'milestone_email_grouping' => $emailGrouping,
+            'milestone_email_header_title' => trim((string) ($cfg['milestone_email_header_title'] ?? '')) ?: 'Upcoming HR Milestones & Alerts',
+            'milestone_email_subject_template' => trim((string) ($cfg['milestone_email_subject_template'] ?? '')) ?: '{{prefix}} {{ref_no}} - {{count}} Upcoming Event(s) ({{date}})',
+            'milestone_email_header_color' => MilestoneDigestEmailBuilder::sanitizeHex($cfg['milestone_email_header_color'] ?? '', $brandHeaderFallback),
+            'milestone_email_accent_color' => MilestoneDigestEmailBuilder::sanitizeHex($cfg['milestone_email_accent_color'] ?? '', $brandAccentFallback),
+            'milestone_email_table_header_bg' => MilestoneDigestEmailBuilder::sanitizeHex($cfg['milestone_email_table_header_bg'] ?? '', '#f1f5f9'),
+            'milestone_email_show_logo' => (string) ($cfg['milestone_email_show_logo'] ?? '1'),
+            'milestone_email_logo_max_height' => (string) $logoMaxHeight,
+            'milestone_email_logo_max_width' => (string) $logoMaxWidth,
+            'milestone_email_show_kpi_summary' => (string) ($cfg['milestone_email_show_kpi_summary'] ?? '1'),
+            'milestone_email_show_emp_id' => (string) ($cfg['milestone_email_show_emp_id'] ?? '1'),
+            'milestone_email_show_department' => (string) ($cfg['milestone_email_show_department'] ?? '1'),
+            'milestone_email_show_entity' => (string) ($cfg['milestone_email_show_entity'] ?? '1'),
+            'milestone_email_show_countdown' => (string) ($cfg['milestone_email_show_countdown'] ?? '1'),
+            'milestone_email_show_profile_link' => (string) ($cfg['milestone_email_show_profile_link'] ?? '1'),
+            'milestone_email_show_signature' => (string) ($cfg['milestone_email_show_signature'] ?? '1'),
+            'milestone_email_max_rows_per_section' => (string) $maxRowsPerSection,
+            'milestone_email_profile_btn_label' => trim((string) ($cfg['milestone_email_profile_btn_label'] ?? '')) ?: 'View Profile',
+            'milestone_email_cta_label' => trim((string) ($cfg['milestone_email_cta_label'] ?? '')) ?: 'Open Command Dashboard',
+            'milestone_email_footer_note' => (string) ($cfg['milestone_email_footer_note'] ?? 'Automated HR digest generated by Enterprise HRMS. Please review dates and approvals in the portal.'),
+
+            // Dashboard Widget defaults
             'milestone_widget_title' => trim((string) ($cfg['milestone_widget_title'] ?? '')) ?: 'Upcoming Anniversaries, Birthdays & HR Alerts',
             'milestone_widget_subtitle' => trim((string) ($cfg['milestone_widget_subtitle'] ?? '')) ?: 'Automated celebrations, work milestones & compliance alerts across your authorized scope.',
             'milestone_widget_default_view' => $defaultView,
             'milestone_widget_show_today_spotlight' => (string) ($cfg['milestone_widget_show_today_spotlight'] ?? '1'),
             'milestone_widget_per_page' => (string) $widgetPerPage,
+
+            // Read-only branding & Global Signature display values for Live Email Preview
+            'brand_site_title' => trim((string) ($cfg['site_title'] ?? '')) ?: 'Noor Staffing Group',
+            'brand_logo_url' => trim((string) ($cfg['logo_url'] ?? '')),
+            'sig_enabled' => $this->templateService->signatureEnabled($cfg) ? '1' : '0',
+            'sig_closing' => (string) ($cfg['email_signature_closing'] ?? ''),
+            'sig_name' => (string) ($cfg['email_signature_name'] ?? ''),
+            'sig_title' => (string) ($cfg['email_signature_title'] ?? ''),
+            'sig_company' => (string) ($cfg['email_signature_company'] ?? ''),
+            'sig_color' => MilestoneDigestEmailBuilder::sanitizeHex($cfg['email_signature_color'] ?? null, '#cc0000'),
+            'sig_email' => (string) ($cfg['email_signature_email'] ?? ''),
+            'sig_phone' => (string) ($cfg['email_signature_phone'] ?? ''),
+            'sig_footer' => (string) ($cfg['email_signature_footer'] ?? ''),
         ];
     }
 
@@ -199,7 +256,7 @@ class MilestoneAlertService
             $hireStr = substr((string) ($emp->hire_date ?? ''), 0, 10);
             $anniv = $this->nextOccurrence($hireStr, $today, true);
             if ($anniv !== null && $anniv['days_until'] >= 0 && $anniv['days_until'] <= $leadDays) {
-                $yrLabel = $anniv['years'] === 1 ? '1st Work Anniversary' : "{$anniv['years']} Years Work Anniversary";
+                $yrLabel = MilestoneDigestEmailBuilder::formatOrdinal((int) $anniv['years']) . ' Work Anniversary';
                 $counts['anniversary']++;
                 $items[] = [
                     'id_key' => "anniv-{$emp->id}-{$anniv['date']}",
@@ -210,8 +267,8 @@ class MilestoneAlertService
                     'employee_name' => $fullName,
                     'legal_entity' => (string) $emp->legal_entity,
                     'country' => (string) $emp->country,
-                    'department' => (string) ($emp->department ?? '—'),
-                    'job_title' => (string) ($emp->job_title ?? '—'),
+                    'department' => (string) ($emp->department ?? '-'),
+                    'job_title' => (string) ($emp->job_title ?? '-'),
                     'event_date' => $anniv['date'],
                     'event_date_formatted' => $this->settingsService->formatDate($anniv['date'], (int) $emp->legal_entity_id),
                     'days_until' => $anniv['days_until'],
@@ -233,8 +290,8 @@ class MilestoneAlertService
                     'employee_name' => $fullName,
                     'legal_entity' => (string) $emp->legal_entity,
                     'country' => (string) $emp->country,
-                    'department' => (string) ($emp->department ?? '—'),
-                    'job_title' => (string) ($emp->job_title ?? '—'),
+                    'department' => (string) ($emp->department ?? '-'),
+                    'job_title' => (string) ($emp->job_title ?? '-'),
                     'event_date' => $bday['date'],
                     'event_date_formatted' => $this->settingsService->formatDate($bday['date'], (int) $emp->legal_entity_id),
                     'days_until' => $bday['days_until'],
@@ -282,8 +339,8 @@ class MilestoneAlertService
                         'employee_name' => $fullName,
                         'legal_entity' => (string) $emp->legal_entity,
                         'country' => (string) $emp->country,
-                        'department' => (string) ($emp->department ?? '—'),
-                        'job_title' => (string) ($emp->job_title ?? '—'),
+                        'department' => (string) ($emp->department ?? '-'),
+                        'job_title' => (string) ($emp->job_title ?? '-'),
                         'event_date' => $dueStr,
                         'event_date_formatted' => $this->settingsService->formatDate($dueStr, (int) $emp->legal_entity_id),
                         'days_until' => $days,
@@ -323,8 +380,8 @@ class MilestoneAlertService
                     'employee_name' => $fullName,
                     'legal_entity' => (string) $emp->legal_entity,
                     'country' => (string) $emp->country,
-                    'department' => (string) ($emp->department ?? '—'),
-                    'job_title' => (string) ($emp->job_title ?? '—'),
+                    'department' => (string) ($emp->department ?? '-'),
+                    'job_title' => (string) ($emp->job_title ?? '-'),
                     'event_date' => $endStr,
                     'event_date_formatted' => $this->settingsService->formatDate($endStr, (int) $emp->legal_entity_id),
                     'days_until' => $days,
@@ -391,12 +448,13 @@ class MilestoneAlertService
     }
 
     /**
-     * Dispatch the upcoming milestones digest email to configured HR & Global Admin recipients.
+     * Dispatch the upcoming milestones digest email (Rich HTML + plain-text fallback, or text-only).
      *
      * @return array{status:string,reference:string,recipients_count:int,items_count:int,message:string}
      */
     public function dispatchDigestEmail(?User $actor = null, bool $force = false, ?string $overrideEmail = null): array
     {
+        $allCfg = $this->settingsService->allSettings();
         $s = $this->settings();
         $ref = $this->nextAlertReference();
 
@@ -474,61 +532,28 @@ class MilestoneAlertService
         }
 
         $todayFormatted = $this->settingsService->formatDate(CarbonImmutable::now('UTC')->toDateString());
-        $subjectPrefix = trim((string) ($s['milestone_email_subject_prefix'] ?? '[HR Milestone Alert]'));
-        $subject = trim("{$subjectPrefix} {$ref} — " . count($filteredItems) . " Upcoming Event(s) ({$todayFormatted})");
+        $builder = $this->emailBuilder ?? app(MilestoneDigestEmailBuilder::class);
+        $payload = $builder->buildPayload($s, $allCfg, $filteredItems, $bundle['lead_days'], $ref, $todayFormatted);
 
-        $lines = [
-            "Reference ID : {$ref}",
-            "Generated On : {$todayFormatted} (Next {$bundle['lead_days']} Days Window)",
-            '',
-            (string) $s['milestone_email_intro'],
-            '',
-        ];
-
-        if ($filteredItems === []) {
-            $lines[] = "No employee anniversaries, birthdays, probation reviews, or expiring contracts fall within the next {$bundle['lead_days']} days.";
-        } else {
-            $sections = [
-                'anniversary' => 'UPCOMING WORK ANNIVERSARIES',
-                'birthday' => 'UPCOMING BIRTHDAYS',
-                'probation' => 'PROBATION REVIEWS DUE',
-                'contract' => 'CONTRACTS EXPIRING SOON',
-            ];
-
-            foreach ($sections as $catKey => $heading) {
-                $catItems = array_values(array_filter($filteredItems, static fn (array $i): bool => $i['category'] === $catKey));
-                if ($catItems === []) {
-                    continue;
-                }
-                $lines[] = "=== {$heading} (" . count($catItems) . ') ===';
-                foreach ($catItems as $item) {
-                    $when = $item['days_until'] === 0
-                        ? 'TODAY'
-                        : ($item['days_until'] < 0 ? abs((int) $item['days_until']) . 'd overdue' : "in {$item['days_until']}d");
-                    $lines[] = sprintf(
-                        ' - %s (%s) | %s | %s (%s) | %s (%s) — %s',
-                        $item['employee_name'],
-                        $item['employee_number'],
-                        $item['milestone_detail'],
-                        $item['department'],
-                        $item['legal_entity'],
-                        $item['event_date_formatted'],
-                        $when,
-                        url("/employees/{$item['employment_uuid']}")
-                    );
-                }
-                $lines[] = '';
-            }
-        }
-
-        $lines[] = 'Open Command Dashboard: ' . url('/dashboard');
-        $body = $this->templateService->appendSignature(implode("\n", $lines));
+        $subject = (string) $payload['subject'];
+        $plainBody = (string) $payload['plain_text'];
+        $format = (string) ($payload['design']['format'] ?? 'html');
 
         try {
             $this->mailerService->configureFromSettings();
-            Mail::mailer('smtp')->raw($body, static function ($msg) use ($recipients, $subject): void {
-                $msg->to($recipients)->subject($subject);
-            });
+            if ($format === 'text') {
+                Mail::mailer('smtp')->raw($plainBody, static function ($msg) use ($recipients, $subject): void {
+                    $msg->to($recipients)->subject($subject);
+                });
+            } else {
+                Mail::mailer('smtp')->send(
+                    ['html' => 'emails.milestone-digest-html', 'text' => 'emails.milestone-digest-text'],
+                    $payload,
+                    static function ($msg) use ($recipients, $subject): void {
+                        $msg->to($recipients)->subject($subject);
+                    }
+                );
+            }
         } catch (Throwable $e) {
             return [
                 'status' => 'failed',
@@ -549,12 +574,15 @@ class MilestoneAlertService
                     'template_code' => 'milestone_digest_email',
                     'channel' => 'email',
                     'title' => substr($subject, 0, 255),
-                    'body' => $body,
+                    'body' => $plainBody,
                     'data_payload' => (string) json_encode([
                         'reference' => $ref,
                         'recipients' => $recipients,
                         'items_count' => count($filteredItems),
                         'lead_days' => $bundle['lead_days'],
+                        'format' => $format,
+                        'grouping' => (string) ($payload['design']['grouping'] ?? 'category'),
+                        'entity_breakdown' => $payload['entity_counts'],
                         'forced' => $force,
                     ]),
                     'sent_at' => $now,
@@ -569,7 +597,7 @@ class MilestoneAlertService
             'reference' => $ref,
             'recipients_count' => count($recipients),
             'items_count' => count($filteredItems),
-            'message' => "Milestone alert digest ({$ref}) sent to " . count($recipients) . ' recipient(s) with ' . count($filteredItems) . ' event(s).',
+            'message' => "Milestone alert digest ({$ref}) sent ({$format}) to " . count($recipients) . ' recipient(s) with ' . count($filteredItems) . ' event(s).',
         ];
     }
 
