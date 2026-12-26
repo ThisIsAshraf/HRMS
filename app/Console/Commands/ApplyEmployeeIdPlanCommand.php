@@ -43,10 +43,22 @@ class ApplyEmployeeIdPlanCommand extends Command
 
         $payload = json_encode($rules, JSON_UNESCAPED_SLASHES);
 
-        DB::table('system_settings')->updateOrInsert(
-            ['key' => 'emp_seq_type_rules'],
-            ['value' => $payload, 'updated_at' => now()]
-        );
+        $settingData = ['value' => $payload, 'updated_at' => now()];
+        if (Schema::hasColumn('system_settings', 'group')) {
+            $existingGroup = DB::table('system_settings')
+                ->whereIn('key', ['emp_seq_type_rules', 'emp_seq_default_start', 'emp_seq_use_prefix'])
+                ->value('group');
+            $settingData['group'] = $existingGroup ?: 'general';
+        }
+        $exists = DB::table('system_settings')->where('key', 'emp_seq_type_rules')->exists();
+        if ($exists) {
+            DB::table('system_settings')->where('key', 'emp_seq_type_rules')->update($settingData);
+        } else {
+            if (Schema::hasColumn('system_settings', 'created_at')) {
+                $settingData['created_at'] = now();
+            }
+            DB::table('system_settings')->insert(array_merge(['key' => 'emp_seq_type_rules'], $settingData));
+        }
 
         $this->info('Saved emp_seq_type_rules for ' . $departments->count() . ' departments.');
 
