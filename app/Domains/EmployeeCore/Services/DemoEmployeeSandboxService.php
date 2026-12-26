@@ -52,6 +52,7 @@ class DemoEmployeeSandboxService
         private readonly EmployeeAccountProvisioningService $accountProvisioning,
         private readonly EmployeePhotoStorageService $photoStorage,
         private readonly SecurityAuditService $securityAudit,
+        private readonly SandboxRecruitmentCleanupService $recruitmentCleanup,
     ) {}
 
     /**
@@ -642,6 +643,8 @@ class DemoEmployeeSandboxService
                 })
                 ->update(['employment_id' => null, 'person_id' => null, 'updated_at' => now('UTC')]);
         }
+
+        $rowsDeleted += $this->recruitmentCleanup->collectAndPurgeForDemoEntry($entry, $filesToRemove);
 
         $del('ess_change_requests', 'requested_by_user_id', $userIds);
         $del('user_roles', 'user_id', $userIds);
