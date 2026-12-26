@@ -65,7 +65,7 @@ class CodeSequenceService
     /**
      * Compute the next unique employee_number for a given department ID (inherits from parent Company if no dept-specific rule exists).
      */
-    public function nextEmployeeNumber(?int $departmentId = null, ?int $legalEntityId = null): string
+    public function nextEmployeeNumber(?int $departmentId = null, ?int $legalEntityId = null, ?string $employmentTypeCode = null, ?string $employmentStatusCode = null): string
     {
         $config = $this->getConfig();
         $prefix = $config['employee_default_prefix'];
@@ -98,6 +98,15 @@ class CodeSequenceService
             }
         }
 
+        $typeRules = EmployeeSequenceRuleResolver::parseTypeRules($this->settingsService->allSettings());
+        $bucket = EmployeeSequenceRuleResolver::normalizeBucket($employmentTypeCode, $employmentStatusCode);
+        if ($bucket === 'contract') {
+            $start = $typeRules['contract_start'];
+        } elseif ($departmentId !== null && $departmentId > 0 && isset($typeRules['dept_starts'][$bucket][(string) $departmentId])) {
+            $start = $typeRules['dept_starts'][$bucket][(string) $departmentId];
+        }
+        $effectivePrefix = $typeRules['use_prefix'] ? $prefix : '';
+
         $existingNumbers = DB::table('employments')
             ->pluck('employee_number')
             ->all();
@@ -105,11 +114,11 @@ class CodeSequenceService
         $maxNumeric = $start - 1;
         foreach ($existingNumbers as $raw) {
             $str = (string) $raw;
-            if ($prefix !== '') {
-                if (! str_starts_with($str, $prefix)) {
+            if ($effectivePrefix !== '') {
+                if (! str_starts_with($str, $effectivePrefix)) {
                     continue;
                 }
-                $numPart = substr($str, strlen($prefix));
+                $numPart = substr($str, strlen($effectivePrefix));
             } else {
                 $numPart = $str;
             }
@@ -124,11 +133,11 @@ class CodeSequenceService
         }
 
         $next = $maxNumeric + 1;
-        $candidate = $prefix . (string) $next;
+        $candidate = $effectivePrefix . (string) $next;
 
         while (DB::table('employments')->where('employee_number', $candidate)->exists()) {
             $next++;
-            $candidate = $prefix . (string) $next;
+            $candidate = $effectivePrefix . (string) $next;
         }
 
         return $candidate;

@@ -158,14 +158,28 @@ const initialDeptRules = (): Record<
     return out;
 };
 
+const initialTypeRules = () => {
+    let saved: { contract_start?: number; dept_starts?: Record<string, Record<string, number>> } = {};
+    try { saved = JSON.parse(props.settings.emp_seq_type_rules || "{}"); } catch { saved = {}; }
+    const mapDept = (bucket: string): Record<string, number> => {
+        const out: Record<string, number> = {};
+        const raw = saved.dept_starts?.[bucket] ?? {};
+        (props.departments ?? []).forEach((d) => { out[String(d.id)] = Number(raw[String(d.id)] ?? 0); });
+        return out;
+    };
+    return { contract_start: Number(saved.contract_start ?? 550000), dept_starts: { full_time: mapDept("full_time"), part_time: mapDept("part_time"), temporary: mapDept("temporary") } };
+};
+
 const modulesForm = useForm({
     per_page: Number(props.settings.per_page ?? 15),
+    emp_seq_use_prefix: props.settings.emp_seq_use_prefix ?? "1",
     emp_seq_default_prefix: props.settings.emp_seq_default_prefix ?? "",
     emp_seq_default_start: Number(
         props.settings.emp_seq_default_start ?? 100001,
     ),
     emp_seq_company_rules: initialCompanyRules(),
     emp_seq_department_rules: initialDeptRules(),
+    emp_seq_type_rules: initialTypeRules(),
     module_organization: props.settings.module_organization ?? "1",
     module_employees: props.settings.module_employees ?? "1",
     module_leave_attendance: props.settings.module_leave_attendance ?? "1",

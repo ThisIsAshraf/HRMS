@@ -341,12 +341,16 @@ class SystemSettingsController extends Controller
             'label_talent_expenses' => ['required', 'string', 'max:80'],
             'label_reports' => ['required', 'string', 'max:80'],
             'label_workflows' => ['required', 'string', 'max:80'],
+            'emp_seq_use_prefix' => ['nullable', 'in:0,1'],
+            'emp_seq_type_rules' => ['nullable', 'array'],
             'emp_seq_company_rules' => ['nullable', 'array'],
         ]);
 
         $validated['emp_seq_default_prefix'] = strtoupper(trim((string) ($validated['emp_seq_default_prefix'] ?? '')));
         $validated['emp_seq_default_start'] = (string) ($validated['emp_seq_default_start'] ?? 100001);
         $validated['emp_seq_department_rules'] = (string) json_encode($validated['emp_seq_department_rules'] ?? []);
+        $validated['emp_seq_use_prefix'] = (string) ($validated['emp_seq_use_prefix'] ?? '1');
+        $validated['emp_seq_type_rules'] = (string) json_encode($validated['emp_seq_type_rules'] ?? []);
         $validated['emp_seq_company_rules'] = (string) json_encode($validated['emp_seq_company_rules'] ?? []);
 
         $this->settingsService->upsertMany('platform', $validated);
