@@ -98,6 +98,7 @@ class CodeSequenceService
             }
         }
 
+        $bucket = EmployeeSequenceRuleResolver::normalizeBucket($employmentTypeCode, $employmentStatusCode);
         $typeRules = EmployeeSequenceRuleResolver::parseTypeRules($this->settingsService->allSettings());
         if ($bucket === 'contract') {
             $start = $typeRules['contract_start'];
@@ -106,8 +107,8 @@ class CodeSequenceService
                 ? ($typeRules['dept_starts']['temporary'][(string) $departmentId] ?? 0)
                 : 0;
             $start = $deptTemp > 0 ? $deptTemp : $typeRules['temporary_start'];
-        } elseif ($departmentId !== null && $departmentId > 0 && isset($typeRules['dept_starts'][$bucket][(string) $departmentId])) {
-            $start = $typeRules['dept_starts'][$bucket][(string) $departmentId];
+        } elseif ($departmentId !== null && $departmentId > 0 && (int) ($typeRules['dept_starts'][$bucket][(string) $departmentId] ?? 0) > 0) {
+            $start = (int) $typeRules['dept_starts'][$bucket][(string) $departmentId];
         }
 
         $effectivePrefix = $typeRules['use_prefix'] ? $prefix : '';
@@ -121,7 +122,7 @@ class CodeSequenceService
                     : (string) $randNum;
 
                 $exists = DB::table('employments')->where('employee_number', $candidate)->exists()
-                    || DB::table('employment_numbers')->where('employee_number', $candidate)->exists();
+                    || (\Illuminate\Support\Facades\Schema::hasTable('employment_numbers') && DB::table('employment_numbers')->where('employee_number', $candidate)->exists());
                 if (! $exists) {
                     return $candidate;
                 }
