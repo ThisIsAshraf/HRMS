@@ -159,7 +159,8 @@ const initialDeptRules = (): Record<
 };
 
 const initialTypeRules = () => {
-    let saved: { contract_start?: number; dept_starts?: Record<string, Record<string, number>> } = {};
+    let saved: { temporary_start?: number;
+        contract_start?: number; dept_starts?: Record<string, Record<string, number>> } = {};
     try { saved = JSON.parse(props.settings.emp_seq_type_rules || "{}"); } catch { saved = {}; }
     const mapDept = (bucket: string): Record<string, number> => {
         const out: Record<string, number> = {};
@@ -167,7 +168,8 @@ const initialTypeRules = () => {
         (props.departments ?? []).forEach((d) => { out[String(d.id)] = Number(raw[String(d.id)] ?? 0); });
         return out;
     };
-    return { contract_start: Number(saved.contract_start ?? 550000), dept_starts: { full_time: mapDept("full_time"), part_time: mapDept("part_time"), temporary: mapDept("temporary") } };
+    return { contract_start: Number(saved.contract_start ?? 55000),
+        temporary_start: Number(saved.temporary_start ?? 77000), dept_starts: { full_time: mapDept("full_time"), part_time: mapDept("part_time"), temporary: mapDept("temporary") } };
 };
 
 const modulesForm = useForm({
@@ -641,8 +643,17 @@ const modulesForm = useForm({
                                 v-model="modulesForm.emp_seq_type_rules.contract_start"
                             />
                         </div>
-                    </div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <div class="w-48">
+                            <Label>Temporary Start #</Label>
+                            <Input
+                                class="mt-1 h-8 text-xs font-mono"
+                                type="number"
+                                min="1"
+                                v-model="modulesForm.emp_seq_type_rules.temporary_start"
+                            />
+                        </div>
+                        </div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         <div
                             v-for="d in departments"
                             :key="`type-${d.id}`"

@@ -33,8 +33,10 @@ class EmployeeSequenceRuleResolver
     /**
      * @param  array<string, mixed>  $cfg
      * @return array{
+     *     mode:string,
      *     use_prefix:bool,
      *     contract_start:int,
+     *     temporary_start:int,
      *     dept_starts:array<string, array<string, int>>
      * }
      */
@@ -43,7 +45,13 @@ class EmployeeSequenceRuleResolver
         $raw = json_decode((string) ($cfg['emp_seq_type_rules'] ?? '{}'), true);
         $decoded = is_array($raw) ? $raw : [];
 
-        $contractStart = max(1, (int) ($decoded['contract_start'] ?? 550000));
+        $mode = ($decoded['mode'] ?? 'sequential') === 'random_meaningful'
+            ? 'random_meaningful'
+            : 'sequential';
+
+        $contractStart = max(1, (int) ($decoded['contract_start'] ?? 55000));
+        $temporaryStart = max(1, (int) ($decoded['temporary_start'] ?? 77000));
+
         $deptStarts = [];
         foreach (['full_time', 'part_time', 'temporary'] as $bucket) {
             $deptStarts[$bucket] = [];
@@ -59,9 +67,27 @@ class EmployeeSequenceRuleResolver
         }
 
         return [
+            'mode' => $mode,
             'use_prefix' => (string) ($cfg['emp_seq_use_prefix'] ?? '1') === '1',
             'contract_start' => $contractStart,
+            'temporary_start' => $temporaryStart,
             'dept_starts' => $deptStarts,
         ];
+    }
+
+    /**
+     * Compute a non-overlapping [min, max] band for random generation.
+     *
+     * @return array{0:int, 1:int}
+     */
+    public static function bandRange(int $start): array
+    {
+        $start = max(1, $start);
+        $span = $start >= 1000000 ? 9999 : ($start >= 100000 ? 9999 : 4999);
+        $base = (int) (floor($start / ($span + 1)) * ($span + 1));
+        $min = max($start, $base);
+        $max = $min + $span;
+
+        return [$min, $max];
     }
 }
