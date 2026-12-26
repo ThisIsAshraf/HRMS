@@ -466,6 +466,16 @@ const modulesForm = useForm({
                             v-model="modulesForm.per_page"
                         />
                     </div>
+                    <div class="flex items-center gap-2 pt-5">
+                        <input
+                            id="emp_seq_use_prefix"
+                            type="checkbox"
+                            class="h-4 w-4 rounded border-slate-300"
+                            :checked="modulesForm.emp_seq_use_prefix === '1'"
+                            @change="modulesForm.emp_seq_use_prefix = ($event.target as HTMLInputElement).checked ? '1' : '0'"
+                        />
+                        <Label for="emp_seq_use_prefix" class="cursor-pointer">Enable Employee ID Prefixes</Label>
+                    </div>
                     <div>
                         <Label>Default Employee ID Prefix (Optional)</Label>
                         <Input
@@ -607,6 +617,76 @@ const modulesForm = useForm({
                                     placeholder="0 (Inherit)"
                                     class="w-28 h-8 text-xs font-mono"
                                 />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="border-t pt-4 space-y-3">
+                    <div class="flex flex-wrap items-end justify-between gap-4">
+                        <div>
+                            <p class="font-semibold text-slate-800">
+                                3. Employment Type &amp; Department Starting Numbers
+                            </p>
+                            <p class="text-slate-500">
+                                Contractual defaults to 550000; Full-Time, Part-Time, and Temporary can override starting numbers per department (0 inherits).
+                            </p>
+                        </div>
+                        <div class="w-48">
+                            <Label>Contractual Start #</Label>
+                            <Input
+                                class="mt-1 h-8 text-xs font-mono"
+                                type="number"
+                                min="1"
+                                v-model="modulesForm.emp_seq_type_rules.contract_start"
+                            />
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <div
+                            v-for="d in departments"
+                            :key="`type-${d.id}`"
+                            class="p-2.5 rounded border bg-white space-y-2"
+                        >
+                            <div class="min-w-0">
+                                <p class="font-semibold text-slate-900 truncate">
+                                    {{ d.company_name ? `${d.company_name} — ` : "" }}{{ d.name }}
+                                </p>
+                                <p class="text-slate-500 font-mono">
+                                    {{ d.legal_entity_code }} · {{ d.code }}
+                                </p>
+                            </div>
+                            <div class="grid grid-cols-3 gap-1.5">
+                                <div>
+                                    <Label class="text-[11px] text-slate-500">Full-Time</Label>
+                                    <Input
+                                        type="number"
+                                        min="0"
+                                        placeholder="0"
+                                        class="h-8 text-xs font-mono"
+                                        v-model="modulesForm.emp_seq_type_rules.dept_starts.full_time[String(d.id)]"
+                                    />
+                                </div>
+                                <div>
+                                    <Label class="text-[11px] text-slate-500">Part-Time</Label>
+                                    <Input
+                                        type="number"
+                                        min="0"
+                                        placeholder="0"
+                                        class="h-8 text-xs font-mono"
+                                        v-model="modulesForm.emp_seq_type_rules.dept_starts.part_time[String(d.id)]"
+                                    />
+                                </div>
+                                <div>
+                                    <Label class="text-[11px] text-slate-500">Temporary</Label>
+                                    <Input
+                                        type="number"
+                                        min="0"
+                                        placeholder="0"
+                                        class="h-8 text-xs font-mono"
+                                        v-model="modulesForm.emp_seq_type_rules.dept_starts.temporary[String(d.id)]"
+                                    />
+                                </div>
                             </div>
                         </div>
                     </div>
