@@ -634,6 +634,16 @@ const modulesForm = useForm({
                                 Contractual defaults to 550000; Full-Time, Part-Time, and Temporary can override starting numbers per department (0 inherits).
                             </p>
                         </div>
+                        <div class="w-56">
+                            <Label>Generation Mode</Label>
+                            <select
+                                class="mt-1 h-8 w-full rounded border bg-white px-2 text-xs"
+                                v-model="modulesForm.emp_seq_type_rules.mode"
+                            >
+                                <option value="sequential">Sequential (Band Start)</option>
+                                <option value="random_meaningful">Random Meaningful (Band-Scoped)</option>
+                            </select>
+                        </div>
                         <div class="w-48">
                             <Label>Contractual Start #</Label>
                             <Input
