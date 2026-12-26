@@ -336,6 +336,7 @@ class WorkflowAndConfigController extends Controller
 
         $notifications = DB::table('notification_logs')
             ->where('recipient_user_id', $user->id)
+            ->when(Schema::hasColumn('notification_logs', 'dismissed_at'), fn ($q) => $q->whereNull('dismissed_at'))
             ->orderByDesc('id')
             ->paginate($perPage, ['*'], 'notifications_page')
             ->withQueryString();
@@ -419,6 +420,26 @@ class WorkflowAndConfigController extends Controller
             'pendingExpenses' => $pendingExpenses,
             'notifications' => $notifications,
         ]);
+    }
+
+    public function dismissNotification(Request $request, int $id): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($this->canAccessApprovalsInbox($user), 403);
+        if (Schema::hasColumn('notification_logs', 'dismissed_at')) {
+            DB::table('notification_logs')->where('id', $id)->where('recipient_user_id', $user->id)->whereNull('dismissed_at')->update(['dismissed_at' => now('UTC')]);
+        }
+        return back();
+    }
+
+    public function clearNotifications(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($this->canAccessApprovalsInbox($user), 403);
+        if (Schema::hasColumn('notification_logs', 'dismissed_at')) {
+            DB::table('notification_logs')->where('recipient_user_id', $user->id)->whereNull('dismissed_at')->update(['dismissed_at' => now('UTC')]);
+        }
+        return back();
     }
 
     public function actOnApproval(Request $request, string $uuid): RedirectResponse

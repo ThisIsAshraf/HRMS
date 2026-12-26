@@ -92,6 +92,8 @@ Route::middleware('auth')->group(function (): void {
     // Unified Approvals Inbox & Delegations
     Route::get('/approvals', [WorkflowAndConfigController::class, 'approvalsInbox'])->name('approvals.index');
     Route::post('/approvals/{uuid}/act', [WorkflowAndConfigController::class, 'actOnApproval'])->name('approvals.act');
+    Route::post('/approvals/notifications/{id}/dismiss', [WorkflowAndConfigController::class, 'dismissNotification'])->name('approvals.notifications.dismiss');
+    Route::post('/approvals/notifications/clear', [WorkflowAndConfigController::class, 'clearNotifications'])->name('approvals.notifications.clear');
     Route::post('/administration/delegations', [WorkflowAndConfigController::class, 'storeDelegation'])->name('administration.delegations.store');
 
     // Organization Management (Full CRUD + Paginated Views)

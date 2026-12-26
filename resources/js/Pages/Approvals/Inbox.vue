@@ -376,22 +376,14 @@ const act = (uuid: string, decision: "approved" | "rejected"): void => {
                 </Card>
 
                 <Card class="min-w-0 overflow-hidden">
-                    <CardHeader
-                        ><CardTitle class="text-base"
-                            >In-App Notifications ({{
-                                notifications.total
-                            }})</CardTitle
-                        ></CardHeader
-                    >
+                    <CardHeader class="flex flex-row items-center justify-between gap-2"><CardTitle class="text-base">In-App Notifications ({{ notifications.total }})</CardTitle><button v-if="notifications.total > 0" type="button" class="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50" @click="router.post('/approvals/notifications/clear', {}, { preserveScroll: true })">Clear All</button></CardHeader>
                     <CardContent class="space-y-2 text-xs">
                         <div
                             v-for="n in notifications.data"
                             :key="n.id"
                             class="p-2.5 rounded border bg-amber-50/60 break-words"
                         >
-                            <p class="font-semibold text-slate-900">
-                                {{ n.title }}
-                            </p>
+                            <div class="flex items-start justify-between gap-2"><p class="font-semibold text-slate-900">{{ n.title }}</p><button type="button" class="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-slate-500 hover:bg-slate-200/70 hover:text-slate-900" @click="router.post(`/approvals/notifications/${n.id}/dismiss`, {}, { preserveScroll: true })">Clear</button></div>
                             <p class="text-slate-600 mt-0.5">{{ n.body }}</p>
                             <p
                                 v-if="n.sent_at"
